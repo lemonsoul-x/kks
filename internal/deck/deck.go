@@ -3772,8 +3772,8 @@ func (a *app) yamlRow(c *ui.Context, p *pal, ls []yamlLine, i int, path string, 
 		}
 		ui.RichText(c, spans...).Font(codeFont).FontSize(11.5).LineHeight(1.5).TextColor(p.ink2).SingleLine()
 		if branch && (!*open || progress < 1) {
-			// 胶囊不加上下外边距，避免显隐时撑高标题行。
-			pill := ui.Row(c).Margin(0, 0, 0, 8).Padding(0, 6).Radius(4).Background(p.paper2).Border(1, p.hair).
+			// 胶囊不加上下外边距并限高至行高以内，避免不同平台字体下显隐时撑高标题行。
+			pill := ui.Row(c).Height(17).Margin(0, 0, 0, 8).Padding(0, 6).Radius(4).Background(p.paper2).Border(1, p.hair).
 				AlignItems(ui.Center).Opacity(1 - progress).Unselectable().Tooltip(i18n.T("点击展开"))
 			pillCol := p.mute
 			if pill.Hovered() {

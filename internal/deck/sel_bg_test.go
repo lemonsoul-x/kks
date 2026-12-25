@@ -20,7 +20,8 @@ func TestSelectionBackgroundStays(t *testing.T) {
 	tt.Frame()
 	pod := &a.pods[0]
 	name, _ := tt.Find(pod.Name)
-	y := int(name.Y + name.H/2)
+	// 取行内上方留白带（行高 46pt，居中文字上方仍有约 18pt 纯背景），避免跨平台字体宽度差异撞到列文字。
+	y := int(name.Y+name.H/2) - 18
 
 	// 右键打开菜单：行应保持 hover 高亮（菜单拿走了指针 hover）。
 	if err := tt.RightClick(pod.Name + " " + pod.Namespace); err != nil {

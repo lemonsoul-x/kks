@@ -1598,11 +1598,11 @@ func TestPodDetailCards(t *testing.T) {
 		}
 		return tt, facts, resources
 	}
-	// 沿卡片左内边距往下扫，量出卡片底边（内容左侧 10pt 处没有文字）。
+	// 沿卡片左内边距往下扫，量出卡片底边（内容左侧 4pt 处既避开文字，也避开 11pt 左下圆角）。
 	bottom := func(tt *ui.Tester, at ui.Rect) int {
 		want := color.RGBA{lightPal.card.R, lightPal.card.G, lightPal.card.B, lightPal.card.A}
 		for y := int(at.Y); y < 2000; y++ {
-			if tt.Image().RGBAAt(int(at.X)-10, y) != want {
+			if tt.Image().RGBAAt(int(at.X)-4, y) != want {
 				return y
 			}
 		}

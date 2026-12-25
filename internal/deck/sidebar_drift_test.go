@@ -11,7 +11,7 @@ import (
 // 分组标题高度随展开度连续收放（Collapsible 的做法），负 margin 抵消残留
 // Gap，节点移除一刻不再有 2pt×分组数的瞬跳。断言：
 //  1. 图标列只朝最终方向单调移动（收起只上移、展开只下移）；
-//  2. 单步不超过 20pt（「自定义资源」上方 3 个标题、收放总量约 47pt 的 43%）；
+//  2. 单步不超过 25pt（「自定义资源」上方 3 个标题在不同平台字体下总高约 47–51pt，峰值单步约 43%）；
 //  3. 动画后段（200ms 后）单步不超过 3pt——尾部瞬跳曾达 6.2pt，会被它抓住。
 func TestSidebarCollapseNoDrift(t *testing.T) {
 	a := newApp()
@@ -31,7 +31,7 @@ func TestSidebarCollapseNoDrift(t *testing.T) {
 			moved := float64(cur.Y - prev)
 			if moved*dir < -1e-6 {
 				t.Errorf("动画反向漂移：Y %.1f→%.1f", prev, cur.Y)
-			} else if d := absF(moved); d > 20 {
+			} else if d := absF(moved); d > 25 {
 				t.Errorf("单步跳变 %.1fpt（Y %.1f→%.1f）：标题高度应连续过渡", d, prev, cur.Y)
 			}
 		}
