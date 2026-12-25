@@ -5,13 +5,41 @@ import (
 	"fmt"
 	"io"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"kube-deck/internal/i18n"
 )
+
+// listPageSize 是分页查询的单页大小：大集群分块拉取，避免单次响应过大。
+const listPageSize = 500
+
+// listPages 按 continue token 循环拉取分页列表，items 逐页收条目。
+func listPages[L interface{ GetContinue() string }](ctx context.Context, fetch func(context.Context, metav1.ListOptions) (L, error), items func(L)) error {
+	opts := metav1.ListOptions{Limit: listPageSize}
+	for {
+		page, err := fetch(ctx, opts)
+		if err != nil {
+			return err
+		}
+		items(page)
+		if opts.Continue = page.GetContinue(); opts.Continue == "" {
+			return nil
+		}
+	}
+}
 
 // ListPods 列出指定命名空间的 Pod（ns 为空则全命名空间）。
 func ListPods(ctx context.Context, c ClusterClient, ns string) (*corev1.PodList, error) {
-	return c.Kubernetes().CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
+	out := &corev1.PodList{}
+	err := listPages(ctx, c.Kubernetes().CoreV1().Pods(ns).List, func(page *corev1.PodList) {
+		out.Items = append(out.Items, page.Items...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // GetPod 获取单个 Pod 详情。
@@ -21,24 +49,57 @@ func GetPod(ctx context.Context, c ClusterClient, ns, name string) (*corev1.Pod,
 
 // ListNodes 列出所有节点。
 func ListNodes(ctx context.Context, c ClusterClient) (*corev1.NodeList, error) {
-	return c.Kubernetes().CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	out := &corev1.NodeList{}
+	err := listPages(ctx, c.Kubernetes().CoreV1().Nodes().List, func(page *corev1.NodeList) {
+		out.Items = append(out.Items, page.Items...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // ListNamespaces 列出所有命名空间。
 func ListNamespaces(ctx context.Context, c ClusterClient) (*corev1.NamespaceList, error) {
-	return c.Kubernetes().CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
+	out := &corev1.NamespaceList{}
+	err := listPages(ctx, c.Kubernetes().CoreV1().Namespaces().List, func(page *corev1.NamespaceList) {
+		out.Items = append(out.Items, page.Items...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // ListServices 列出指定命名空间的 Service。
 func ListServices(ctx context.Context, c ClusterClient, ns string) (*corev1.ServiceList, error) {
-	return c.Kubernetes().CoreV1().Services(ns).List(ctx, metav1.ListOptions{})
+	out := &corev1.ServiceList{}
+	err := listPages(ctx, c.Kubernetes().CoreV1().Services(ns).List, func(page *corev1.ServiceList) {
+		out.Items = append(out.Items, page.Items...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListDeploymentDetails 列出指定命名空间的 Deployment 及其状态。
+func ListDeploymentDetails(ctx context.Context, c ClusterClient, ns string) (*appsv1.DeploymentList, error) {
+	out := &appsv1.DeploymentList{}
+	err := listPages(ctx, c.Kubernetes().AppsV1().Deployments(ns).List, func(page *appsv1.DeploymentList) {
+		out.Items = append(out.Items, page.Items...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // ListDeployments 列出指定命名空间的 Deployment。
 func ListDeployments(ctx context.Context, c ClusterClient, ns string) ([]string, error) {
-	dl, err := c.Kubernetes().AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{})
+	dl, err := ListDeploymentDetails(ctx, c, ns)
 	if err != nil {
-		return nil, fmt.Errorf("列出 deployment: %w", err)
+		return nil, fmt.Errorf(i18n.T("列出 deployment: %w"), err)
 	}
 	names := make([]string, 0, len(dl.Items))
 	for _, d := range dl.Items {
@@ -49,9 +110,12 @@ func ListDeployments(ctx context.Context, c ClusterClient, ns string) ([]string,
 
 // ListEvents 列出指定命名空间的事件（按时间降序）。
 func ListEvents(ctx context.Context, c ClusterClient, ns string) (*corev1.EventList, error) {
-	el, err := c.Kubernetes().CoreV1().Events(ns).List(ctx, metav1.ListOptions{})
+	el := &corev1.EventList{}
+	err := listPages(ctx, c.Kubernetes().CoreV1().Events(ns).List, func(page *corev1.EventList) {
+		el.Items = append(el.Items, page.Items...)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("列出事件: %w", err)
+		return nil, fmt.Errorf(i18n.T("列出事件: %w"), err)
 	}
 	// Events 默认按时间升序，反转为降序便于「最近优先」展示。
 	for i, j := 0, len(el.Items)-1; i < j; i, j = i+1, j-1 {

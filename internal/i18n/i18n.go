@@ -1,0 +1,75 @@
+// Package i18n 以中文原文为消息键。新增语言只需在 locales 下添加同结构的 JSON 并重新构建。
+package i18n
+
+import (
+	"embed"
+	"encoding/json"
+	"strings"
+	"sync/atomic"
+)
+
+//go:embed locales/*.json
+var files embed.FS
+
+type catalog struct {
+	Code     string `json:"-"`
+	Name     string
+	Messages map[string]string
+}
+
+const Default = "zh-CN"
+
+var catalogs = map[string]*catalog{}
+var codes []string
+
+// 后台采样、系统通知和主窗口共享只读语言包。
+var active atomic.Pointer[catalog]
+
+func init() {
+	entries, err := files.ReadDir("locales")
+	if err != nil {
+		panic(err)
+	}
+	for _, entry := range entries {
+		data, err := files.ReadFile("locales/" + entry.Name())
+		if err != nil {
+			panic(err)
+		}
+		var c catalog
+		if err := json.Unmarshal(data, &c); err != nil {
+			panic(err)
+		}
+		code := strings.TrimSuffix(entry.Name(), ".json")
+		c.Code = code
+		catalogs[code] = &c
+		codes = append(codes, code)
+	}
+	if catalogs[Default] == nil {
+		panic("缺少默认语言包")
+	}
+	Set(Default)
+}
+
+func Codes() []string         { return codes }
+func Name(code string) string { return catalogs[code].Name }
+func Current() string {
+	return active.Load().Code
+}
+
+func Set(code string) {
+	c := catalogs[code]
+	if c == nil {
+		c = catalogs[Default]
+	}
+	active.Store(c)
+}
+
+func T(key string) string {
+	if s := active.Load().Messages[key]; s != "" {
+		return s
+	}
+	if s := catalogs[Default].Messages[key]; s != "" {
+		return s
+	}
+	return key
+}

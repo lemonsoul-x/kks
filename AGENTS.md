@@ -28,15 +28,16 @@
 
 ## 技术栈硬约束
 
-- **mygo 锁定 v0.7.4，不要升级。** UI 参考项目 bowel 用的是 v0.9.2，照抄样式时别把它的新 API（`c.WindowActive`、shimmer 等）搬过来。
+- **mygo 当前用 v0.11.1**（2026-12-05 从 v0.7.4 升级，升级后 `go tool mygo migrate-ui .` 无改动、测试全绿）。UI 参考项目 bowel 用的是 v0.9.2，API 同代可照抄。再升级时先跑 `go tool mygo migrate-ui .`（预览）加 `go tool mygo vet .`，并看 `docs/ui/migration.md` 的行为变更清单。
 - 纯 Go，无 cgo：任一平台都能在 macOS 上交叉编译打包。
-- mygo 源码（只读参考）在 `~/go/pkg/mod/github.com/egoist/mygo@v0.7.4/`。
+- mygo 源码（只读参考）在 `~/go/pkg/mod/github.com/egoist/mygo@v0.11.1/`。
 
-## UI 约定（照搬 bowel）
+## UI 约定
 
-- 无侧边栏；页签放在 50pt 标题栏里（⌘1–4 切换，Windows 上自动是 Ctrl+1–4；Esc 从 Pod 详情返回）。
-- 纸墨配色 + 单一强调色（青柠）；区块靠 1px 发丝线分隔，不用卡片边框；状态色只出现在小圆点和标签上。
-- 改 UI 先复用 `deck.go` 里的现成小件：`kicker` / `pageHead` / `btn` / `iconBtn` / `tag` / `seg` / `dropDown` / `dot`，不要新造风格。
+- 左侧可折叠侧边栏 + 54pt 标题栏 + 32pt 底部状态栏（⌘1–4 切换核心页，⌘\ 折叠侧边栏，⌘K 聚焦搜索，Esc 从详情页/需关注页返回）。
+- 纸墨配色 + 单一强调色（青柠）；卡片使用 11pt 圆角与 `hair2` 轻描边，区块靠 1px 发丝线分隔；状态色只出现在小圆点、标签与告警提示上。
+- 全应用主内容区左右边距统一为 `20pt`（`pageListInset`），保证页头、页签、卡片与表格左边缘严丝合缝对齐。
+- 改 UI 先复用 `deck.go` 里的现成小件：`kicker` / `pageHead` / `btn` / `iconBtn` / `tag` / `seg` / `slideTabs` / `dropDown` / `dot`，不要新造风格。
 
 ## k8s 语义
 

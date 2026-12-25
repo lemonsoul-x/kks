@@ -8,10 +8,13 @@ import (
 	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	netv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -46,23 +49,41 @@ func NewMockCluster(name string) *Mock {
 		ns("payments", corev1.NamespaceActive),
 		ns("web", corev1.NamespaceTerminating),
 
+		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"}, Spec: corev1.ServiceSpec{Selector: map[string]string{"app": "api-gateway"}, Ports: []corev1.ServicePort{{Port: 80}}}},
+		&netv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"}, Spec: netv1.IngressSpec{DefaultBackend: &netv1.IngressBackend{Service: &netv1.IngressServiceBackend{Name: "api-gateway", Port: netv1.ServiceBackendPort{Number: 80}}}}},
+		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway-7d9f8c5b6d", Namespace: "default", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "api-gateway", APIVersion: "apps/v1"}}}},
+		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "orders-worker-3b2c8f", Namespace: "orders", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "orders-worker", APIVersion: "apps/v1"}}}},
+		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "web-frontend-5k1qx", Namespace: "web", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "web-frontend", APIVersion: "apps/v1"}}}},
+		&appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"},
+			Status:     appsv1.DeploymentStatus{Replicas: 3, AvailableReplicas: 2},
+		},
+		&appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "orders-worker", Namespace: "orders"},
+			Status:     appsv1.DeploymentStatus{Replicas: 2, AvailableReplicas: 2},
+		},
+		&appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "web-frontend", Namespace: "web"},
+			Status:     appsv1.DeploymentStatus{Replicas: 2, AvailableReplicas: 1},
+		},
+
 		node("node-01", "control-plane", true, 1),
 		node("node-02", "worker", true, 2),
 		node("node-03", "worker", true, 3),
 		node("node-04", "worker", false, 4),
 
 		pod("api-gateway-7d9f8c5b6d-4xh2q", "default", "Running", 0, now.Add(-3*time.Hour),
-			app("api-gateway"), ownerRS()),
+			app("api-gateway"), ownerRS(), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("api-gateway-7d9f8c5b6d-8kt3w", "default", "Running", 0, now.Add(-3*time.Hour),
-			app("api-gateway"), ownerRS()),
+			app("api-gateway"), ownerRS(), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("api-gateway-7d9f8c5b6d-2xq9d", "default", "CrashLoopBackOff", 14, now.Add(-2*time.Hour),
-			app("api-gateway"), ownerRS()),
+			app("api-gateway"), ownerRS(), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("orders-worker-3b2c8f-5k1zx", "orders", "Running", 0, now.Add(-1*time.Hour),
 			app("orders-worker"), ownerRS()),
 		pod("orders-worker-3b2c8f-9dl4q", "orders", "Running", 0, now.Add(-1*time.Hour),
 			app("orders-worker"), ownerRS()),
 		pod("payments-db-0", "payments", "Running", 0, now.Add(-5*time.Hour),
-			app("payments-db"), ownerSTS(), resEqual("2", "4Gi"),
+			app("payments-db"), ownerSTS(), resEqual("2", "4Gi"), configRefs("payments-db-config", "payments-db-creds"),
 			ports(corev1.ContainerPort{Name: "pg", ContainerPort: 5432, Protocol: corev1.ProtocolTCP}),
 			nodeSelector(map[string]string{"disktype": "ssd"}),
 			annotations(map[string]string{"prometheus.io/scrape": "true", "prometheus.io/port": "5432"})),
@@ -260,6 +281,28 @@ func tolerations(ts ...corev1.Toleration) podOpt {
 	return func(p *corev1.Pod) { p.Spec.Tolerations = ts }
 }
 
+// configRefs 挂一个 ConfigMap、让环境变量引用一个 Secret——真实集群里最常见的两种配置来源。
+// 另带一个直接写值的变量，覆盖「不引用任何来源」的情况。
+func configRefs(configMap, secret string) podOpt {
+	return func(p *corev1.Pod) {
+		p.Spec.Volumes = []corev1.Volume{{Name: "config", VolumeSource: corev1.VolumeSource{
+			ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: configMap}},
+		}}}
+		p.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: "config", MountPath: "/etc/app"}}
+		p.Spec.Containers[0].Env = []corev1.EnvVar{
+			{Name: "LOG_LEVEL", Value: "info"},
+			{Name: "DB_PASSWORD", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: "password",
+			}}},
+		}
+	}
+}
+
+// httpProbe 是业务容器常见的 HTTP 探针，走容器的 8080 端口。
+func httpProbe(path string) *corev1.Probe {
+	return &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: path, Port: intstr.FromInt32(8080)}}}
+}
+
 // initWait 给 Pod 加一个跑完的 init 容器（等数据库就绪那种）。
 func initWait() podOpt {
 	return func(p *corev1.Pod) {
@@ -367,6 +410,14 @@ func pod(name, ns, phase string, restarts int32, since time.Time, opts ...podOpt
 		conds[3].Reason = "ContainersNotReady"
 		conds[3].Message = "containers with unready status: [app]"
 	}
+	// 重启过的容器才有「上次终止」；崩溃循环的详情页靠它给出原因和退出码。
+	var last corev1.ContainerState
+	if crashing {
+		last = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+			Reason: "Error", ExitCode: 1, FinishedAt: metav1.NewTime(time.Now().Add(-3 * time.Minute)),
+			Message: "FATAL unable to reach upstream auth, exiting",
+		}}
+	}
 	// 启动时间：容器真正跑起来过才有。
 	var started *metav1.Time
 	if running || phase == "Succeeded" || crashing {
@@ -383,8 +434,10 @@ func pod(name, ns, phase string, restarts int32, since time.Time, opts ...podOpt
 		Spec: corev1.PodSpec{
 			NodeName: nodeForName(name),
 			Containers: []corev1.Container{{
-				Name:  "app",
-				Image: "registry.local/" + name + ":v1",
+				Name:           "app",
+				Image:          "registry.local/" + name + ":v1",
+				LivenessProbe:  httpProbe("/healthz"),
+				ReadinessProbe: httpProbe("/ready"),
 				Ports: []corev1.ContainerPort{{
 					Name: "http", ContainerPort: 8080, Protocol: corev1.ProtocolTCP,
 				}},
@@ -412,11 +465,12 @@ func pod(name, ns, phase string, restarts int32, since time.Time, opts ...podOpt
 			HostIP:     hip,
 			Conditions: conds,
 			ContainerStatuses: []corev1.ContainerStatus{{
-				Name:         "app",
-				RestartCount: restarts,
-				Ready:        running,
-				Image:        "registry.local/" + name + ":v1",
-				State:        state,
+				Name:                 "app",
+				RestartCount:         restarts,
+				Ready:                running,
+				Image:                "registry.local/" + name + ":v1",
+				State:                state,
+				LastTerminationState: last,
 			}},
 		},
 	}
@@ -458,25 +512,8 @@ func (m *Mock) PodLogs(ctx context.Context, ns, name string, opts PodLogsOptions
 	return io.NopCloser(strings.NewReader(strings.Join(lines, "\n") + "\n")), nil
 }
 
-// PodYAML 返回一段模拟的 Pod YAML 清单，供详情页展示。
+// PodYAML 返回 Pod 的 YAML 清单：和真实集群一样取完整对象再序列化，
+// 这样演示数据里的 YAML 和概览页看到的是同一个 Pod。
 func (m *Mock) PodYAML(ctx context.Context, ns, name string) (string, error) {
-	return fmt.Sprintf(`apiVersion: v1
-kind: Pod
-metadata:
-  name: %s
-  namespace: %s
-  labels:
-    app: api-gateway
-spec:
-  containers:
-  - name: app
-    image: registry.local/api-gateway:v2.4.1
-    ports:
-    - containerPort: 8080
-    livenessProbe:
-      httpGet:
-        path: /healthz
-        port: 8080
-      periodSeconds: 10
-`, name, ns), nil
+	return PodYAML(ctx, m, ns, name)
 }

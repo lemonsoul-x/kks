@@ -6,6 +6,8 @@ import (
 
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
+
+	"kube-deck/internal/i18n"
 )
 
 // Cluster 描述一个可切换的集群（对应 kubeconfig 中的一个 context）。
@@ -61,7 +63,7 @@ func (m *Manager) raw() (*api.Config, error) {
 		rules, &clientcmd.ConfigOverrides{},
 	).RawConfig()
 	if err != nil {
-		return nil, fmt.Errorf("加载 kubeconfig: %w", err)
+		return nil, fmt.Errorf(i18n.T("加载 kubeconfig: %w"), err)
 	}
 	return &raw, nil
 }
