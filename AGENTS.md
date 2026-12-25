@@ -4,13 +4,13 @@
 
 ## 命令
 
-都在项目根目录（`kube-deck/`）下执行：
+都在项目根目录（`kks/`）下执行：
 
 - **开发（热重载）：** `go run github.com/egoist/mygo/cmd/mygo dev`
   改代码自动重建并重启窗口；日志在 stdout。已有 dev 进程在跑时不要重复启动，先停旧的。
 - **构建：** `go build ./...`
 - **测试：** `go test ./...`
-  跑单个用 `go test . -run 'TestName' -count=1`。`TestScreenshot` 输出各页面深浅色 PNG 到 `/tmp/kube-deck-*.png`，供人工查看。
+  跑单个用 `go test . -run 'TestName' -count=1`。`TestScreenshot` 输出各页面深浅色 PNG 到 `/tmp/kks-*.png`，供人工查看。
 - **格式化：** `gofmt -l .`（无输出即通过；改完代码跑 `gofmt -w`）
 - **静态检查：** `go vet ./...`
 - **打包：** `go run github.com/egoist/mygo/cmd/mygo build -platform darwin/arm64`

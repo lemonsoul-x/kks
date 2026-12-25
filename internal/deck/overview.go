@@ -12,8 +12,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	"kube-deck/internal/i18n"
-	"kube-deck/internal/k8s"
+	"kks/internal/i18n"
+	"kks/internal/k8s"
 )
 
 func (a *app) allOverviewNamespaces() bool {
@@ -139,8 +139,9 @@ func (a *app) overview(c *ui.Context, p *pal, progress float32) {
 }
 
 func dashboardCard(e ui.Element, p *pal) ui.Element {
+	// 1pt 轻描边配 19pt 水平内边距，保持卡片内容左边缘严格落在 20pt 基准线上。
 	return e.Column().MinWidth(0).Basis(0).Grow(1).Radius(11).Background(p.card).
-		Padding(18, 20, 16, 20)
+		Border(1, p.hair2).Padding(17, 19, 15, 19)
 }
 
 func dashboardHeading(c *ui.Context, p *pal, title string, right func()) {

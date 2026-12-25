@@ -12,7 +12,7 @@ import (
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // ForwardPod 复用当前集群凭据，只在本机回环地址监听 TCP。

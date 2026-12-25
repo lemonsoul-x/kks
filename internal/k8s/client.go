@@ -20,7 +20,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/yaml"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // Config 描述一个可连接的集群配置。

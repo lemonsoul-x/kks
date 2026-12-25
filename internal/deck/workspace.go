@@ -14,7 +14,7 @@ import (
 	myterminal "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 var iconRefresh = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M20 15a8.5 8.5 0 0 1-14 3l-3-4"/></svg>`)
@@ -54,7 +54,7 @@ func (a *app) titleBar(c *ui.Context, p *pal, dark bool) {
 		iconBtn(c, p, toggleTip, func(col ui.Color) {
 			ui.Icon(c, iconSidebar).Size(18, 18).TextColor(col)
 		}).OnClick(func() { a.sidebarCollapsed = !a.sidebarCollapsed })
-		ui.Text(c, "KubeDeck").FontSize(15).FontWeight(700).TextColor(p.ink).NoWrap()
+		ui.Text(c, "KKS").FontSize(15).FontWeight(700).TextColor(p.ink).NoWrap()
 		ui.Box(c).Grow(1)
 		// 保留入口的布局位置，收回时等浮层文字淡出再显示提示。
 		slot := ui.Box(c).Size(290, filterHeight).Shrink(0)
@@ -373,7 +373,7 @@ func (a *app) terminalPage(c *ui.Context, p *pal) {
 		a.startLocalTerminal()
 	}
 	ui.Column(c).Fill().Children(func() {
-		pageHead(c, p, i18n.T("工具"), i18n.T("终端"), i18n.T("在 KubeDeck 内运行本地 shell"), func() {
+		pageHead(c, p, i18n.T("工具"), i18n.T("终端"), i18n.T("在 KKS 内运行本地 shell"), func() {
 			btn(c, p, i18n.T("重启终端")).OnClick(a.restartLocalTerminal)
 		})
 		if a.terminalErr != "" {
@@ -465,7 +465,7 @@ func (a *app) settings(c *ui.Context, p *pal) {
 				})
 				panel := ui.Column(c).Radius(11).Padding(0, 20)
 				if !useGlass {
-					panel.Background(card).Children(body)
+					panel.Background(card).Border(1, p.hair2).Children(body)
 					return
 				}
 				panel.Clip().Children(func() {

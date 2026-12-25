@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
-	"kube-deck/internal/i18n"
-	"kube-deck/internal/k8s"
+	"kks/internal/i18n"
+	"kks/internal/k8s"
 )
 
 type mapRef = k8s.ObjectRef

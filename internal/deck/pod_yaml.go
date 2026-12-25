@@ -10,8 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"kube-deck/internal/i18n"
-	"kube-deck/internal/k8s"
+	"kks/internal/i18n"
+	"kks/internal/k8s"
 )
 
 // podYAMLEditState 保存 Pod 详情页 YAML 编辑态、校验结果与二次确认弹窗状态。

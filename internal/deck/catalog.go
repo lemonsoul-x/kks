@@ -10,8 +10,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
-	"kube-deck/internal/i18n"
-	"kube-deck/internal/k8s"
+	"kks/internal/i18n"
+	"kks/internal/k8s"
 )
 
 const (

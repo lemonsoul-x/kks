@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -25,8 +26,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"kube-deck/internal/i18n"
-	"kube-deck/internal/k8s"
+	"kks/internal/i18n"
+	"kks/internal/k8s"
 )
 
 type pal struct {
@@ -47,9 +48,13 @@ type pal struct {
 
 const (
 	lightPaper       = "#f0f6f8"
-	darkPaper        = "#111b23"
+	darkPaper        = "#121212"
 	windowBackground = "light-dark(" + lightPaper + ", " + darkPaper + ")"
 )
+
+func windowBackgroundColor() string {
+	return windowBackground
+}
 
 var lightPal = pal{
 	paper: ui.Hex(lightPaper), paper2: ui.Hex("#f5f9fa"), card: ui.Hex("#ffffff"), sheet: ui.Hex("#ffffff"),
@@ -64,31 +69,25 @@ var lightPal = pal{
 	kpi: [4]ui.Color{ui.Hex("#dff9ef"), ui.Hex("#e1f5fe"), ui.Hex("#f0e9ff"), ui.Hex("#ffeaee")},
 }
 
+// 统一深色配色：纯中性黑灰画布、卡片与描边层次，保留 KKS 原有的青柠主强调色与语义配色。
 var darkPal = pal{
 	dark:  true,
-	paper: ui.Hex(darkPaper), paper2: ui.Hex("#24343d"), card: ui.Hex("#1d2a33"), sheet: ui.Hex("#24343d"),
-	ink: ui.Hex("#eaf3f7"), ink2: ui.Hex("#c4d5de"), mute: ui.Hex("#98adb9"),
-	hair: ui.Hex("#30434e"), hair2: ui.RGBA(152, 173, 185, .13), hover: ui.Hex("#24343d"),
+	paper: ui.Hex(darkPaper), paper2: ui.Hex("#222222"), card: ui.Hex("#1a1a1a"), sheet: ui.Hex("#242424"),
+	ink: ui.Hex("#ededed"), ink2: ui.Hex("#b8b8b8"), mute: ui.Hex("#8e8e8e"),
+	hair: ui.Hex("#303030"), hair2: ui.RGBA(255, 255, 255, .085), hover: ui.Hex("#242424"),
 	signal: ui.Hex("#ff8397"), good: ui.Hex("#46dbaf"), warn: ui.Hex("#f3be68"),
 	accent: ui.Hex("#2ed9a3"), onAccent: ui.Hex("#111b23"),
-	green: ui.Hex("#2ed9a3"), blue: ui.Hex("#43bdf7"), track: ui.Hex("#30434e"), active: ui.Hex("#174438"),
+	green: ui.Hex("#2ed9a3"), blue: ui.Hex("#43bdf7"), track: ui.Hex("#2a2a2a"), active: ui.Hex("#17332b"),
 	key:           ui.Hex("#43bdf7"),
-	selected:      ui.Hex("#1a4a3c"),
+	selected:      ui.Hex("#193b31"),
 	healthRunning: ui.Hex("#2ed9a3"), healthPending: ui.Hex("#f3be68"), healthFailed: ui.Hex("#ff8397"),
-	kpi: [4]ui.Color{ui.Hex("#19443a"), ui.Hex("#1a4055"), ui.Hex("#393352"), ui.Hex("#4d303b")},
+	kpi: [4]ui.Color{ui.Hex("#172e28"), ui.Hex("#162b38"), ui.Hex("#28233a"), ui.Hex("#382129")},
 }
 
-// 深色玻璃和云母用低饱和的深蓝灰区分窗口、卡片与浮层，保留状态色和图表配色。
-var darkGlassPal = func() pal {
-	p := darkPal
-	p.paper, p.paper2 = ui.Hex("#10141b"), ui.Hex("#202732")
-	p.card, p.sheet = ui.Hex("#191f28"), ui.Hex("#242c38")
-	p.ink, p.ink2, p.mute = ui.Hex("#eff3f8"), ui.Hex("#c9d2de"), ui.Hex("#95a3b5")
-	p.hair, p.hover, p.track = ui.Hex("#303945"), ui.Hex("#27313e"), ui.Hex("#323c49")
-	p.active, p.selected = ui.Hex("#193930"), ui.Hex("#20483e")
-	p.accent = ui.Hex("#56e2b1")
-	return p
-}()
+// macOS 深色玻璃与 Windows 深色云母统一沿用同一套中性黑灰配色，确保跨平台观感一致。
+var darkGlassPal = darkPal
+
+var darkWinPal = darkPal
 
 var interfaceFont string
 var codeFont = "monospace"
@@ -998,11 +997,19 @@ func pageHead(c *ui.Context, p *pal, kick, title, sub string, right func()) {
 	})
 }
 
-// btn 是小的描边按钮，悬停时描边加深。
+// btn 是小的描边按钮，深色下抬升到次级表面以便与卡片区分，悬停时描边加深。
 func btn(c *ui.Context, p *pal, label string) ui.Element {
-	b := ui.ButtonBase(c).Padding(6, 11).Radius(7).Background(p.card).Border(1, p.hair).TextColor(p.ink)
+	bg := p.card
+	if p.dark {
+		bg = p.paper2
+	}
+	b := ui.ButtonBase(c).Padding(6, 11).Radius(7).Background(bg).Border(1, p.hair).TextColor(p.ink)
 	if b.Hovered() {
-		b.BorderColor(p.ink)
+		if p.dark {
+			b.Background(p.hover.Mix(p.ink, .06)).BorderColor(p.mute)
+		} else {
+			b.BorderColor(p.ink)
+		}
 	}
 	return b.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(500).NoWrap() })
 }
@@ -1023,12 +1030,20 @@ func iconBtn(c *ui.Context, p *pal, label string, icon func(col ui.Color)) ui.El
 	return b.Children(func() { icon(col) })
 }
 
-// tag 用浅色底和小圆点标记状态，正文使用常规字重。
+// tag 用浅色底和小圆点标记状态，深色下为非中性状态加轻描边与中等字重提升辨识度。
 func tag(c *ui.Context, p *pal, text string, col ui.Color) ui.Element {
-	return ui.Row(c).Padding(4, 8).Gap(5).Radius(6).AlignItems(ui.Center).Shrink(0).
-		Label(text).Background(p.card.Mix(col, .12)).Children(func() {
+	mix, weight := float32(.12), 400
+	if p.dark && col != p.mute {
+		mix, weight = .16, 500
+	}
+	row := ui.Row(c).Padding(4, 8).Gap(5).Radius(6).AlignItems(ui.Center).Shrink(0).
+		Label(text).Background(p.card.Mix(col, mix))
+	if p.dark && col != p.mute {
+		row.Border(1, col.Alpha(.24))
+	}
+	return row.Children(func() {
 		ui.Box(c).Size(5, 5).Radius(3).Shrink(0).Background(col)
-		ui.Text(c, text).FontSize(11).FontWeight(400).TextColor(col).NoWrap()
+		ui.Text(c, text).FontSize(11).FontWeight(weight).TextColor(col).NoWrap()
 	})
 }
 
@@ -1191,7 +1206,10 @@ func (a *app) view(c *ui.Context) {
 	root := ui.Column(c).Fill()
 	material := workspaceMaterial(c)
 	darkTheme := &darkPal
-	if material != mygo.VibrancyNone || runtime.GOOS == "windows" {
+	switch {
+	case material == mygo.VibrancyMica || runtime.GOOS == "windows":
+		darkTheme = &darkWinPal
+	case material != mygo.VibrancyNone:
 		darkTheme = &darkGlassPal
 	}
 	p, darkness := animatedPalette(root, dark, darkTheme)
@@ -1282,28 +1300,39 @@ func (a *app) view(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyK) {
 		a.showSearch()
 	}
-	// 整个工作区共用一层系统材质，只有卡片、表格和编辑器单独铺底。
+	// 整个工作区共用一层系统材质，只有卡片、表格和编辑器单独铺底；
+	// Windows Mica 收敛在标题栏、侧边栏与状态栏，主内容区铺实色画布以保持 ClearType 与卡片层次。
 	chrome := p
 	if material != mygo.VibrancyNone {
 		c.Root().Background(ui.Transparent)
 		backdrop := p.paper
 		opacity := float32(.28) + .08*darkness
-		if material == mygo.VibrancyGlass {
-			// 深色玻璃减少遮挡时同步压低叠色亮度，避免亮色桌面冲淡卡片层次。
-			backdrop = p.paper.Mix(ui.RGB(12, 16, 22), darkness)
+		switch material {
+		case mygo.VibrancyGlass:
+			// 深色玻璃使用纯黑炭叠底，避免亮色桌面冲淡卡片层次。
+			backdrop = p.paper.Mix(ui.RGB(10, 10, 10), darkness)
 			opacity = .99 - .03*darkness
+		case mygo.VibrancyMica:
+			// Windows 深色 Mica 叠中性纯黑炭暗底，收敛壁纸偏色并保持侧栏深邃。
+			backdrop = p.paper.Mix(ui.RGB(10, 10, 10), darkness)
+			opacity = .28 + .26*darkness
 		}
 		root.Background(backdrop.Alpha(opacity))
 		content := *p
-		content.mute = p.mute.Mix(p.ink, .18)
-		content.hair2 = p.ink.Alpha(.09 - .035*darkness)
+		if material == mygo.VibrancyMica {
+			content.mute = p.mute.Mix(p.ink, .06*darkness)
+			content.hair2 = p.hair2
+		} else {
+			content.mute = p.mute.Mix(p.ink, .10)
+			content.hair2 = p.ink.Alpha(.085)
+		}
 		p = &content
 		tinted := *p
-		tinted.mute = p.mute.Mix(p.ink, .27)
-		tinted.card = p.card.Alpha(.65).MixOklab(p.ink.Alpha(.09), darkness)
+		tinted.mute = p.mute.Mix(p.ink, .16)
+		tinted.card = p.card.Alpha(.68).MixOklab(p.ink.Alpha(.06), darkness)
 		tinted.hair = p.ink.Alpha(.12)
-		tinted.hair2 = p.ink.Alpha(.08)
-		tinted.hover = tinted.hair2
+		tinted.hair2 = p.ink.Alpha(.085)
+		tinted.hover = p.ink.Alpha(.06)
 		tinted.active = p.active.Alpha(.84).MixOklab(p.accent.Alpha(.16), darkness)
 		chrome = &tinted
 	} else {
@@ -1313,7 +1342,13 @@ func (a *app) view(c *ui.Context) {
 		a.titleBar(c, chrome, dark)
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.sidebar(c, chrome)
-			a.workspacePage(c, p, root)
+			if material == mygo.VibrancyMica {
+				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Background(p.paper).
+					Radius(10, 0, 0, 0).BorderWidth(1, 0, 0, 1).BorderColor(chrome.hair2).Clip().
+					Children(func() { a.workspacePage(c, p, root) })
+			} else {
+				a.workspacePage(c, p, root)
+			}
 		})
 		a.statusBar(c, chrome)
 	})
@@ -1657,7 +1692,11 @@ func tableDivider(c *ui.Context, p *pal) {
 }
 
 func tableHead(c *ui.Context, p *pal, cols []column, sort *ui.SortOrder) ui.Element {
-	return ui.Column(c).Height(tableHeadH).Shrink(0).Background(p.card.Mix(p.hair, .85)).ClipX().Children(func() {
+	headBG := p.card.Mix(p.hair, .85)
+	if p.dark {
+		headBG = p.paper2
+	}
+	return ui.Column(c).Height(tableHeadH).Shrink(0).Background(headBG).ClipX().Children(func() {
 		ui.Row(c).Grow(1).MinWidth(rowWidth(cols)).Gap(tableGap).Padding(0, tablePadX).AlignItems(ui.Center).Children(func() {
 			for i, cl := range cols {
 				if cl.title == "" {
@@ -1710,8 +1749,13 @@ func tableHead(c *ui.Context, p *pal, cols []column, sort *ui.SortOrder) ui.Elem
 
 // table 统一表头、行距和外边距。只有记录超出窗口时才滚动。
 func table(c *ui.Context, p *pal, state *ui.ListState, cols []column, n int, row func(int), empty string) {
-	ui.Column(c).Grow(1).MinHeight(0).MaxHeight(tableHeadH+tableRowH*float32(max(1, n))).
-		Margin(0, pageListInset, 12, pageListInset).Background(p.card).Radius(11).Clip().Children(func() {
+	tbl := ui.Column(c).Grow(1).MinHeight(0).MaxHeight(tableHeadH+tableRowH*float32(max(1, n))).
+		Margin(0, pageListInset, 12, pageListInset).Background(p.card).Radius(11).Clip()
+	if p.dark {
+		// 用 1pt 外扩描边环勾勒深色表格轮廓，不占用内部行高与对齐基准。
+		tbl.Shadow(0, 0, 0, 1, p.hair2)
+	}
+	tbl.Children(func() {
 		head := tableHead(c, p, cols, state.Sort)
 		list := ui.List(c, state, n, func(i int) {
 			ui.Column(c).Children(func() {
@@ -2131,6 +2175,9 @@ func (a *app) podDetail(c *ui.Context, p *pal, r *ui.Route) {
 		ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, pageListInset, 12, pageListInset).Children(func() {
 			slideTabs(c, p, &a.detailTab, false, i18n.T("概览"), "YAML", i18n.T("日志"), i18n.T("事件"), i18n.T("关系图"), i18n.T("指标"), i18n.T("终端"), i18n.T("审计"))
 			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(11).Background(panelBG).Clip()
+			if panelBG != ui.Transparent {
+				surface.Border(1, p.hair2)
+			}
 			surface.Children(func() {
 				panel := ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 					switch a.detailTab {
@@ -2180,11 +2227,9 @@ func (a *app) podOverviewPanel(c *ui.Context, p *pal, pod *corev1.Pod) {
 }
 
 const (
-	// cardBasis 是卡片的基准宽度：cardRow 里放得下就并排平分，放不下整张换行。
-	cardBasis = 330
-	// condCardBasis 是「状况」卡片的基准宽度：一行要放得下类型、状态、时间和原因标签，
-	// 再窄标签就会被裁掉，所以它只在旁边确实有位置时才和别的卡片并排。
-	condCardBasis = 490
+	// cardBasis 是详情页卡片的统一基准宽度：所有双列卡片共用同一基准，
+	// 放得下时严格 50/50 并排，纵向中缝贯通整页；变窄放不下时统一整张换行。
+	cardBasis = 380
 	// cardGap 是卡片之间、卡片与面板边缘之间的留白。
 	cardGap = 14
 )
@@ -2208,43 +2253,49 @@ func card(c *ui.Context, p *pal, title string, body func()) ui.Element {
 
 // subhead 是模块内的小节标题（「Init 容器」「标签」这种）。
 func subhead(c *ui.Context, p *pal, s string) {
-	ui.Text(c, s).FontSize(11).TextColor(p.mute).Padding(6, 0, 2, 0)
+	ui.Text(c, s).FontSize(11.5).FontWeight(500).TextColor(p.mute).Padding(6, 0, 2, 0)
 }
 
-// podFacts 是概况：第一眼要看的运行事实。
+// podFacts 是概况：第一眼要看的运行事实，按固定 4 列排布保证上下对齐。
 func (a *app) podFacts(c *ui.Context, p *pal, pod *corev1.Pod) {
 	ready, total := podReadyCount(*pod)
 	readyCol := podStatusColor(p, *pod)
 	card(c, p, i18n.T("概况"), func() {
-		factGrid(c, func() {
-			if pod.Spec.NodeName != "" {
-				factLink(c, p, i18n.T("节点"), pod.Spec.NodeName, a.nodeColor(p, pod.Spec.NodeName), i18n.T("查看节点 ")+pod.Spec.NodeName, func() {
-					a.openPage("/nodes")
-				})
-			} else {
-				fact(c, p, i18n.T("节点"), "", p.ink)
-			}
-			fact(c, p, i18n.T("就绪"), fmt.Sprintf("%d/%d", ready, total), readyCol)
-			fact(c, p, i18n.T("重启次数"), fmt.Sprint(podRestarts(*pod)), p.ink)
-			factTime(c, p, i18n.T("创建时间"), &pod.CreationTimestamp)
-			fact(c, p, "Pod IP", pod.Status.PodIP, p.ink)
-			fact(c, p, i18n.T("节点 IP"), pod.Status.HostIP, p.ink)
-			fact(c, p, i18n.T("服务质量等级（QoS）"), string(pod.Status.QOSClass), p.ink)
-			factTime(c, p, i18n.T("启动时间"), pod.Status.StartTime)
-			fact(c, p, i18n.T("Pod 阶段"), string(pod.Status.Phase), p.ink)
-			if pod.Spec.ServiceAccountName == "" {
-				fact(c, p, i18n.T("服务账号"), "", p.ink)
-			} else {
-				factLink(c, p, i18n.T("服务账号"), pod.Spec.ServiceAccountName, p.ink, i18n.T("查看服务账号"), func() {
-					a.openMapRef(mapRef{Kind: "ServiceAccount", Namespace: pod.Namespace, Name: pod.Spec.ServiceAccountName})
-				})
-			}
-			fact(c, p, i18n.T("重启策略"), string(pod.Spec.RestartPolicy), p.ink)
-			if pod.Status.Reason != "" {
-				fact(c, p, i18n.T("原因"), pod.Status.Reason, p.warn)
-			} else {
-				fact(c, p, i18n.T("命名空间"), pod.Namespace, p.ink)
-			}
+		ui.Column(c).Gap(cardGap).Children(func() {
+			factRow(c, func() {
+				if pod.Spec.NodeName != "" {
+					factLink(c, p, i18n.T("节点"), pod.Spec.NodeName, a.nodeColor(p, pod.Spec.NodeName), i18n.T("查看节点 ")+pod.Spec.NodeName, func() {
+						a.openPage("/nodes")
+					})
+				} else {
+					fact(c, p, i18n.T("节点"), "", p.ink)
+				}
+				fact(c, p, i18n.T("就绪"), fmt.Sprintf("%d/%d", ready, total), readyCol)
+				fact(c, p, i18n.T("重启次数"), fmt.Sprint(podRestarts(*pod)), p.ink)
+				factTime(c, p, i18n.T("创建时间"), &pod.CreationTimestamp)
+			})
+			factRow(c, func() {
+				fact(c, p, "Pod IP", pod.Status.PodIP, p.ink)
+				fact(c, p, i18n.T("节点 IP"), pod.Status.HostIP, p.ink)
+				fact(c, p, i18n.T("服务质量等级（QoS）"), string(pod.Status.QOSClass), p.ink)
+				factTime(c, p, i18n.T("启动时间"), pod.Status.StartTime)
+			})
+			factRow(c, func() {
+				fact(c, p, i18n.T("Pod 阶段"), string(pod.Status.Phase), p.ink)
+				if pod.Spec.ServiceAccountName == "" {
+					fact(c, p, i18n.T("服务账号"), "", p.ink)
+				} else {
+					factLink(c, p, i18n.T("服务账号"), pod.Spec.ServiceAccountName, p.ink, i18n.T("查看服务账号"), func() {
+						a.openMapRef(mapRef{Kind: "ServiceAccount", Namespace: pod.Namespace, Name: pod.Spec.ServiceAccountName})
+					})
+				}
+				fact(c, p, i18n.T("重启策略"), string(pod.Spec.RestartPolicy), p.ink)
+				if pod.Status.Reason != "" {
+					fact(c, p, i18n.T("原因"), pod.Status.Reason, p.warn)
+				} else {
+					fact(c, p, i18n.T("命名空间"), pod.Namespace, p.ink)
+				}
+			})
 		})
 	})
 }
@@ -2259,27 +2310,27 @@ func (a *app) nodeColor(p *pal, name string) ui.Color {
 	return p.ink
 }
 
-// factGrid 是卡片里的一组键值：等宽平分一行，放不下换行。
-func factGrid(c *ui.Context, facts func()) {
-	ui.Row(c).Wrap().Gap(cardGap).Children(facts)
+// factRow 是一行等分排布的键值列，确保同卡片及多容器间上下各列严格对齐。
+func factRow(c *ui.Context, facts func()) {
+	ui.Row(c).FillWidth().Gap(cardGap).AlignItems(ui.Start).Children(facts)
 }
 
-// fact 是「上面一行小字标签、下面一个值」的一格，放在 factGrid 里；值太长就省略，悬停看全文。
+// fact 是「上面一行小字标签、下面一个值」的一格，放在 factRow 里；标签与值均单行省略，悬停看全文。
 func fact(c *ui.Context, p *pal, k, v string, col ui.Color) ui.Element {
 	if v == "" {
 		v = "—"
 	}
-	return ui.Column(c).Gap(3).MinWidthPercent(20).Basis(92).Grow(1).Children(func() {
-		ui.Text(c, k).FontSize(11).TextColor(p.mute)
-		ui.Text(c, v).FontSize(12.5).FontWeight(500).FontFeatures("tnum").TextColor(col).MaxLines(1).Ellipsis("…").Tooltip(v)
+	return ui.Column(c).Gap(3).Basis(0).Grow(1).MinWidth(0).Children(func() {
+		ui.Text(c, k).FontSize(11.5).TextColor(p.mute).SingleLine().Tooltip(k)
+		ui.Text(c, v).FontSize(12.5).FontWeight(500).FontFeatures("tnum").TextColor(col).SingleLine().Tooltip(v)
 	})
 }
 
 // factLink 是可点击跳转的键值格（如概况里的节点名）。
 func factLink(c *ui.Context, p *pal, k, v string, col ui.Color, tip string, onClick func()) ui.Element {
-	return ui.Column(c).Gap(3).MinWidthPercent(20).Basis(92).Grow(1).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, k).FontSize(11).TextColor(p.mute)
-		b := ui.ButtonBase(c).Row().Gap(3).AlignItems(ui.Center).Radius(4).Padding(1, 4).Margin(-1, -4).
+	return ui.Column(c).Gap(3).Basis(0).Grow(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
+		ui.Text(c, k).FontSize(11.5).TextColor(p.mute).SingleLine().Tooltip(k)
+		b := ui.ButtonBase(c).Row().Gap(3).MaxWidthPercent(100).AlignItems(ui.Center).Radius(4).Padding(1, 4).Margin(-1, -4).
 			Label(v).Tooltip(tip).OnClick(onClick)
 		textCol := col
 		if b.Hovered() {
@@ -2438,11 +2489,11 @@ func containerRow(c *ui.Context, p *pal, pod corev1.Pod, cs corev1.ContainerStat
 				}
 			}
 		})
-		// 超长状态在标签内裁剪，悬停可查看完整原因。
-		// AlignItems(Start)：列的子项默认拉宽到列宽，药丸会被抻成 170 宽的空条。
-		ui.Column(c).MaxWidth(200).Shrink(0).Clip().AlignItems(ui.Start).Children(func() { tag(c, p, st, col).Tooltip(st) })
-		ui.Text(c, i18n.T("重启 ")+strconv.Itoa(int(cs.RestartCount))).FontSize(12).FontFeatures("tnum").TextColor(p.ink2).Width(64).NoWrap().TextAlign(ui.End)
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		// 超长状态在标签内裁剪，悬停可查看完整原因；
+		// 状态标签右对齐并配合定宽的重启与就绪列，使多容器行上下对齐。
+		ui.Column(c).MaxWidth(200).Shrink(0).Clip().AlignItems(ui.End).Children(func() { tag(c, p, st, col).Tooltip(st) })
+		ui.Text(c, i18n.T("重启 ")+strconv.Itoa(int(cs.RestartCount))).FontSize(12).FontFeatures("tnum").TextColor(p.ink2).Width(64).Shrink(0).NoWrap().TextAlign(ui.End)
+		ui.Row(c).Width(56).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
 			dot(c, readyCol)
 			ui.Text(c, ready).FontSize(12).TextColor(p.ink2).NoWrap()
 		})
@@ -2578,7 +2629,7 @@ func podConditions(c *ui.Context, p *pal, pod *corev1.Pod) {
 		for _, cond := range conds {
 			condRow(c, p, *pod, cond)
 		}
-	}).Basis(condCardBasis)
+	})
 }
 
 func condRow(c *ui.Context, p *pal, pod corev1.Pod, cond corev1.PodCondition) {
@@ -2601,10 +2652,10 @@ func condRow(c *ui.Context, p *pal, pod corev1.Pod, cond corev1.PodCondition) {
 	ui.Column(c).Gap(2).Padding(3, 0).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			dot(c, col)
-			clip(ui.Text(c, string(cond.Type)).FontSize(12.5).FontWeight(600).TextColor(p.ink)).Width(125).Shrink(0).Tooltip(string(cond.Type))
-			ui.Text(c, string(cond.Status)).FontSize(12).FontFeatures("tnum").TextColor(p.mute).Width(52).Shrink(0)
+			clip(ui.Text(c, string(cond.Type)).FontSize(12.5).FontWeight(600).TextColor(p.ink)).Width(168).Shrink(0).Tooltip(string(cond.Type))
+			ui.Text(c, string(cond.Status)).FontSize(12).FontFeatures("tnum").TextColor(p.mute).Width(48).Shrink(0)
 			// 状况是什么时候翻的：悬停看完整时间。
-			ui.Text(c, age).FontSize(12).FontFeatures("tnum").TextColor(p.ink2).Width(62).Shrink(0).Tooltip(exactTime(&cond.LastTransitionTime))
+			ui.Text(c, age).FontSize(12).FontFeatures("tnum").TextColor(p.ink2).Width(64).Shrink(0).Tooltip(exactTime(&cond.LastTransitionTime))
 			if cond.Reason != "" {
 				ui.Row(c).Grow(1).MinWidth(0).ClipX().Children(func() {
 					tag(c, p, cond.Reason, col).Tooltip(cond.Reason)
@@ -2860,15 +2911,15 @@ func podScheduling(c *ui.Context, p *pal, pod *corev1.Pod) {
 	}
 	card(c, p, i18n.T("调度"), func() {
 		ui.Column(c).Gap(12).Children(func() {
-			factGrid(c, func() {
-				if s.RuntimeClassName != nil {
-					fact(c, p, i18n.T("运行时类"), *s.RuntimeClassName, p.ink)
-				}
+			factRow(c, func() {
 				fact(c, p, i18n.T("调度器"), s.SchedulerName, p.ink)
 				fact(c, p, i18n.T("优先级"), prio, p.ink)
 				fact(c, p, i18n.T("DNS 策略"), string(s.DNSPolicy), p.ink)
 				fact(c, p, i18n.T("终止宽限期"), grace, p.ink)
 			})
+			if s.RuntimeClassName != nil {
+				kvLine(c, p, i18n.T("运行时类"), *s.RuntimeClassName)
+			}
 			var hosts []string
 			if s.HostNetwork {
 				hosts = append(hosts, i18n.T("网络"))
@@ -2977,6 +3028,8 @@ func (a *app) filteredLogs(text string) []string {
 	return out
 }
 
+const allLogContainers = "全部容器"
+
 func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 	var pod corev1.Pod
 	for i := range a.pods {
@@ -2985,7 +3038,7 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 			break
 		}
 	}
-	containers := make([]string, 0, len(pod.Spec.InitContainers)+len(pod.Spec.Containers))
+	containers := make([]string, 0, len(pod.Spec.InitContainers)+len(pod.Spec.Containers)+len(pod.Spec.EphemeralContainers))
 	for _, container := range pod.Spec.InitContainers {
 		if !slices.Contains(containers, container.Name) {
 			containers = append(containers, container.Name)
@@ -2997,13 +3050,26 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 		}
 	}
 	for _, ct := range pod.Spec.EphemeralContainers {
-		containers = append(containers, ct.Name)
+		if !slices.Contains(containers, ct.Name) {
+			containers = append(containers, ct.Name)
+		}
 	}
-	if len(containers) > 0 && !slices.Contains(containers, a.logContainer) {
-		a.logContainer = containers[0]
+	options := containers
+	if len(containers) > 1 {
+		options = append([]string{allLogContainers}, containers...)
+	}
+	if len(options) > 0 && !slices.Contains(options, a.logContainer) {
+		a.logContainer = options[0]
 		a.logCache = podDetailCache{}
 	}
-	logText, logErr := a.podLogs(ns, podName, a.logContainer)
+	aggregated := a.logContainer == allLogContainers && len(containers) > 1
+	var logText string
+	var logErr error
+	if aggregated {
+		logText, logErr = a.podAllLogs(ns, podName, containers)
+	} else {
+		logText, logErr = a.podLogs(ns, podName, a.logContainer)
+	}
 	var lines []string
 	if logErr == nil && logText != "" {
 		lines = a.filteredLogs(logText)
@@ -3011,9 +3077,9 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 	ui.Row(c).Gap(10).Padding(10, diagnosticInset, 10, diagnosticInset).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).
 		AlignItems(ui.Center).Shrink(0).Children(func() {
-		if len(containers) > 1 {
+		if len(options) > 1 {
 			selected := a.logContainer
-			if dropDown(c, p, &selected, containers, i18n.T("日志容器")).Changed() {
+			if dropDown(c, p, &selected, options, i18n.T("日志容器")).Changed() {
 				a.logContainer = selected
 				a.logCache = podDetailCache{}
 			}
@@ -3029,7 +3095,7 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 			a.logChronological = !a.logChronological
 		}
 		if btn(c, p, i18n.T("复制")).Disabled(len(lines) == 0).Tooltip(i18n.T("复制当前显示的日志")).Clicked() {
-			c.WriteClipboard(strings.Join(lines, "\n"))
+			c.WriteClipboard(formatLogsForCopy(lines, aggregated))
 			a.notice = fmt.Sprintf(i18n.T("已复制 %d 行日志"), len(lines))
 		}
 	})
@@ -3044,13 +3110,14 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 	}
 	hasTS := false
 	for _, ln := range lines {
-		if ts, _, _ := parseLogLine(ln); ts != "" {
+		_, body := splitLogContainer(ln, aggregated)
+		if ts, _, _ := parseLogLine(body); ts != "" {
 			hasTS = true
 			break
 		}
 	}
 	query := strings.TrimSpace(a.logSearch)
-	ui.List(c, &a.logState, len(lines), func(i int) { logLine(c, p, lines[i], query, hasTS) }).
+	ui.List(c, &a.logState, len(lines), func(i int) { logLine(c, p, lines[i], query, hasTS, aggregated) }).
 		Grow(1).MinHeight(0).Padding(4, diagnosticInset, 16, diagnosticInset).Selectable().Children(func() {
 		if len(lines) == 0 {
 			ui.Text(c, i18n.T("没有符合条件的日志")).FontSize(12.5).TextColor(p.mute).Padding(40, 0).TextAlign(ui.Center).FillWidth()
@@ -3058,19 +3125,71 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 	})
 }
 
-// isWarnLine 判断一行日志是否为 WARN/ERROR/FATAL 级别。
+// splitLogContainer 在「全部容器」汇总模式下拆出每行的容器名与原始日志正文。
+func splitLogContainer(ln string, aggregated bool) (container, body string) {
+	if !aggregated {
+		return "", ln
+	}
+	if c, rest, ok := strings.Cut(ln, "\t"); ok {
+		return c, rest
+	}
+	return "", ln
+}
+
+// formatLogsForCopy 把日志行整理为便于粘贴的纯文本；汇总模式下加 [容器名] 前缀。
+func formatLogsForCopy(lines []string, aggregated bool) string {
+	if !aggregated {
+		return strings.Join(lines, "\n")
+	}
+	out := make([]string, len(lines))
+	for i, ln := range lines {
+		container, body := splitLogContainer(ln, true)
+		if container != "" {
+			out[i] = "[" + container + "] " + body
+		} else {
+			out[i] = body
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// containerBadgeColor 为汇总日志里的容器名分配稳定且克制的区分色。
+func containerBadgeColor(p *pal, name string) ui.Color {
+	palette := []ui.Color{p.accent, p.good, p.warn, ui.Hex("#a78bfa")}
+	if !p.dark {
+		palette[3] = ui.Hex("#7c3aed")
+	}
+	var h uint32 = 2166136261
+	for i := 0; i < len(name); i++ {
+		h ^= uint32(name[i])
+		h *= 16777619
+	}
+	return palette[int(h)%len(palette)]
+}
+
+// isWarnLine 判断一行日志是否为 WARN/ERROR/FATAL 级别（兼容前缀容器名与常见 logfmt）。
 func isWarnLine(ln string) bool {
-	_, level, _ := parseLogLine(ln)
-	switch level {
+	if _, rest, ok := strings.Cut(ln, "\t"); ok {
+		ln = rest
+	}
+	_, level, msg := parseLogLine(ln)
+	switch strings.ToUpper(level) {
 	case "WARN", "WARNING", "ERROR", "FATAL":
 		return true
+	}
+	lower := strings.ToLower(msg)
+	for _, pat := range []string{"level=warn", "level=warning", "level=error", "level=fatal", `"level":"warn"`, `"level":"error"`, `"level":"fatal"`} {
+		if strings.Contains(lower, pat) {
+			return true
+		}
 	}
 	return false
 }
 
-// logLine 是一行日志：时间淡掉，级别着色，正文可以选中复制，搜索关键词高亮。
-func logLine(c *ui.Context, p *pal, ln, query string, showTS bool) {
-	ts, level, msg := parseLogLine(ln)
+// logLine 是一行日志：时间淡掉，级别着色，汇总模式下左侧带容器来源列，正文支持搜索高亮。
+func logLine(c *ui.Context, p *pal, ln, query string, showTS, aggregated bool) {
+	container, body := splitLogContainer(ln, aggregated)
+	ts, level, msg := parseLogLine(body)
 	tagCol := p.mute
 	textCol := p.ink2
 	switch strings.ToUpper(level) {
@@ -3079,7 +3198,12 @@ func logLine(c *ui.Context, p *pal, ln, query string, showTS bool) {
 	case "WARN", "WARNING":
 		tagCol, textCol = p.warn, p.warn
 	}
-	ui.Row(c).Gap(12).Padding(5, 4).BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).Children(func() {
+	ui.Row(c).Gap(12).Padding(5, 4).BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).AlignItems(ui.Baseline).Children(func() {
+		if aggregated {
+			col := containerBadgeColor(p, container)
+			clip(ui.Text(c, container).Font(codeFont).FontSize(11).FontWeight(600).TextColor(col)).
+				Width(116).Shrink(0).Tooltip(container)
+		}
 		if showTS {
 			ui.Text(c, ts).Font(codeFont).FontSize(11.5).FontFeatures("tnum").TextColor(p.mute).Width(112).Shrink(0)
 		}
@@ -3113,6 +3237,15 @@ func highlightSpans(s, query string, base, hi ui.Color) []ui.Span {
 	return spans
 }
 
+// isKnownLogLevel 识别标准日志级别词，避免把 logfmt 里的 time="..." 误切进级别列。
+func isKnownLogLevel(s string) bool {
+	switch strings.ToUpper(s) {
+	case "TRACE", "DEBUG", "INFO", "WARN", "WARNING", "ERROR", "FATAL":
+		return true
+	}
+	return false
+}
+
 // parseLogLine 拆分一条日志为时间戳、级别与正文。
 func parseLogLine(ln string) (ts, level, msg string) {
 	s := strings.TrimLeft(ln, " ")
@@ -3125,7 +3258,7 @@ func parseLogLine(ln string) (ts, level, msg string) {
 	}
 	ts = s[:end+1]
 	rest := strings.TrimSpace(s[end+1:])
-	if sp := strings.IndexByte(rest, ' '); sp > 0 {
+	if sp := strings.IndexByte(rest, ' '); sp > 0 && isKnownLogLevel(rest[:sp]) {
 		level = rest[:sp]
 		msg = strings.TrimSpace(rest[sp:])
 	} else {
@@ -3164,6 +3297,33 @@ func (a *app) cachedDetail(cache *podDetailCache, ns, name string, fetch func() 
 	return cache.text, cache.err
 }
 
+// readContainerLogs 拉取单个容器的最近 500 行日志。
+func (a *app) readContainerLogs(ctx context.Context, ns, name, container string, timestamps bool) (string, error) {
+	tail := int64(500)
+	rc, err := a.client.PodLogs(ctx, ns, name, k8s.PodLogsOptions{
+		Container:  container,
+		TailLines:  &tail,
+		Timestamps: timestamps,
+	})
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	buf := new(strings.Builder)
+	b := make([]byte, 4096)
+	for {
+		n, e := rc.Read(b)
+		buf.Write(b[:n])
+		if e != nil {
+			if e != io.EOF {
+				return "", e
+			}
+			break
+		}
+	}
+	return buf.String(), nil
+}
+
 // podLogs 拉取并缓存 Pod 日志文本（最近 500 行）。
 func (a *app) podLogs(ns, name string, selected ...string) (string, error) {
 	container := ""
@@ -3173,26 +3333,112 @@ func (a *app) podLogs(ns, name string, selected ...string) (string, error) {
 	return a.cachedDetail(&a.logCache, ns, name+"#"+container, func() (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		// 只取最近 500 行，避免真实集群海量日志一次性读爆内存。
-		tail := int64(500)
-		rc, err := a.client.PodLogs(ctx, ns, name, k8s.PodLogsOptions{Container: container, TailLines: &tail})
-		if err != nil {
-			return "", err
+		return a.readContainerLogs(ctx, ns, name, container, false)
+	})
+}
+
+// parseMergedLogTimestamp 提取 k8s RFC3339Nano 时间戳（或演示数据的 [HH:MM:SS.mmm]），
+// 返回排序用时间与展示文本。
+func parseMergedLogTimestamp(line string) (t time.Time, hasTime bool, display string) {
+	if sp := strings.IndexByte(line, ' '); sp > 18 {
+		if parsed, err := time.Parse(time.RFC3339Nano, line[:sp]); err == nil {
+			rest := strings.TrimSpace(line[sp+1:])
+			if strings.HasPrefix(rest, "[") {
+				return parsed, true, rest
+			}
+			return parsed, true, "[" + parsed.Local().Format("15:04:05.000") + "] " + rest
 		}
-		defer rc.Close()
-		buf := new(strings.Builder)
-		b := make([]byte, 4096)
-		for {
-			n, e := rc.Read(b)
-			buf.Write(b[:n])
-			if e != nil {
-				if e != io.EOF {
-					return "", e
-				}
-				break
+	}
+	if ts, _, _ := parseLogLine(line); len(ts) >= 10 && ts[0] == '[' && ts[len(ts)-1] == ']' {
+		inner := ts[1 : len(ts)-1]
+		for _, layout := range []string{"15:04:05.000", "15:04:05"} {
+			if parsed, err := time.Parse(layout, inner); err == nil {
+				return parsed, true, line
 			}
 		}
-		return buf.String(), nil
+	}
+	return time.Time{}, false, line
+}
+
+// podAllLogs 并发拉取 Pod 所有容器的日志，按时间戳合并排序并在每行附加来源容器名。
+// 若部分容器尚未启动导致读取失败，只要仍有其他容器成功就展示已拉到的日志。
+func (a *app) podAllLogs(ns, name string, containers []string) (string, error) {
+	return a.cachedDetail(&a.logCache, ns, name+"#"+allLogContainers, func() (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		type fetchResult struct {
+			container string
+			text      string
+			err       error
+		}
+		results := make([]fetchResult, len(containers))
+		var wg sync.WaitGroup
+		for i, ct := range containers {
+			wg.Add(1)
+			go func(idx int, container string) {
+				defer wg.Done()
+				text, err := a.readContainerLogs(ctx, ns, name, container, true)
+				results[idx] = fetchResult{container: container, text: text, err: err}
+			}(i, ct)
+		}
+		wg.Wait()
+
+		type mergedLine struct {
+			container string
+			text      string
+			at        time.Time
+			hasTime   bool
+			order     int
+		}
+		var merged []mergedLine
+		var firstErr error
+		succeeded := 0
+		seq := 0
+		for _, res := range results {
+			if res.err != nil {
+				if firstErr == nil {
+					firstErr = res.err
+				}
+				continue
+			}
+			succeeded++
+			for _, raw := range strings.Split(strings.TrimRight(res.text, "\n"), "\n") {
+				if raw == "" {
+					continue
+				}
+				at, hasTime, display := parseMergedLogTimestamp(raw)
+				merged = append(merged, mergedLine{
+					container: res.container,
+					text:      display,
+					at:        at,
+					hasTime:   hasTime,
+					order:     seq,
+				})
+				seq++
+			}
+		}
+		if succeeded == 0 && firstErr != nil {
+			return "", firstErr
+		}
+		sort.SliceStable(merged, func(i, j int) bool {
+			if merged[i].hasTime != merged[j].hasTime {
+				return merged[i].hasTime
+			}
+			if merged[i].hasTime && !merged[i].at.Equal(merged[j].at) {
+				return merged[i].at.Before(merged[j].at)
+			}
+			return merged[i].order < merged[j].order
+		})
+		var sb strings.Builder
+		for i, item := range merged {
+			if i > 0 {
+				sb.WriteByte('\n')
+			}
+			sb.WriteString(item.container)
+			sb.WriteByte('\t')
+			sb.WriteString(item.text)
+		}
+		return sb.String(), nil
 	})
 }
 
@@ -3786,14 +4032,14 @@ func eventLine(c *ui.Context, p *pal, ev corev1.Event) {
 	})
 }
 
-// Run 启动 KubeDeck：主窗口就绪后创建窗口，进入事件循环。
+// Run 启动 KKS：主窗口就绪后创建窗口，进入事件循环。
 func Run() {
 	a := newWindowApp()
 	a.restoreConfig(os.UserCacheDir())
 	a.detecting = a.mgr == nil
 	mygo.App.WhenReady(func() {
 		opts := mygo.WindowOptions{
-			Title:     "KubeDeck",
+			Title:     "KKS",
 			Width:     1440,
 			Height:    900,
 			MinWidth:  900,
@@ -3803,7 +4049,7 @@ func Run() {
 			TitleBarStyle:        mygo.TitleBarHidden,
 			TrafficLightPosition: &mygo.Point{X: 18, Y: 18},
 			TitleBarHeight:       54,
-			BackgroundColor:      windowBackground,
+			BackgroundColor:      windowBackgroundColor(),
 			Vibrancy:             windowMaterial(),
 			Content:              ui.View(a.view),
 		}

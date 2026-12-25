@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 func (a *app) metricsFile() string {

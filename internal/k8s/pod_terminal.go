@@ -12,7 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/remotecommand"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // PodTerminal 将终端的读写、尺寸和关闭事件传给同一个远端会话。

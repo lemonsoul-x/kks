@@ -4,7 +4,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // macOS 可能接受投递请求却不展示横幅，须单独读取授权状态。

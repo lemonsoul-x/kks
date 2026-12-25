@@ -9,8 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	corev1 "k8s.io/api/core/v1"
 
-	"kube-deck/internal/i18n"
-	"kube-deck/internal/k8s"
+	"kks/internal/i18n"
+	"kks/internal/k8s"
 )
 
 type podActionState struct {
@@ -175,6 +175,12 @@ func (a *app) podActions(c *ui.Context, p *pal, pod *corev1.Pod) {
 		}
 		if action == k8s.DeletePod {
 			b.TextColor(p.signal)
+			if p.dark {
+				b.Background(p.card.Mix(p.signal, .12)).BorderColor(p.signal.Alpha(.28))
+				if b.Hovered() {
+					b.Background(p.card.Mix(p.signal, .20)).BorderColor(p.signal.Alpha(.55))
+				}
+			}
 		}
 		b.OnClick(func() { a.preparePodAction(pod, action) })
 	}

@@ -2,7 +2,7 @@
 
 package deck
 
-import "kube-deck/internal/i18n"
+import "kks/internal/i18n"
 
 func (a *app) checkNotificationPermission(test bool) {
 	if test {

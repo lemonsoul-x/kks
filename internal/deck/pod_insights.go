@@ -11,7 +11,7 @@ import (
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 type podInsights struct {
@@ -59,7 +59,11 @@ func (a *app) containerCards(c *ui.Context, p *pal, pod *core.Pod) {
 							break
 						}
 					}
-					ui.Column(c.Key(ct.Name)).Radius(9).Background(p.card.Mix(p.paper, .65)).Padding(3, 14, 12, 14).Gap(6).Children(func() {
+					subCardBG := p.card.Mix(p.paper, .65)
+					if p.dark {
+						subCardBG = p.card.Mix(p.paper, .5)
+					}
+					ui.Column(c.Key(ct.Name)).Radius(9).Background(subCardBG).Border(1, p.hair2).Padding(3, 14, 12, 14).Gap(6).Children(func() {
 						containerRow(c, p, *pod, cs)
 						ui.Box(c).Height(1).Background(p.hair2)
 						u, ok := live[ct.Name]
@@ -72,35 +76,39 @@ func (a *app) containerCards(c *ui.Context, p *pal, pod *core.Pod) {
 						for _, port := range ct.Ports {
 							ports = append(ports, fmt.Sprintf("%d/%s", port.ContainerPort, port.Protocol))
 						}
-						factGrid(c, func() {
-							for _, item := range []struct {
-								name, value string
-								kind        core.ResourceName
-							}{{"CPU", cpu, core.ResourceCPU}, {i18n.T("内存"), mem, core.ResourceMemory}} {
-								v := item.value
-								if desc := resLine(ct.Resources, item.kind); desc != "" {
-									v += "  ·  " + desc
+						// 资源列与右侧操作槽分离：无论容器有 1 个还是 2 个按钮，
+						// CPU、内存、端口列都在多容器之间保持同一垂直基准线。
+						ui.Row(c).FillWidth().Gap(cardGap).AlignItems(ui.Center).Children(func() {
+							ui.Row(c).Grow(1).MinWidth(0).Gap(cardGap).AlignItems(ui.Start).Children(func() {
+								for _, item := range []struct {
+									name, value string
+									kind        core.ResourceName
+								}{{"CPU", cpu, core.ResourceCPU}, {i18n.T("内存"), mem, core.ResourceMemory}} {
+									v := item.value
+									if desc := resLine(ct.Resources, item.kind); desc != "" {
+										v += "  ·  " + desc
+									}
+									fact(c, p, item.name, v, p.ink2).Grow(2)
 								}
-								fact(c, p, item.name, v, p.ink2).Basis(192)
-							}
-							tcp := 0
-							for _, port := range ct.Ports {
-								if port.Protocol == core.ProtocolTCP || port.Protocol == "" {
-									tcp = int(port.ContainerPort)
-									break
+								tcp := 0
+								for _, port := range ct.Ports {
+									if port.Protocol == core.ProtocolTCP || port.Protocol == "" {
+										tcp = int(port.ContainerPort)
+										break
+									}
 								}
-							}
-							if tcp != 0 && pod.Status.Phase == core.PodRunning {
-								factLink(c, p, i18n.T("端口"), strings.Join(ports, i18n.T("、")), p.ink2, i18n.T("配置 TCP 端口转发"), func() {
-									a.forwards.pod = podKey(pod)
-									a.forwards.remote = fmt.Sprint(tcp)
-									a.forwards.local = ""
-									a.openPage("/forward")
-								})
-							} else {
-								fact(c, p, i18n.T("端口"), strings.Join(ports, i18n.T("、")), p.ink2)
-							}
-							ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+								if tcp != 0 && pod.Status.Phase == core.PodRunning {
+									factLink(c, p, i18n.T("端口"), strings.Join(ports, i18n.T("、")), p.ink2, i18n.T("配置 TCP 端口转发"), func() {
+										a.forwards.pod = podKey(pod)
+										a.forwards.remote = fmt.Sprint(tcp)
+										a.forwards.local = ""
+										a.openPage("/forward")
+									})
+								} else {
+									fact(c, p, i18n.T("端口"), strings.Join(ports, i18n.T("、")), p.ink2)
+								}
+							})
+							ui.Row(c).Width(158).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(6).Children(func() {
 								btn(c, p, i18n.T("查看日志")).OnClick(func() { a.logContainer = ct.Name; a.detailTab = 2 })
 								if cs.State.Running != nil {
 									btn(c, p, i18n.T("进入终端")).OnClick(func() {
@@ -229,7 +237,7 @@ func (a *app) podMetricsPanel(c *ui.Context, p *pal, pod *core.Pod) {
 		}
 		pts = selected
 	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 0, 16, 0).Gap(12).Children(func() {
+	ui.Scroll(c).Grow(1).MinHeight(0).Padding(2, 0, cardGap, 0).Gap(cardGap).Children(func() {
 		if a.metricContainer == options[0] {
 			cardRow(c, func() { a.podResources(c, p, pod) })
 		}
@@ -311,7 +319,7 @@ func (a *app) podAuditPanel(c *ui.Context, p *pal, pod *core.Pod) {
 				ui.Text(c, label).FontSize(12).TextColor(p.mute).SingleLine().MaxWidthPercent(65).Tooltip(i18n.T("当前上下文和凭据名称"))
 			}
 		})
-		ui.Text(c, i18n.T("仅显示本次连接中 KubeDeck 对该名称的操作，最多 50 条。")).FontSize(12).TextColor(p.mute)
+		ui.Text(c, i18n.T("仅显示本次连接中 KKS 对该名称的操作，最多 50 条。")).FontSize(12).TextColor(p.mute)
 	})
 	ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 20).Children(func() {
 		n := 0

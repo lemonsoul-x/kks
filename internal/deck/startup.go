@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"kube-deck/internal/i18n"
-	"kube-deck/internal/k8s"
+	"kks/internal/i18n"
+	"kks/internal/k8s"
 )
 
 type localConfig struct {
@@ -152,7 +152,7 @@ func (a *app) restoreConfig(dir string, err error) {
 		a.startupError = "无法访问缓存目录，本次选择仅在当前窗口有效。"
 		return
 	}
-	a.cacheFile = filepath.Join(dir, "KubeDeck", "kubeconfig-path")
+	a.cacheFile = filepath.Join(dir, "KKS", "kubeconfig-path")
 	if raw, err := os.ReadFile(a.cacheFile + ".language"); err == nil {
 		i18n.Set(string(raw))
 	}
@@ -225,7 +225,7 @@ func (a *app) demo() {
 func (a *app) welcome(c *ui.Context, p *pal, progress float32) {
 	bar := c.TitleBar()
 	ui.Row(c).Height(max(bar.Height, 54)).Padding(0, 24, 0, max(bar.Left+8, 20)).AlignItems(ui.Center).DragWindow().Children(func() {
-		ui.Text(c, "KubeDeck").FontSize(15).FontWeight(700).TextColor(p.ink)
+		ui.Text(c, "KKS").FontSize(15).FontWeight(700).TextColor(p.ink)
 		ui.Box(c).Grow(1)
 		a.languagePicker(c, p)
 	})

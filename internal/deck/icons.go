@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"bytes"
 	"embed"
 
 	"github.com/egoist/mygo/ui"
@@ -51,6 +52,8 @@ func loadThemeIcon(light, dark string) themeIcon {
 		if err != nil {
 			panic(err)
 		}
+		// 仅将深色图标中偏青灰的描边替换为纯中性灰，浅色图标保持原配色。
+		data = bytes.ReplaceAll(data, []byte("#98ADB9"), []byte("#8E8E8E"))
 		return ui.MustParseSVG(data)
 	}
 	return themeIcon{load(light), load(dark)}

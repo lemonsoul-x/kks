@@ -1,4 +1,4 @@
-module kube-deck
+module kks
 
 go 1.27.3
 

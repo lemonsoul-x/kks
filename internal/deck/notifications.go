@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo"
 	corev1 "k8s.io/api/core/v1"
 
-	"kube-deck/internal/i18n"
-	"kube-deck/internal/k8s"
+	"kks/internal/i18n"
+	"kks/internal/k8s"
 )
 
 // alertLevel 表示通知与告警的严重等级（数值越大越严重）。
@@ -31,11 +31,11 @@ const (
 func (l alertLevel) title() string {
 	switch l {
 	case levelCritical:
-		return i18n.T("KubeDeck · 严重")
+		return i18n.T("KKS · 严重")
 	case levelWarning:
-		return i18n.T("KubeDeck · 警告")
+		return i18n.T("KKS · 警告")
 	default:
-		return "KubeDeck"
+		return "KKS"
 	}
 }
 
@@ -148,7 +148,7 @@ func (a *app) desktop(route, summary string, level alertLevel) {
 	}
 	ctx, w := s.ctx, a.win
 	n := mygo.NewNotification(mygo.NotificationOptions{
-		ID: "kubedeck" + route, Group: "KubeDeck", Title: level.title(), Body: summary, Silent: level < levelWarning,
+		ID: "kks" + route, Group: "KKS", Title: level.title(), Body: summary, Silent: level < levelWarning,
 	})
 	n.OnClick(func() {
 		if ctx.Err() != nil {
@@ -179,7 +179,7 @@ func (a *app) desktop(route, summary string, level alertLevel) {
 				a.checkNotificationPermission(test)
 			case errors.Is(err, mygo.ErrNotificationsDenied):
 				a.checkNotificationPermission(test)
-				a.notice = i18n.T("请在系统设置的「通知」中允许 KubeDeck 发送通知")
+				a.notice = i18n.T("请在系统设置的「通知」中允许 KKS 发送通知")
 			case test:
 				a.notice = i18n.T("发送失败，") + a.notificationHint()
 			case a.notice == "":

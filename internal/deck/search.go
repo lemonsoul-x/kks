@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 const globalSearchHeight = 42

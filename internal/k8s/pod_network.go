@@ -9,7 +9,7 @@ import (
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // PodTraffic 是 kubelet 对 Pod 网络接口的累计计数。

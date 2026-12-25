@@ -17,7 +17,7 @@ import (
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // PodYAMLApplier 是 ClusterClient 的可选能力：通过 kubectl apply 校验并应用 Pod YAML。

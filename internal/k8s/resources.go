@@ -9,7 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // listPageSize 是分页查询的单页大小：大集群分块拉取，避免单次响应过大。
@@ -132,15 +132,18 @@ type PodLogsOptions struct {
 	TailLines *int64
 	// Follow 为 true 时持续跟踪日志（需由调用方管理生命周期）。
 	Follow bool
+	// Timestamps 为 true 时由服务端在每行前附加 RFC3339Nano 时间戳，用于多容器日志按时间合并。
+	Timestamps bool
 }
 
 // PodLogs 读取 Pod 日志流，返回的 io.ReadCloser 由调用方负责 Close。
 // 仅支持流式读取，不一次性加载全部（避免大日志撑爆内存）。
 func PodLogs(ctx context.Context, c ClusterClient, ns, pod string, opts PodLogsOptions) (io.ReadCloser, error) {
 	req := c.Kubernetes().CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{
-		Container: opts.Container,
-		TailLines: opts.TailLines,
-		Follow:    opts.Follow,
+		Container:  opts.Container,
+		TailLines:  opts.TailLines,
+		Follow:     opts.Follow,
+		Timestamps: opts.Timestamps,
 	})
 	return req.Stream(ctx)
 }

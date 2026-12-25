@@ -9,7 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // ResourceType 描述一个只读列表。空命名空间表示查询全部命名空间。

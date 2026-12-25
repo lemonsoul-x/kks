@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 type menuPanel struct {
@@ -66,7 +66,7 @@ func (a *app) installMenuBar() bool {
 		log.Printf(i18n.T("生成菜单栏图标失败：%v"), err)
 		return false
 	}
-	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "kubedeck", ToolTip: "KubeDeck", Icon: buf.Bytes(), IconIsTemplate: true})
+	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "kks", ToolTip: "KKS", Icon: buf.Bytes(), IconIsTemplate: true})
 	if err != nil {
 		log.Printf(i18n.T("创建菜单栏失败：%v"), err)
 		return false
@@ -135,7 +135,7 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 		name, status, col := a.connection(p)
 		connected := a.client != nil && !a.connecting
 		if !connected {
-			name = "KubeDeck"
+			name = "KKS"
 			status = i18n.T("未连接")
 			col = p.mute
 		}
@@ -212,7 +212,7 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 				caption = i18n.T("读取失败：") + failureNames(strings.Split(a.notifications.failed, "、"))
 			}
 			clip(ui.Text(c, caption).Grow(1).MinWidth(0).FontSize(12).TextColor(p.mute)).Tooltip(caption)
-			btn(c, p, i18n.T("打开 KubeDeck")).OnClick(func() { a.menuOpen("/overview") })
+			btn(c, p, i18n.T("打开 KKS")).OnClick(func() { a.menuOpen("/overview") })
 		})
 	})
 }

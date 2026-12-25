@@ -9,7 +9,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 
-	"kube-deck/internal/k8s"
+	"kks/internal/k8s"
 )
 
 func (a *app) startResourceWatch() {

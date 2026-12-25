@@ -7,7 +7,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
 
-	"kube-deck/internal/i18n"
+	"kks/internal/i18n"
 )
 
 // Cluster 描述一个可切换的集群（对应 kubeconfig 中的一个 context）。
