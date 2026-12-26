@@ -3,5 +3,6 @@
   "icon": "resources/kks.png",
   "identifier": "com.example.kks",
   "version": "0.1.1",
-  "out": "build"
+  "out": "build",
+  "resourcesExclude": ["kks.png", "icon.png"]
 }
