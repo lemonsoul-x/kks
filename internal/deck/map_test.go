@@ -9,12 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"kks/internal/k8s"
 )
 
 func TestMapRelations(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	data := k8s.ReadTopology(t.Context(), a.client)
 	if len(data.Missing) > 0 {
 		t.Fatal(data.Missing)
@@ -32,7 +33,7 @@ func TestMapRelations(t *testing.T) {
 
 func TestMapView(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.router = ui.NewRouter("/map")
 	tt := ui.NewTester(a.view, 1440, 900)
 	tt.Advance(time.Second)
@@ -53,7 +54,7 @@ func TestMapView(t *testing.T) {
 
 func TestMapSelectorScope(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	ctx := t.Context()
 	_, err := a.client.Kubernetes().CoreV1().Services("default").Create(ctx, &core.Service{ObjectMeta: meta.ObjectMeta{Name: "manual", Namespace: "default"}}, meta.CreateOptions{})
 	if err != nil {
@@ -77,7 +78,7 @@ func TestMapSelectorScope(t *testing.T) {
 
 func TestMapWatchAndFold(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.router = ui.NewRouter("/map")
 	tt := ui.NewTester(a.view, 1280, 1400)
 	tt.Advance(time.Second)
@@ -88,12 +89,12 @@ func TestMapWatchAndFold(t *testing.T) {
 		if err := tt.Click("default"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
 	}
 	nextY := func(d time.Duration) float32 {
 		t.Helper()
-		tt.Advance(d)
-		tt.Frame()
+		if d > 0 {
+			tt.Advance(d)
+		}
 		r, ok := tt.Find("kube-system")
 		if !ok {
 			t.Fatal("找不到下一分组")
@@ -128,6 +129,7 @@ func TestMapWatchAndFold(t *testing.T) {
 		t.Fatalf("中途反向后未恢复展开位置：%v", y)
 	}
 	a.applyChanges(k8s.ResourceChanges{Pods: []core.Pod{}})
+	a.invalidate()
 	tt.Frame()
 	if _, ok := tt.Find(name); ok {
 		t.Fatal("已删除的 Pod 仍在地图中")
@@ -136,7 +138,7 @@ func TestMapWatchAndFold(t *testing.T) {
 
 func TestMapFoldReducedMotion(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.router = ui.NewRouter("/map")
 	tt := ui.NewTesterWith(a.view, 1100, 750, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	for _, folded := range []bool{true, false} {
@@ -166,8 +168,8 @@ func TestMapFlow(t *testing.T) {
 				cards[1].id.Kind = "ConfigMap"
 				focus = cards[0].id
 			}
-			tt := ui.NewTesterWith(func(c *ui.Context) {
-				a.drawMap(c, &lightPal, &resourceGraph{}, cards, []mapWire{{0, 1}}, 200, focus, "test")
+			tt := ui.NewTesterWith(func() {
+				a.drawMap(&lightPal, &resourceGraph{}, cards, []mapWire{{0, 1}}, 200, focus, "test")
 			}, 500, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
 			first := slices.Clone(tt.Image().Pix)
 			tt.Advance(500 * time.Millisecond)
@@ -183,8 +185,8 @@ func TestMapResourceBorder(t *testing.T) {
 	cards := []mapCard{{id: mapRef{Kind: "Service", Name: "dns"}, x: .5, y: 50, w: .5}}
 	for _, p := range []*pal{&lightPal, &darkPal, &darkGlassPal} {
 		for _, focus := range []mapRef{{}, {Kind: "Pod", Name: "dns-pod"}} {
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.drawMap(c, p, &resourceGraph{}, cards, nil, 100, focus, "test")
+			tt := ui.NewTester(func() {
+				a.drawMap(p, &resourceGraph{}, cards, nil, 100, focus, "test")
 			}, 400, 100)
 			tt.SetScale(2)
 			tt.Frame()

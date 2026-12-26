@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,8 +67,8 @@ func (i themeIcon) svg(p *pal) *ui.SVG {
 	return i.light
 }
 
-func (i themeIcon) draw(c *ui.Context, p *pal, size float32) {
-	ui.Image(c, i.svg(p)).Size(size, size).Shrink(0)
+func (i themeIcon) draw(p *pal, size float32) {
+	ui.Image(i.svg(p)).Style(s.Width(size), s.Height(size), s.NoShrink(true))
 }
 
 var (

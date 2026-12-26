@@ -8,11 +8,57 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kks/internal/i18n"
 	"kks/internal/k8s"
 )
+
+// 真集群读取随 YAML 面板挂载，切走页签后取消请求。演示数据直接从内存读取。
+func (a *app) loadPodYAML(p *pal, ns, name string) {
+	key := ns + "/" + name
+	if a.yamlCache.key == key {
+		a.yamlDocument(p, ns, name, a.yamlCache)
+		return
+	}
+	client := a.client
+	fetch := func(parent context.Context) podDetailCache {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		text, err := client.PodYAML(ctx, ns, name)
+		return podDetailCache{key: key, text: text, err: err}
+	}
+	if a.demoMetrics() {
+		a.yamlCache = fetch(context.Background())
+		a.recordAudit(key, "查看 YAML", a.yamlCache.err)
+		a.yamlDocument(p, ns, name, a.yamlCache)
+		return
+	}
+	result := ui.NewAsync[bool](nil, func(ctx context.Context, _ bool) (*podDetailCache, error) {
+		doc := fetch(ctx)
+		return &doc, nil
+	})
+	loaded := ui.NewSignal[*podDetailCache](nil)
+	ui.Watch(result.Get, func(doc, _ *podDetailCache) {
+		if doc == nil || a.client != client {
+			return
+		}
+		a.yamlCache = *doc
+		a.recordAudit(key, "查看 YAML", doc.err)
+		if doc.err != nil {
+			a.desktop("/pods", i18n.T("读取 Pod YAML 失败"), levelWarning)
+		}
+		loaded.Set(doc)
+	})
+	ui.Dynamic(func() {
+		if doc := loaded.Get(); doc != nil {
+			a.yamlDocument(p, ns, name, *doc)
+		} else {
+			panelNote(p, i18n.T("正在读取 YAML…"), p.mute)
+		}
+	})
+}
 
 // podYAMLEditState 保存 Pod 详情页 YAML 编辑态、校验结果与二次确认弹窗状态。
 type podYAMLEditState struct {
@@ -21,8 +67,9 @@ type podYAMLEditState struct {
 	key      string
 	original string
 	draft    string
-	focus    ui.Handle
 
+	conflict  bool
+	applying  bool
 	busy      bool
 	busyLabel string
 	// seq 递增用于丢弃已取消或过期的异步校验/应用结果。
@@ -47,7 +94,7 @@ type podYAMLEditState struct {
 }
 
 // beginPodYAMLEdit 进入 Pod YAML 编辑态，加载去掉只读噪声字段后的清单并聚焦编辑器。
-func (a *app) beginPodYAMLEdit(c *ui.Context, ns, podName, rawYAML string) {
+func (a *app) beginPodYAMLEdit(ns, podName, rawYAML string) {
 	editable := k8s.EditablePodYAML(rawYAML)
 	a.yamlFindOpen = false
 	a.yamlEdit = podYAMLEditState{
@@ -57,12 +104,24 @@ func (a *app) beginPodYAMLEdit(c *ui.Context, ns, podName, rawYAML string) {
 		draft:    editable,
 		seq:      a.yamlEdit.seq + 1,
 	}
-	a.yamlEdit.focus.Focus(c)
 }
 
 func (a *app) cancelPodYAMLEdit() {
 	seq := a.yamlEdit.seq + 1
 	a.yamlEdit = podYAMLEditState{seq: seq}
+}
+
+// 版本变化后保留草稿，撤销旧校验和待确认计划。已提交的请求仍由原回调收尾。
+func (st *podYAMLEditState) versionChanged() {
+	st.conflict = true
+	st.checked = false
+	st.confirm = false
+	st.plan = k8s.PodYAMLApplyPlan{}
+	if !st.applying {
+		st.seq++
+		st.busy = false
+		st.busyLabel = ""
+	}
 }
 
 func (a *app) resetPodYAMLEdit() {
@@ -79,84 +138,88 @@ func (a *app) resetPodYAMLEdit() {
 }
 
 // primaryBtn 是主强调色操作按钮，尺寸与 btn 一致，用于「应用」等主要提交动作。
-func primaryBtn(c *ui.Context, p *pal, label string) ui.Element {
-	b := ui.ButtonBase(c).Padding(6, 11).Radius(7).TextColor(p.onAccent)
+func primaryBtn(p *pal, label string) ui.Element {
+	b := ui.ButtonBase().Style(style.Padding(6, 11), style.Radius(7), style.TextColor(p.onAccent))
 	bg := p.accent
-	if b.Hovered() {
-		bg = bg.Mix(p.ink, .12)
-	}
-	return b.Background(bg).Border(1, bg).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(600).NoWrap()
+	b.Style(style.Hover(style.Background(bg.Mix(p.ink, .12))))
+	return b.Style(style.Background(bg), style.BorderWidth(1), style.BorderColor(bg)).Children(func() {
+		ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.NoWrap(true))
 	})
 }
 
 // yamlEditPanel 渲染 Pod YAML 编辑模式：工具栏、规范检查反馈条与等宽高亮编辑器。
-func (a *app) yamlEditPanel(c *ui.Context, p *pal, ns, podName string) {
+func (a *app) yamlEditPanel(p *pal, ns, podName string) {
 	st := &a.yamlEdit
-	// 内容变化后使旧的「规范已通过」标记失效，保留错误列表方便对照修改。
-	if st.checked && st.draft != st.checkedDraft {
-		st.checked = false
-	}
-
-	if c.Shortcut(ui.Cmd, ui.KeyS) && !st.busy && strings.TrimSpace(st.draft) != "" {
-		a.checkPodYAML(ns, podName, !a.demoMetrics())
-	}
-
-	dirty := st.draft != st.original
-	ui.Row(c).Gap(8).Padding(10, diagnosticInset, 10, diagnosticInset).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).
-		AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, i18n.T("编辑 Pod YAML")).FontSize(12).FontWeight(600).TextColor(p.ink).NoWrap()
-			switch {
-			case st.busy:
-				ui.Text(c, st.busyLabel).FontSize(11).TextColor(p.mute).NoWrap()
-			case len(st.errors) > 0:
-				tag(c, p, i18n.T("规范未通过"), p.signal)
-			case st.checked && st.checkedDraft == st.draft:
-				tag(c, p, i18n.T("规范已通过"), p.good)
-			case dirty:
-				tag(c, p, i18n.T("已修改"), p.accent)
-			default:
-				ui.Text(c, i18n.T("未修改")).FontSize(11).TextColor(p.mute).NoWrap()
-			}
-		})
-
-		btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { a.cancelPodYAMLEdit() })
-		btn(c, p, i18n.T("重置")).Disabled(st.busy || !dirty).Tooltip(i18n.T("还原为当前集群 Pod YAML")).OnClick(func() {
-			a.resetPodYAMLEdit()
-		})
-		btn(c, p, i18n.T("检查规范")).Disabled(st.busy).Tooltip(i18n.T("检查 YAML 语法、Pod 字段规范与服务端校验")).OnClick(func() {
-			a.checkPodYAML(ns, podName, false)
-		})
-
-		applyDisabled := st.busy || a.demoMetrics() || strings.TrimSpace(st.draft) == ""
-		applyTip := i18n.T("先检查规范，通过后弹窗确认执行 kubectl apply · ⌘S")
-		if a.demoMetrics() {
-			applyTip = i18n.T("演示模式不执行集群操作")
+	draft := ui.NewSignal(st.draft)
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
+		if !st.conflict && !st.busy && strings.TrimSpace(st.draft) != "" {
+			a.checkPodYAML(ns, podName, !a.demoMetrics())
+			refreshView()
 		}
-		primaryBtn(c, p, i18n.T("应用")).Disabled(applyDisabled).Tooltip(applyTip).OnClick(func() {
-			a.checkPodYAML(ns, podName, true)
-		})
 	})
+	// 输入只更新校验状态、工具栏和高亮，保留编辑器及其撤销历史。
+	ui.Dynamic(func() {
+		a.mainView.yamlStatus.Get()
+		st.draft = draft.Get()
+		if st.checked && st.draft != st.checkedDraft {
+			st.checked = false
+		}
+		dirty := st.draft != st.original
+		ui.Row().Style(style.Gap(8), style.Padding(10, diagnosticInset, 10, diagnosticInset), style.BorderColor(p.hair2), style.Align(style.Center), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text(i18n.T("编辑 Pod YAML")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.ink), style.NoWrap(true))
+				switch {
+				case st.busy:
+					ui.Text(st.busyLabel).Style(style.FontSize(11), style.TextColor(p.mute), style.NoWrap(true))
+				case len(st.errors) > 0:
+					tag(p, i18n.T("规范未通过"), p.signal)
+				case st.checked && st.checkedDraft == st.draft:
+					tag(p, i18n.T("规范已通过"), p.good)
+				case dirty:
+					tag(p, i18n.T("已修改"), p.accent)
+				default:
+					ui.Text(i18n.T("未修改")).Style(style.FontSize(11), style.TextColor(p.mute), style.NoWrap(true))
+				}
+			})
 
-	a.yamlEditBanner(c, p)
+			btn(p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { defer refreshView(); a.cancelPodYAMLEdit() })
+			btn(p, i18n.T("重置")).Disabled(st.conflict || st.busy || !dirty).Tooltip(i18n.T("还原为当前集群 Pod YAML")).OnClick(func() {
+				defer refreshView()
+				a.resetPodYAMLEdit()
+			})
+			btn(p, i18n.T("检查规范")).Disabled(st.busy).Tooltip(i18n.T("检查 YAML 语法、Pod 字段规范与服务端校验")).OnClick(func() {
+				defer refreshView()
+				a.checkPodYAML(ns, podName, false)
+			})
 
-	ranges := st.highlightRanges(p)
-	c.Key("pod-yaml-editor:" + st.key)
-	ui.TextAreaBase(c, &st.draft).
-		Grow(1).MinHeight(0).MinWidth(0).
-		Padding(10, diagnosticInset, 16, diagnosticInset).
-		Font(codeFont).FontSize(11.5).LineHeight(1.5).TextColor(p.ink2).
-		NoWrap().
-		TextRanges(ranges...).
+			applyDisabled := st.conflict || st.busy || a.demoMetrics() || strings.TrimSpace(st.draft) == ""
+			applyTip := i18n.T("先检查规范，通过后弹窗确认执行 kubectl apply · ⌘S")
+			if a.demoMetrics() {
+				applyTip = i18n.T("演示模式不执行集群操作")
+			}
+			primaryBtn(p, i18n.T("应用")).Disabled(applyDisabled).Tooltip(applyTip).OnClick(func() {
+				defer refreshView()
+				a.checkPodYAML(ns, podName, true)
+			})
+		})
+
+		if st.conflict {
+			ui.Row().Style(style.Align(style.Center), style.Padding(6, diagnosticInset), style.Gap(8)).Children(func() {
+				ui.Text(i18n.T("集群版本已变化，请复制草稿后取消编辑，再基于最新版本修改。")).Style(style.Grow(1), style.TextColor(p.warn), style.FontSize(12))
+				btn(p, i18n.T("复制草稿")).OnClick(func() { c := ui.Current(); c.WriteClipboard(st.draft); c.Toast(i18n.T("已复制草稿")) })
+			})
+		}
+		a.yamlEditBanner(p)
+	})
+	ui.TextAreaBase(draft).
+		TextRanges(func() []ui.TextRange { draft.Get(); return st.highlightRanges(p) }).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Padding(10, diagnosticInset, 16, diagnosticInset), style.Font(codeFont), style.FontSize(11.5), style.LineHeight(1.5), style.TextColor(p.ink2), style.NoWrap(true)).
 		Label(i18n.T("编辑 Pod YAML")).
-		Disabled(st.busy).
-		Bind(&st.focus)
+		Disabled(func() bool { a.mainView.yamlStatus.Get(); return st.busy }).
+		AutoFocus()
 }
 
 // yamlEditBanner 在编辑器上方展示规范检查错误或通过提示。
-func (a *app) yamlEditBanner(c *ui.Context, p *pal) {
+func (a *app) yamlEditBanner(p *pal) {
 	st := &a.yamlEdit
 	if st.bannerDismissed {
 		return
@@ -167,19 +230,18 @@ func (a *app) yamlEditBanner(c *ui.Context, p *pal) {
 		if title == "" {
 			title = fmt.Sprintf(i18n.T("YAML 规范检查未通过（%d 项）"), len(st.errors))
 		}
-		ui.Column(c).Gap(6).Padding(8, diagnosticInset).Shrink(0).
-			Background(p.card.Mix(p.signal, .08)).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.signal.Alpha(.28)).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(p.signal)
-				ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(p.signal).Grow(1).MinWidth(0)
-				if iconBtn(c, p, i18n.T("关闭错误提示"), func(col ui.Color) { ui.Text(c, "×").FontSize(15).TextColor(col) }).Clicked() {
+		ui.Column().Style(style.Gap(6), style.Padding(8, diagnosticInset), style.NoShrink(true), style.Background(p.card.Mix(p.signal, .08)), style.BorderColor(p.signal.Alpha(.28)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.NoShrink(true), style.Background(p.signal))
+				ui.Text(title).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.signal), style.Grow(1), style.MinWidth(0))
+				iconBtn(p, i18n.T("关闭错误提示"), func(col style.Color) { ui.Text("×").Style(style.FontSize(15), style.TextColor(col)) }).OnClick(func() {
+					defer refreshView()
 					st.bannerDismissed = true
-				}
+				})
 			})
-			ui.Scroll(c).MaxHeight(140).Gap(4).Selectable().Children(func() {
+			a.pageScroll("pod/errors").Style(style.MaxHeight(140), style.Gap(4)).Selectable().Children(func() {
 				for _, msg := range st.errors {
-					ui.Text(c, "• "+msg).Font(codeFont).FontSize(11).LineHeight(1.45).TextColor(p.ink2)
+					ui.Text("• "+msg).Style(style.Font(codeFont), style.FontSize(11), style.LineHeight(1.45), style.TextColor(p.ink2))
 				}
 			})
 		})
@@ -188,14 +250,13 @@ func (a *app) yamlEditBanner(c *ui.Context, p *pal) {
 		if st.checkOutput != "" {
 			msg += " · " + st.checkOutput
 		}
-		ui.Row(c).Gap(8).Padding(6, diagnosticInset).Shrink(0).AlignItems(ui.Center).
-			Background(p.card.Mix(p.good, .08)).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.good.Alpha(.25)).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(p.good)
-			ui.Text(c, msg).FontSize(12).TextColor(p.good).Grow(1).MinWidth(0).SingleLine().Tooltip(msg)
-			if iconBtn(c, p, i18n.T("关闭校验提示"), func(col ui.Color) { ui.Text(c, "×").FontSize(15).TextColor(col) }).Clicked() {
+		ui.Row().Style(style.Gap(8), style.Padding(6, diagnosticInset), style.NoShrink(true), style.Align(style.Center), style.Background(p.card.Mix(p.good, .08)), style.BorderColor(p.good.Alpha(.25)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.NoShrink(true), style.Background(p.good))
+			ui.Text(msg).Style(style.FontSize(12), style.TextColor(p.good), style.Grow(1), style.MinWidth(0), style.SingleLine(true)).Tooltip(msg)
+			iconBtn(p, i18n.T("关闭校验提示"), func(col style.Color) { ui.Text("×").Style(style.FontSize(15), style.TextColor(col)) }).OnClick(func() {
+				defer refreshView()
 				st.bannerDismissed = true
-			}
+			})
 		})
 	}
 }
@@ -204,7 +265,7 @@ func (a *app) yamlEditBanner(c *ui.Context, p *pal) {
 // openConfirm 为 true 时，校验通过后弹出二次确认弹窗准备执行 kubectl apply。
 func (a *app) checkPodYAML(ns, podName string, openConfirm bool) {
 	st := &a.yamlEdit
-	if st.busy {
+	if st.busy || st.conflict && openConfirm {
 		return
 	}
 	draft := st.draft
@@ -286,7 +347,7 @@ func (a *app) checkPodYAML(ns, podName string, openConfirm bool) {
 		apply()
 		return
 	}
-	go func() { a.win.Update(run()) }()
+	go func() { a.win.Update(change(run())) }()
 }
 
 func (a *app) openPodYAMLConfirm(ns, podName string, plan k8s.PodYAMLApplyPlan) {
@@ -312,71 +373,69 @@ func (a *app) openPodYAMLConfirm(ns, podName string, plan k8s.PodYAMLApplyPlan) 
 }
 
 // confirmPodYAMLApply 渲染 Pod YAML 应用的二次确认弹窗；确认后才真正执行 kubectl apply。
-func (a *app) confirmPodYAMLApply(c *ui.Context) {
+func (a *app) confirmPodYAMLApply() {
 	st := &a.yamlEdit
-	if !st.confirm {
+	if !st.confirm || st.conflict {
 		return
 	}
-	if ui.AlertDialogWith(c, &st.confirm, st.confirmTitle, st.confirmMessage,
-		ui.AlertButton{Label: i18n.T("取消")}, ui.AlertButton{Label: i18n.T("确认执行 apply"), Destructive: true}) != 1 {
-		if !st.confirm {
+	ui.AlertDialog(bindValue(&st.confirm), st.confirmTitle, st.confirmMessage,
+		ui.AlertButton{Label: i18n.T("取消"), OnClick: func() { st.plan = k8s.PodYAMLApplyPlan{} }}, ui.AlertButton{Label: i18n.T("确认执行 apply"), Destructive: true, OnClick: func() {
+			client := a.client
+			key := st.key
+			runPlan := st.plan.Run
 			st.plan = k8s.PodYAMLApplyPlan{}
-		}
-		return
-	}
-	client := a.client
-	key := st.key
-	runPlan := st.plan.Run
-	st.plan = k8s.PodYAMLApplyPlan{}
-	if runPlan == nil {
-		return
-	}
-	st.seq++
-	seq := st.seq
-	st.busy = true
-	st.busyLabel = i18n.T("正在执行 kubectl apply…")
-	st.errors = nil
-	st.errorTitle = ""
+			if runPlan == nil || st.conflict {
+				return
+			}
+			st.seq++
+			seq := st.seq
+			st.busy = true
+			st.applying = true
+			st.busyLabel = i18n.T("正在执行 kubectl apply…")
+			st.errors = nil
+			st.errorTitle = ""
 
-	run := func() func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		out, err := runPlan(ctx)
-		return func() {
-			if a.client == client {
-				a.recordAudit(key, "应用 YAML", err)
+			run := func() func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				out, err := runPlan(ctx)
+				return func() {
+					if a.client == client {
+						a.recordAudit(key, "应用 YAML", err)
+					}
+					if a.client != client || !a.yamlEdit.active || a.yamlEdit.key != key || a.yamlEdit.seq != seq {
+						return
+					}
+					a.yamlEdit.busy = false
+					a.yamlEdit.applying = false
+					a.yamlEdit.busyLabel = ""
+					if err != nil {
+						a.yamlEdit.checked = false
+						a.yamlEdit.errorTitle = i18n.T("kubectl apply 执行失败")
+						a.yamlEdit.errors = splitErrorLines(err.Error())
+						a.yamlEdit.bannerDismissed = false
+						a.notice = i18n.T("kubectl apply 失败：") + firstLine(err.Error())
+						a.desktop("/pods", i18n.T("Pod YAML 应用失败"), levelCritical)
+						return
+					}
+					a.yamlEdit = podYAMLEditState{seq: seq + 1}
+					a.yamlCache = podDetailCache{}
+					notice := i18n.T("kubectl apply 已执行")
+					if out != "" {
+						notice = i18n.T("kubectl apply 成功：") + firstLine(out)
+					}
+					a.notice = notice
+					a.desktop("/pods", notice, levelInfo)
+					a.refreshResources(false)
+				}
 			}
-			if a.client != client || !a.yamlEdit.active || a.yamlEdit.key != key || a.yamlEdit.seq != seq {
+			if a.win == nil {
+				apply := run()
+				apply()
 				return
 			}
-			a.yamlEdit.busy = false
-			a.yamlEdit.busyLabel = ""
-			if err != nil {
-				a.yamlEdit.checked = false
-				a.yamlEdit.errorTitle = i18n.T("kubectl apply 执行失败")
-				a.yamlEdit.errors = splitErrorLines(err.Error())
-				a.yamlEdit.bannerDismissed = false
-				a.notice = i18n.T("kubectl apply 失败：") + firstLine(err.Error())
-				a.desktop("/pods", i18n.T("Pod YAML 应用失败"), levelCritical)
-				return
-			}
-			a.yamlEdit = podYAMLEditState{seq: seq + 1}
-			a.yamlCache = podDetailCache{}
-			notice := i18n.T("kubectl apply 已执行")
-			if out != "" {
-				notice = i18n.T("kubectl apply 成功：") + firstLine(out)
-			}
-			a.notice = notice
-			a.desktop("/pods", notice, levelInfo)
-			a.refreshResources(false)
-		}
-	}
-	if a.win == nil {
-		apply := run()
-		apply()
-		return
-	}
-	go func() { a.win.Update(run()) }()
+			go func() { a.win.Update(change(run())) }()
+		}})
 }
 
 // highlightRanges 为编辑器文本生成带缓存的 YAML 语法高亮区间（按 rune 偏移）。
@@ -403,19 +462,19 @@ func yamlTextRanges(text string, p *pal) []ui.TextRange {
 		line := strings.TrimSuffix(rawLine, "\r")
 		var spans []ui.Span
 		if i < len(tree) && tree[i].verbatim {
-			spans = []ui.Span{{Text: line, Color: p.good}}
+			spans = []ui.Span{{Text: line, Style: style.TextColor(p.good)}}
 		} else {
 			spans = yamlSpans(line, p)
 		}
 		cursor := pos
 		for _, s := range spans {
 			n := utf8.RuneCountInString(s.Text)
-			if n > 0 && (s.Color.A > 0 || s.Weight != 0) {
+			if n > 0 && (style.Resolve(s.Style).TextColor().A > 0 || style.Resolve(s.Style).FontWeight() != 0) {
 				ranges = append(ranges, ui.TextRange{
 					Start:  cursor,
 					End:    cursor + n,
-					Color:  s.Color,
-					Weight: s.Weight,
+					Color:  style.Resolve(s.Style).TextColor(),
+					Weight: style.Resolve(s.Style).FontWeight(),
 				})
 			}
 			cursor += n

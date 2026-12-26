@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"k8s.io/client-go/tools/clientcmd"
 
@@ -91,7 +92,7 @@ func (a *app) detectConfigs() {
 	}
 	go func() {
 		configs := load()
-		a.win.Update(func() { a.localConfigs, a.detecting = configs, false })
+		a.win.Update(func() { defer refreshView(); a.localConfigs, a.detecting = configs, false })
 	}()
 }
 
@@ -119,6 +120,7 @@ func (a *app) connectConfig(path string) {
 			var data resources
 			failed := data.load(client)
 			a.win.Update(func() {
+				defer refreshView()
 				a.connecting = false
 				if len(failed) == 5 {
 					a.mgr, a.client = nil, nil
@@ -222,24 +224,21 @@ func (a *app) demo() {
 	a.connectCurrent()
 }
 
-func (a *app) welcome(c *ui.Context, p *pal, progress float32) {
-	bar := c.TitleBar()
-	ui.Row(c).Height(max(bar.Height, 54)).Padding(0, 24, 0, max(bar.Left+8, 20)).AlignItems(ui.Center).DragWindow().Children(func() {
-		ui.Text(c, "KKS").FontSize(15).FontWeight(700).TextColor(p.ink)
-		ui.Box(c).Grow(1)
-		a.languagePicker(c, p)
+func (a *app) welcome(p *pal, progress float32) {
+	c := ui.Current()
+	bar := ui.Untrack(c.TitleBar().Get)
+	ui.Row().Style(s.Height(max(bar.Height, 54)), s.Padding(0, 24, 0, max(bar.Left+8, 20)), s.Align(s.Center)).DragWindow().Children(func() {
+		ui.Text("KKS").Style(s.FontSize(15), s.FontWeight(700), s.TextColor(p.ink))
+		ui.Box().Style(s.Grow(1))
+		a.languagePicker(p)
 	})
-	body := ui.Column(c).Grow(1).Padding(0, 0, 54, 0).AlignItems(ui.Center).Justify(ui.Center).Gap(18)
-	target := float32(0)
-	if len(a.localConfigs) > 0 {
-		target = 1
-	}
-	show := body.AnimateTo("发现配置", target, pageMotion)
+	body := ui.Column().Style(s.Grow(1), s.Padding(0, 0, 54, 0), s.Align(s.Center), s.Justify(s.Center), s.Gap(18))
+	show := a.mainView.configs.Get()
 	body.Children(func() {
 		locked := a.connecting || a.mgr != nil
-		ui.Image(c, mascot).Size(94, 94).Shrink(0).Label(i18n.T("集群核心"))
-		ui.Column(c).AlignItems(ui.Center).Gap(9).Children(func() {
-			ui.Text(c, i18n.T("连接你的集群")).FontSize(30).FontWeight(700).TextColor(p.ink)
+		ui.Image(mascot).Style(s.Width(94), s.Height(94), s.NoShrink(true)).Label(i18n.T("集群核心"))
+		ui.Column().Style(s.Align(s.Center), s.Gap(9)).Children(func() {
+			ui.Text(i18n.T("连接你的集群")).Style(s.FontSize(30), s.FontWeight(700), s.TextColor(p.ink))
 			hint := i18n.T("选择可信的 kubeconfig 文件，查看集群资源与运行状态。")
 			if len(a.localConfigs) > 0 {
 				hint = i18n.T("已在本机找到以下配置，请选择你信任的连接。")
@@ -250,54 +249,56 @@ func (a *app) welcome(c *ui.Context, p *pal, progress float32) {
 			if a.connecting {
 				hint = i18n.T("正在加载集群资源…")
 			}
-			ui.Text(c, hint).FontSize(14).TextColor(p.ink2)
+			ui.Text(hint).Style(s.FontSize(14), s.TextColor(p.ink2))
 		})
 		if len(a.localConfigs) > 0 {
 			height := float32(min(len(a.localConfigs), 2)*68 - 8)
-			ui.Scroll(c).Width(440).Height(height*show).Margin(0, 0, -18*(1-show), 0).Opacity(show).Gap(8).Children(func() {
+			a.pageScroll("welcome").Style(s.Width(440), s.Height(height*show), s.Margin(0, 0, -18*(1-show), 0), s.Opacity(show), s.Gap(8)).Children(func() {
 				for i, cfg := range a.localConfigs {
 					if name, ok := strings.CutPrefix(cfg.name, "上次使用 · "); ok {
 						cfg.name = i18n.T("上次使用 · ") + name
 					}
 					delay := .18 + .14*float32(min(i, 3))
 					reveal := max(0, (progress-delay)/(1-delay))
-					slot := ui.Column(c.Key(cfg.path)).Height(60).Shrink(0).Padding(2, 0, 0, 0)
-					var target float32
-					if !locked && slot.Hovered() {
-						target = 1
-					}
-					hover := slot.AnimateTo("悬停", target, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
+					slot := ui.Column().Key(cfg.path).Style(s.Height(60), s.NoShrink(true), s.Padding(2, 0, 0, 0))
+					hover := ui.NewAnimated(0, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
+					slot.OnHover(func(in bool) {
+						if in && !locked {
+							hover.Set(1)
+						} else {
+							hover.Set(0)
+						}
+					})
 					slot.Children(func() {
-						row := ui.Row(c).Grow(1).AlignItems(ui.Center).Padding(0, 14).Gap(12).Background(p.card).Radius(10).
-							Border(1, p.mute.Alpha(.4*hover)).Shadow(0, 2, 4, 0, ui.RGBA(0, 0, 0, .12*hover))
-						row.Opacity(reveal).Translate(0, 12*(1-reveal)-2*hover).Children(func() {
-							figContext.draw(c, p, 20)
-							ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-								clip(ui.Text(c, cfg.name).FontSize(14).FontWeight(600).TextColor(p.ink)).Tooltip(cfg.name)
-								clip(ui.Text(c, cfg.path).FontSize(12).TextColor(p.mute)).Tooltip(cfg.path)
+						row := ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Padding(0, 14), s.Gap(12), s.Background(p.card), s.Radius(10), s.BorderWidth(1), s.Dynamic(func() s.Attr {
+							return s.Of(s.BorderColor(p.mute.Alpha(.4*hover.Get())), s.Shadow(s.BoxShadow{Y: 2, Blur: 4, Color: s.RGBA(0, 0, 0, .12*hover.Get())}))
+						}))
+						row.Style(ui.LiveOpacity(reveal), s.Y(func() float32 { return 12*(1-reveal) - 2*hover.Get() })).Children(func() {
+							figContext.draw(p, 20)
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+								clip(ui.Text(cfg.name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.ink))).Tooltip(cfg.name)
+								clip(ui.Text(cfg.path).Style(s.FontSize(12), s.TextColor(p.mute))).Tooltip(cfg.path)
 							})
-							btn(c, p, i18n.T("直接连接")).Disabled(locked).Label(i18n.T("直接连接 ") + cfg.name).OnClick(func() { a.connectConfig(cfg.path) })
+							btn(p, i18n.T("直接连接")).Disabled(locked).Label(i18n.T("直接连接 ") + cfg.name).OnClick(func() { defer refreshView(); a.connectConfig(cfg.path) })
 						})
 					})
 				}
 			})
 		}
 		if a.startupError != "" {
-			ui.Text(c, i18n.T(a.startupError)).FontSize(13).TextColor(p.warn)
+			ui.Text(i18n.T(a.startupError)).Style(s.FontSize(13), s.TextColor(p.warn))
 		}
-		ui.Row(c).Opacity(max(0, (progress-.4)/.6)).Translate(0, 14*(1-progress)).Gap(12).AlignItems(ui.Center).Children(func() {
-			b := ui.ButtonBase(c).Padding(11, 20).Radius(8).TextColor(p.onAccent).Label(i18n.T("选择配置文件")).Disabled(locked).OnClick(a.chooseKubeconfig)
+		ui.Row().Style(s.Opacity(max(0, (progress-.4)/.6)), s.Gap(12), s.Align(s.Center)).Style(s.Translate(0, 14*(1-progress))).Children(func() {
+			b := ui.ButtonBase().Style(s.Padding(11, 20), s.Radius(8), s.TextColor(p.onAccent)).Label(i18n.T("选择配置文件")).Disabled(locked).OnClick(change(a.chooseKubeconfig))
 			bg := p.accent
-			if b.Hovered() {
-				bg = bg.Mix(p.ink, .12)
-			}
-			b.Background(bg).Transition(ui.ElementTransition{Colors: true}).Children(func() {
-				ui.Text(c, i18n.T("选择配置文件")).FontSize(14).FontWeight(600)
+			b.Style(s.Hover(s.Background(bg.Mix(p.ink, .12))))
+			b.Style(s.Background(bg), ui.Animate(&ui.Transition{Colors: true})).Children(func() {
+				ui.Text(i18n.T("选择配置文件")).Style(s.FontSize(14), s.FontWeight(600))
 			})
-			btn(c, p, i18n.T("体验演示")).Padding(11, 18).Disabled(locked).OnClick(a.demo)
+			btn(p, i18n.T("体验演示")).Style(s.Padding(11, 18)).Disabled(locked).OnClick(change(a.demo))
 		})
 		if a.cacheFile != "" {
-			ui.Text(c, i18n.T("仅在本机记住文件路径，下次启动时自动加载。")).FontSize(12).TextColor(p.mute)
+			ui.Text(i18n.T("仅在本机记住文件路径，下次启动时自动加载。")).Style(s.FontSize(12), s.TextColor(p.mute))
 		}
 	})
 }

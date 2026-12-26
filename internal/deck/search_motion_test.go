@@ -10,11 +10,12 @@ import (
 func TestSearchMotion(t *testing.T) {
 	for _, width := range []float32{980, 1440} {
 		a := newApp()
-		tt := ui.NewTester(a.view, int(width), 720)
+		tt := ui.NewTester(a.view, width, 720)
 		tt.SetVibrancy(true)
 		bounds := func(d time.Duration) ui.Rect {
-			tt.Advance(d)
-			tt.Frame()
+			if d > 0 {
+				tt.Advance(d)
+			}
 			r, ok := tt.Find("搜索资源")
 			if !ok {
 				t.Fatal("搜索入口和浮层均不可见")
@@ -38,7 +39,7 @@ func TestSearchMotion(t *testing.T) {
 		closing := bounds(100 * time.Millisecond)
 		for _, r := range []ui.Rect{opening, closing} {
 			if !(end.X < r.X && r.X < start.X && start.Y < r.Y && r.Y < end.Y && start.W < r.W && r.W < end.W && start.H < r.H && r.H < end.H) {
-				t.Fatalf("过渡帧不在起点与终点之间：%v", r)
+				t.Fatalf("过渡帧不在起点与终点之间：%v，打开 %v，关闭 %v", r, opening, closing)
 			}
 		}
 		if r := bounds(time.Second); r != start {

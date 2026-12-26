@@ -11,7 +11,7 @@ import (
 // 保持高亮；选中后鼠标移走，行背景保持选中色。
 func TestSelectionBackgroundStays(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	a.openPage("/pods")
 	tt := ui.NewTester(a.view, 1440, 900)
@@ -42,7 +42,7 @@ func TestSelectionBackgroundStays(t *testing.T) {
 	}
 	tt.Frame()
 	head, _ := tt.Find("Pod")
-	tt.Move(head.X, head.Y-30)
+	tt.MoveTo(ui.Point{X: head.X, Y: head.Y - 30})
 	tt.Frame()
 	want = lightPal.selected
 	for _, x := range []int{230, 700, 1200, 1400} {

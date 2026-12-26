@@ -1,15 +1,16 @@
 package deck
 
 import (
-	"github.com/egoist/mygo/ui"
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestMenuBar(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	tt := ui.NewTester(a.newMenuView(), 380, 440)
 	if !tt.HasText(a.pods[0].Name) {
 		t.Fatal(tt.Texts())
@@ -42,6 +43,7 @@ func TestMenuBar(t *testing.T) {
 		t.Fatal(a.router.Path())
 	}
 	a.pods = nil
+	a.updateMenu()
 	tt.Frame()
 	if !tt.HasText("暂无 Pod") {
 		t.Fatal(tt.Texts())
@@ -65,7 +67,7 @@ func TestMenuDisconnected(t *testing.T) {
 
 func TestMenuScope(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.overviewNamespace = "missing"
 	for _, tab := range []int{0, 2} {
 		a.panel.tab = tab
@@ -81,7 +83,7 @@ func TestMenuScope(t *testing.T) {
 
 func TestMenuRowHover(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	tt := ui.NewTester(a.newMenuView(), 380, 440)
 	_, row := a.menuRows(&lightPal)
 	item := row(0)
@@ -100,7 +102,7 @@ func TestMenuRowHover(t *testing.T) {
 			return n
 		}
 		before := count()
-		tt.Move(r.X+30, r.Y+8)
+		tt.MoveTo(ui.Point{X: r.X + 30, Y: r.Y + 8})
 		tt.Frame()
 		tt.Advance(2 * time.Second)
 		tt.Frame()
@@ -158,7 +160,7 @@ func TestMenuBarMonochrome(t *testing.T) {
 
 func TestMenuReopenWithTwoPods(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	pods := a.pods[:2]
 	for range 3 {
 		a.pods = pods

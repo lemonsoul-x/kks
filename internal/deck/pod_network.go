@@ -2,9 +2,9 @@ package deck
 
 import (
 	"context"
-	"fmt"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -22,7 +22,8 @@ type networkSamples struct {
 }
 
 // 网络计数不在 Metrics API 中，仅在查看指标时读取当前 Pod 所在节点。
-func (a *app) sampleNetwork(c *ui.Context, pod *core.Pod) {
+func (a *app) sampleNetwork(pod *core.Pod) {
+	c := ui.Current()
 	if a.demoMetrics() || pod.Spec.NodeName == "" || pod.Spec.HostNetwork || a.win == nil {
 		return
 	}
@@ -34,7 +35,7 @@ func (a *app) sampleNetwork(c *ui.Context, pod *core.Pod) {
 		return
 	}
 	if wait := time.Until(s.next); wait > 0 {
-		c.After(wait)
+		ui.OnCleanup(c.After(wait, func() { bump(a.mainView.traffic) }))
 		return
 	}
 	s.busy = true
@@ -44,9 +45,10 @@ func (a *app) sampleNetwork(c *ui.Context, pod *core.Pod) {
 		defer cancel()
 		point, err := k8s.ReadPodTraffic(ctx, client, pod)
 		win.Update(func() {
-			if a.network != s || client != a.client {
+			if a.network != s || client != a.client || a.mainView == nil {
 				return
 			}
+			defer bump(a.mainView.traffic)
 			s.busy = false
 			s.err = err
 			s.next = time.Now().Add(max(a.sampleInterval, minSampleInterval))
@@ -65,14 +67,14 @@ func (a *app) sampleNetwork(c *ui.Context, pod *core.Pod) {
 	}()
 }
 
-func (a *app) podNetworkCard(c *ui.Context, p *pal, pod *core.Pod, now time.Time, span time.Duration) {
-	card(c, p, i18n.T("网络吞吐"), func() {
+func (a *app) podNetworkCard(p *pal, pod *core.Pod, now time.Time, span time.Duration) {
+	card(p, i18n.T("网络吞吐"), func() {
 		if pod.Spec.NodeName == "" {
-			panelNote(c, p, i18n.T("Pod 尚未调度"), p.mute)
+			panelNote(p, i18n.T("Pod 尚未调度"), p.mute)
 			return
 		}
 		if pod.Spec.HostNetwork {
-			panelNote(c, p, i18n.T("使用主机网络，无法单独统计此 Pod 的流量"), p.mute)
+			panelNote(p, i18n.T("使用主机网络，无法单独统计此 Pod 的流量"), p.mute)
 			return
 		}
 		var xs, rx, tx []float32
@@ -84,7 +86,7 @@ func (a *app) podNetworkCard(c *ui.Context, p *pal, pod *core.Pod, now time.Time
 			}
 		} else if s := a.network; s != nil && s.uid == pod.UID {
 			if s.err != nil {
-				ui.Text(c, i18n.T("无法读取节点网络统计")).FontSize(12).TextColor(p.mute).Tooltip(s.err.Error())
+				ui.Text(i18n.T("无法读取节点网络统计")).Style(style.FontSize(12), style.TextColor(p.mute)).Tooltip(s.err.Error())
 				return
 			}
 			for i, b := range s.points {
@@ -102,15 +104,15 @@ func (a *app) podNetworkCard(c *ui.Context, p *pal, pod *core.Pod, now time.Time
 			}
 		}
 		if len(xs) == 0 {
-			panelNote(c, p, i18n.T("等待节点上报网络采样"), p.mute)
+			panelNote(p, i18n.T("等待节点上报网络采样"), p.mute)
 			return
 		}
 		n := len(xs) - 1
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			dot(c, p.green)
-			ui.Text(c, fmt.Sprintf(i18n.T("接收 %.1f KiB/s"), rx[n])).FontSize(12).TextColor(p.ink2)
-			dot(c, p.blue)
-			ui.Text(c, fmt.Sprintf(i18n.T("发送 %.1f KiB/s"), tx[n])).FontSize(12).TextColor(p.ink2)
+		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			dot(p.green)
+			ui.Textf(i18n.T("接收 %.1f KiB/s"), rx[n]).Style(style.FontSize(12), style.TextColor(p.ink2))
+			dot(p.blue)
+			ui.Textf(i18n.T("发送 %.1f KiB/s"), tx[n]).Style(style.FontSize(12), style.TextColor(p.ink2))
 		})
 		if n == 0 {
 			return
@@ -123,6 +125,6 @@ func (a *app) podNetworkCard(c *ui.Context, p *pal, pod *core.Pod, now time.Time
 			rx[i] /= peak
 			tx[i] /= peak
 		}
-		podPlot(c, p, now, span, xs, rx, tx, p.green, false)
-	}).Basis(414)
+		podPlot(p, now, span, xs, rx, tx, p.green, false)
+	}).Style(style.Basis(414))
 }

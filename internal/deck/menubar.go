@@ -9,12 +9,14 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kks/internal/i18n"
 )
 
 type menuPanel struct {
+	view   *windowView
 	window *mygo.Window
 	tray   *mygo.Tray
 	hidden bool
@@ -51,6 +53,7 @@ func (a *app) setMenuHidden(hidden bool) {
 func (a *app) removeMenuBar() {
 	if w := a.panel.window; w != nil {
 		a.panel.window = nil
+		a.panel.view = nil
 		w.Destroy()
 	}
 	if t := a.panel.tray; t != nil {
@@ -73,6 +76,7 @@ func (a *app) installMenuBar() bool {
 	}
 	a.panel.tray = tray
 	tray.OnClick(func() {
+		defer refreshView()
 		if w := a.panel.window; w != nil {
 			w.Close()
 			return
@@ -86,6 +90,7 @@ func (a *app) installMenuBar() bool {
 		w.OnClosed(func() {
 			if a.panel.window == w {
 				a.panel.window = nil
+				a.panel.view = nil
 			}
 		})
 	})
@@ -94,7 +99,9 @@ func (a *app) installMenuBar() bool {
 
 func (a *app) updateMenu() {
 	if w := a.panel.window; w != nil {
-		w.Invalidate()
+		w.Update(refreshView)
+	} else if a.panel.view != nil {
+		a.panel.view.refresh()
 	}
 }
 
@@ -104,6 +111,7 @@ func (a *app) menuOpen(route string) {
 		return
 	}
 	a.win.Update(func() {
+		defer refreshView()
 		if w := a.panel.window; w != nil {
 			w.Close()
 		}
@@ -118,18 +126,21 @@ func (a *app) menuOpen(route string) {
 	})
 }
 
-// 每个弹窗独占列表状态。mygo dev 恢复 ui.Local 时会丢失行高数据块，却保留块索引。
-func (a *app) newMenuView() func(*ui.Context) {
-	var lists [4]ui.ListState
-	return func(c *ui.Context) { a.menuView(c, &lists) }
+// 每个弹窗独占列表和滚动状态。
+func (a *app) newMenuView() func() {
+	var lists [4]listState
+	return func() {
+		mountView(nil, func() { a.panel.view = windows[ui.Current()]; a.panel.view.page.Get(); a.menuView(&lists) })
+	}
 }
 
-func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
-	root := ui.Column(c).Fill().Padding(14).Gap(10)
-	p, _ := animatedPalette(root, c.Theme().Dark, &darkPal)
-	applyTheme(c, p)
-	if !c.Vibrancy() {
-		root.Background(p.paper)
+func (a *app) menuView(lists *[4]listState) {
+	c := ui.Current()
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(14), s.Gap(10))
+	p, _ := animatedPalette(c.Theme().Dark, &darkPal)
+
+	if !c.Vibrancy().Get() {
+		root.Style(s.Background(p.paper))
 	}
 	root.Children(func() {
 		name, status, col := a.connection(p)
@@ -142,67 +153,69 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 		if a.connecting {
 			status = i18n.T("连接中")
 		}
-		ui.Row(c).AlignItems(ui.Center).Gap(9).Children(func() {
-			ui.Icon(c, menuSymbol).Size(32, 32).Shrink(0).TextColor(p.ink)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				clip(ui.Text(c, name).FontSize(15).FontWeight(600).TextColor(p.ink)).Tooltip(name)
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					dot(c, col)
-					ui.Text(c, status).FontSize(11).TextColor(p.ink2)
+		ui.Row().Style(s.Align(s.Center), s.Gap(9)).Children(func() {
+			ui.Icon(menuSymbol).Style(s.Width(32), s.Height(32), s.NoShrink(true), s.TextColor(p.ink))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				clip(ui.Text(name).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.ink))).Tooltip(name)
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					dot(col)
+					ui.Text(status).Style(s.FontSize(11), s.TextColor(p.ink2))
 				})
 			})
 			if connected {
 				if a.refreshing {
-					ui.Text(c, i18n.T("刷新中…")).FontSize(12).TextColor(p.mute)
+					ui.Text(i18n.T("刷新中…")).Style(s.FontSize(12), s.TextColor(p.mute))
 				}
-				iconBtn(c, p, i18n.T("刷新全部数据"), func(col ui.Color) { ui.Icon(c, iconRefresh).Size(18, 18).TextColor(col) }).Disabled(a.refreshing).OnClick(func() {
+				iconBtn(p, i18n.T("刷新全部数据"), func(col s.Color) { ui.Icon(iconRefresh).Style(s.Width(18), s.Height(18), s.TextColor(col)) }).Disabled(a.refreshing).OnClick(func() {
+					defer refreshView()
 					a.refresh()
 					if a.win != nil {
-						a.win.Invalidate()
+						a.win.Update(refreshView)
 					}
 				})
 			}
 		})
 		if !connected {
-			ui.Column(c).Grow(1).Center().Gap(14).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(14)).Children(func() {
 				hint := i18n.T("连接集群后即可查看资源")
 				if a.connecting {
 					hint = i18n.T("正在加载集群资源…")
 				} else if a.loadErr != "" {
 					hint = i18n.T("连接失败，请检查集群配置")
 				}
-				ui.Text(c, hint).FontSize(13).TextColor(p.mute)
-				btn(c, p, i18n.T("前往主窗口")).OnClick(func() { a.menuOpen("/settings") })
+				ui.Text(hint).Style(s.FontSize(13), s.TextColor(p.mute))
+				btn(p, i18n.T("前往主窗口")).OnClick(func() { defer refreshView(); a.menuOpen("/settings") })
 			})
 			return
 		}
 		tab := &a.panel.tab
-		slideTabs(c, p, tab, true, "Pod", i18n.T("节点"), i18n.T("事件"), i18n.T("需关注"))
+		slideTabs(p, tab, true, "Pod", i18n.T("节点"), i18n.T("事件"), i18n.T("需关注"))
 		count, row := a.menuRows(p)
 		if count == 0 {
 			empty := []string{i18n.T("暂无 Pod"), i18n.T("暂无节点"), i18n.T("暂无事件"), i18n.T("暂无需要关注的问题")}[*tab]
 			if a.notifications.failed != "" {
 				empty = i18n.T("部分资源读取失败，请刷新重试")
 			}
-			ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, empty).FontSize(13).TextColor(p.mute) })
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text(empty).Style(s.FontSize(13), s.TextColor(p.mute))
+			})
 		} else {
-			ui.List(c.Key(*tab), &lists[*tab], count, func(i int) {
+			renderList(&lists[*tab], count, func(i int) {
 				item := row(i)
-				b := ui.ButtonBase(c).Row().Height(54).Padding(0, 8).AlignItems(ui.Center).Radius(7).Gap(8).Label(item.name)
-				if b.Hovered() {
-					b.Background(p.hover)
-				}
-				b.OnClick(func() { a.menuOpen(item.route) }).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-						clip(ui.Text(c, item.name).FontSize(13).FontWeight(600).TextColor(p.ink))
-						clip(ui.Text(c, item.note).FontSize(11).TextColor(p.mute))
+				b := ui.ButtonBase().Style(s.Direction(s.Horizontal), s.Height(54), s.Padding(0, 8), s.Align(s.Center), s.Radius(7), s.Gap(8)).Label(item.name)
+				b.Style(s.Hover(s.Background(p.hover)))
+				b.OnClick(func() { defer refreshView(); a.menuOpen(item.route) }).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+						clip(ui.Text(item.name).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.ink)))
+						clip(ui.Text(item.note).Style(s.FontSize(11), s.TextColor(p.mute)))
 					})
-					tag(c, p, item.status, item.col)
+					tag(p, item.status, item.col)
 				})
-			}).Grow(1).MinHeight(0)
+			}).Key(*tab).
+				Style(s.Grow(1), s.MinHeight(0))
 		}
-		ui.Box(c).Height(1).Background(p.hair)
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Box().Style(s.Height(1), s.Background(p.hair))
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 			scope := i18n.T(a.overviewNamespace)
 			if *tab == 1 {
 				scope = i18n.T("集群节点")
@@ -211,8 +224,8 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 			if a.notifications.failed != "" {
 				caption = i18n.T("读取失败：") + failureNames(strings.Split(a.notifications.failed, "、"))
 			}
-			clip(ui.Text(c, caption).Grow(1).MinWidth(0).FontSize(12).TextColor(p.mute)).Tooltip(caption)
-			btn(c, p, i18n.T("打开 KKS")).OnClick(func() { a.menuOpen("/overview") })
+			clip(ui.Text(caption).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(p.mute))).Tooltip(caption)
+			btn(p, i18n.T("打开 KKS")).OnClick(func() { defer refreshView(); a.menuOpen("/overview") })
 		})
 	})
 }

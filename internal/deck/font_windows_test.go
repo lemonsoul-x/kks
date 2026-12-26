@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,19 +13,22 @@ func TestWindowsFonts(t *testing.T) {
 		t.Fatalf("Windows 界面与代码字体应包含嵌入的 Noto Sans SC：interface=%q code=%q", interfaceFont, codeFont)
 	}
 	const sample = "KKS 0123456789 iiiWWW"
-	var family string
-	tt := ui.NewTester(func(c *ui.Context) {
-		root := ui.Column(c).Fill().AlignItems(ui.Start)
-		applyTheme(c, &lightPal)
+	family := ui.NewSignal("")
+	tt := ui.NewTester(func() {
+		root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start))
+		applyTheme(&lightPal)
 		root.Children(func() {
-			label := ui.Text(c, sample).FontSize(24)
-			if family != "" {
-				label.Font(family)
-			}
+			label := ui.Text(sample).Style(s.FontSize(24))
+			label.Style(s.Dynamic(func() s.Attr {
+				if family.Get() == "" {
+					return s.Attr{}
+				}
+				return s.Font(family.Get())
+			}))
 		})
 	}, 800, 200)
 	width := func(font string) float32 {
-		family = font
+		family.Set(font)
 		tt.Frame()
 		r, ok := tt.Find(sample)
 		if !ok {
@@ -45,11 +49,11 @@ func TestWindowsFonts(t *testing.T) {
 	const han = "集群概览容器状态"
 	inkCoverage := func(weight int) int {
 		t.Helper()
-		ht := ui.NewTester(func(c *ui.Context) {
-			root := ui.Column(c).Fill().Background(ui.Hex("#ffffff")).AlignItems(ui.Start)
-			applyTheme(c, &lightPal)
+		ht := ui.NewTester(func() {
+			root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#ffffff")), s.Align(s.Start))
+			applyTheme(&lightPal)
 			root.Children(func() {
-				ui.Text(c, han).FontSize(24).FontWeight(weight).TextColor(ui.Hex("#000000"))
+				ui.Text(han).Style(s.FontSize(24), s.FontWeight(s.Weight(weight)), s.TextColor(s.Hex("#000000")))
 			})
 		}, 400, 80)
 		ht.Frame()

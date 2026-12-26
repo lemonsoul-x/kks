@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	corev1 "k8s.io/api/core/v1"
 
@@ -62,6 +63,7 @@ func (a *app) startForward(pod corev1.Pod) {
 		select {
 		case <-ready:
 			a.win.Update(func() {
+				defer refreshView()
 				if ctx.Err() == nil {
 					f.ready = true
 					a.recordAudit(f.target, "建立端口转发", nil)
@@ -74,6 +76,7 @@ func (a *app) startForward(pod corev1.Pod) {
 	go func() {
 		err := k8s.ForwardPod(ctx, client, pod, local, remote, ready)
 		a.win.Update(func() {
+			defer refreshView()
 			defer cancel()
 			for i, current := range state.sessions {
 				if current != f {
@@ -94,7 +97,7 @@ func (a *app) startForward(pod corev1.Pod) {
 	}()
 }
 
-func (a *app) forwardPage(c *ui.Context, p *pal) {
+func (a *app) forwardPage(p *pal) {
 	state := &a.forwards
 	running := map[string]*corev1.Pod{}
 	var options []string
@@ -111,14 +114,15 @@ func (a *app) forwardPage(c *ui.Context, p *pal) {
 	if running[state.pod] == nil {
 		state.pod = i18n.T("选择运行中的 Pod")
 	}
-	ui.Column(c).Fill().Children(func() {
-		pageHead(c, p, i18n.T("工具"), i18n.T("端口转发"), fmt.Sprintf(i18n.T("%d 个任务"), len(state.sessions)), nil)
-		ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 20, 16, 20).Gap(18).Children(func() {
-			ui.Column(c).Gap(14).Padding(20).Radius(11).Background(p.card).Children(func() {
-				ui.Text(c, i18n.T("新建 TCP 转发")).FontSize(16).FontWeight(600).TextColor(p.ink)
-				ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Text(c, i18n.T("目标 Pod")).FontSize(13).TextColor(p.ink2)
-					if dropDown(c, p, &state.pod, options, i18n.T("目标 Pod")).Disabled(len(options) == 0).Changed() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		pageHead(p, i18n.T("工具"), i18n.T("端口转发"), fmt.Sprintf(i18n.T("%d 个任务"), len(state.sessions)), nil)
+		a.pageScroll("forward").Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 20, 16, 20), style.Gap(18)).Children(func() {
+			ui.Column().Style(style.Gap(14), style.Padding(20), style.Radius(11), style.Background(p.card)).Children(func() {
+				ui.Text(i18n.T("新建 TCP 转发")).Style(style.FontSize(16), style.FontWeight(600), style.TextColor(p.ink))
+				ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+					ui.Text(i18n.T("目标 Pod")).Style(style.FontSize(13), style.TextColor(p.ink2))
+					dropDown(p, &state.pod, options, i18n.T("目标 Pod")).Disabled(len(options) == 0).OnChange(func() {
+						defer refreshView()
 						state.remote = ""
 						if pod := running[state.pod]; pod != nil {
 							for _, container := range pod.Spec.Containers {
@@ -133,17 +137,17 @@ func (a *app) forwardPage(c *ui.Context, p *pal) {
 								}
 							}
 						}
-					}
+					})
 				})
-				ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
 					port := func(label string, s *string) {
-						ui.Text(c, label).FontSize(13).TextColor(p.ink2)
-						filterControl(ui.TextInputBase(c, s), p).Width(88).Padding(0, 10).Label(label).Placeholder(i18n.T("端口号")).FontSize(13).TextColor(p.ink)
+						ui.Text(label).Style(style.FontSize(13), style.TextColor(p.ink2))
+						filterControl(ui.TextInputBase(bindValue(s)).Placeholder(i18n.T("端口号")).Element, p).Style(style.Width(88), style.Padding(0, 10), style.FontSize(13), style.TextColor(p.ink)).Label(label)
 					}
 					port(i18n.T("本地端口"), &state.local)
 					port(i18n.T("Pod 端口"), &state.remote)
-					ui.Box(c).Grow(1)
-					btn(c, p, i18n.T("开始转发")).Disabled(a.demoMetrics() || running[state.pod] == nil).OnClick(func() { a.startForward(*running[state.pod]) })
+					ui.Box().Style(style.Grow(1))
+					btn(p, i18n.T("开始转发")).Disabled(a.demoMetrics() || running[state.pod] == nil).OnClick(func() { defer refreshView(); a.startForward(*running[state.pod]) })
 				})
 				hint := i18n.T("仅监听 127.0.0.1，切换集群或关闭窗口时自动停止。")
 				if a.demoMetrics() {
@@ -151,19 +155,19 @@ func (a *app) forwardPage(c *ui.Context, p *pal) {
 				} else if len(options) == 0 {
 					hint = i18n.T("当前没有运行中的 Pod。")
 				}
-				ui.Text(c, hint).FontSize(12).TextColor(p.mute)
+				ui.Text(hint).Style(style.FontSize(12), style.TextColor(p.mute))
 			})
 			for _, f := range state.sessions {
-				ui.Row(c).Padding(15, 20).Radius(11).Background(p.card).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(style.Padding(15, 20), style.Radius(11), style.Background(p.card), style.Gap(12), style.Align(style.Center)).Children(func() {
 					status, col := i18n.T("连接中"), p.warn
 					if f.ready {
 						status, col = i18n.T("转发中"), p.good
 					}
-					dot(c, col)
-					ui.Text(c, status).FontSize(12).TextColor(col)
+					dot(col)
+					ui.Text(status).Style(style.FontSize(12), style.TextColor(col))
 					target := fmt.Sprintf("127.0.0.1:%d  →  %s:%d", f.local, f.target, f.remote)
-					clip(ui.Text(c, target).FontSize(13).TextColor(p.ink)).Grow(1).MinWidth(0).Tooltip(target)
-					btn(c, p, i18n.T("停止转发")).OnClick(f.cancel)
+					clip(ui.Text(target).Style(style.FontSize(13), style.TextColor(p.ink))).Style(style.Grow(1), style.MinWidth(0)).Tooltip(target)
+					btn(p, i18n.T("停止转发")).OnClick(change(f.cancel))
 				})
 			}
 		})

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	corev1 "k8s.io/api/core/v1"
 
@@ -71,7 +72,7 @@ func (a *app) selectedPods() []*corev1.Pod {
 // menuMarks 是右键菜单的构建钩子：标记菜单挂在这个 Pod 上（行据此保持高亮），
 // 供 podRow 判断「右键菜单正开着、挂的是我」。
 func (a *app) menuMarks(pod *corev1.Pod) {
-	a.menuSeen, a.menuPod = true, podKey(pod)
+	a.menuPod = podKey(pod)
 }
 
 // podSelectItems 是菜单里的选区部分：选中/取消选中、全选，随后的操作项接在后面。
@@ -79,15 +80,17 @@ func (a *app) menuMarks(pod *corev1.Pod) {
 func (a *app) podSelectItems(m *ui.Menu, pod *corev1.Pod, selectAll func()) {
 	a.menuMarks(pod)
 	if a.podSelected(pod) {
-		if m.Item(i18n.T("取消选中")).Chosen() {
+		m.Item(i18n.T("取消选中")).OnClick(func() {
+			defer refreshView()
 			a.setPodSel(pod, false)
-		}
-	} else if m.Item(i18n.T("选中 Pod")).Chosen() {
-		a.setPodSel(pod, true)
+		})
+	} else {
+		m.Item(i18n.T("选中 Pod")).OnClick(func() { defer refreshView(); a.setPodSel(pod, true) })
 	}
-	if m.Item(i18n.T("全选")).Chosen() {
+	m.Item(i18n.T("全选")).OnClick(func() {
+		defer refreshView()
 		selectAll()
-	}
+	})
 	m.Separator()
 }
 
@@ -106,33 +109,22 @@ func (a *app) podActionItems(m *ui.Menu, pod *corev1.Pod) {
 		if action == k8s.DeletePod {
 			item.Danger()
 		}
-		if item.Chosen() {
+		item.OnClick(func() {
+			defer refreshView()
 			a.preparePodAction(pod, action)
-		}
+		})
 	}
 }
 
-// podMenuOptions 是右键菜单的样式：只统一高亮色，不做展开动画——
-// 右键菜单出现在指针下方，半透明面板淡入会先遮住行 hover 再出现，看着像行在闪。
-func podMenuOptions(p *pal) ui.PopoverMenuOptions {
-	return ui.PopoverMenuOptions{Item: menuItemStyle(p)}
-}
-
-// menuItemStyle 把菜单项的高亮换成侧边栏选中色（p.active）配墨色文字，
-// 取代主题默认的青柠底配深色字：全应用「选中」一个色。
-func menuItemStyle(p *pal) func(item ui.Element) {
-	return func(item ui.Element) {
-		if item.Highlighted() {
-			item.Background(p.active).TextColor(p.ink)
-		}
-	}
+func menuItemStyle(p *pal) style.Attr {
+	return style.Hover(style.Background(p.active), style.TextColor(p.ink))
 }
 
 // podActionMenu 是列表行里的「⋯」操作菜单：一个幽灵图标按钮，弹出选区与重启/停止/删除。
 // 列表页保持安静（无描边盒子、删除的红色只出现在菜单里）；详情页仍用完整的 podActions。
-func (a *app) podActionMenu(c *ui.Context, p *pal, pod *corev1.Pod) {
-	more := iconBtn(c, p, i18n.T("操作 Pod ")+pod.Namespace+"/"+pod.Name, func(col ui.Color) {
-		ui.Text(c, "⋯").FontSize(18).TextColor(col)
+func (a *app) podActionMenu(p *pal, pod *corev1.Pod) {
+	more := iconBtn(p, i18n.T("操作 Pod ")+pod.Namespace+"/"+pod.Name, func(col style.Color) {
+		ui.Text("⋯").Style(style.FontSize(18), style.TextColor(col))
 	})
 	more.PopoverMenuButton(func(m *ui.Menu) {
 		a.podSelectItems(m, pod, func() {
@@ -141,48 +133,28 @@ func (a *app) podActionMenu(c *ui.Context, p *pal, pod *corev1.Pod) {
 			}
 		})
 		a.podActionItems(m, pod)
-	}, ui.PopoverMenuButtonOptions{Panel: menuPanelMotion, Item: menuItemStyle(p)})
-}
-
-// menuPanelMotion 是弹出菜单面板的展开动画：每次打开从「⋯」按钮的挂点
-// 淡入并放大到位。AnimateTo 首次调用直接落在目标值，所以每次打开的首帧
-// 先用 ui.Local 探测并把进度 Jump 回 0，再向 1 动画。
-func menuPanelMotion(panel ui.Element) {
-	first := ui.Local(panel, "首帧", func() bool { return true })
-	if *first {
-		panel.Jump("展开", 0)
-		*first = false
-	}
-	progress := panel.AnimateTo("展开", 1, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
-	// 圆角与列表容器一致（表格是 Radius(11)，默认弹层是主题 6+2）。
-	panel.Radius(11)
-	if progress < 1 {
-		s := .94 + .06*progress
-		panel.AttachedOrigin().Opacity(progress).Scale(s, s)
-	}
+	}, ui.PopoverMenuButtonOptions{Panel: style.Of(style.Radius(11), style.Enter(style.Opacity(0), style.Scale(.96)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Pose: true})), Item: menuItemStyle(p)})
 }
 
 // podActions 是详情页头的三个操作按钮。
-func (a *app) podActions(c *ui.Context, p *pal, pod *corev1.Pod) {
+func (a *app) podActions(p *pal, pod *corev1.Pod) {
 	for _, action := range []string{k8s.RestartPod, k8s.StopPod, k8s.DeletePod} {
 		reason := k8s.PodActionReason(pod, action)
 		if a.demoMetrics() {
 			reason = i18n.T("演示模式不执行集群操作")
 		}
-		b := btn(c, p, i18n.T(action)).Label(i18n.T(action) + " Pod " + pod.Namespace + "/" + pod.Name).Disabled(reason != "" || a.refreshing || a.podAction.busy)
+		b := btn(p, i18n.T(action)).Label(i18n.T(action) + " Pod " + pod.Namespace + "/" + pod.Name).Disabled(reason != "" || a.refreshing || a.podAction.busy)
 		if reason != "" {
 			b.Tooltip(reason)
 		}
 		if action == k8s.DeletePod {
-			b.TextColor(p.signal)
+			b.Style(style.TextColor(p.signal))
 			if p.dark {
-				b.Background(p.card.Mix(p.signal, .12)).BorderColor(p.signal.Alpha(.28))
-				if b.Hovered() {
-					b.Background(p.card.Mix(p.signal, .20)).BorderColor(p.signal.Alpha(.55))
-				}
+				b.Style(style.Background(p.card.Mix(p.signal, .12)), style.BorderColor(p.signal.Alpha(.28)))
+				b.Style(style.Hover(style.Background(p.card.Mix(p.signal, .20)), style.BorderColor(p.signal.Alpha(.55))))
 			}
 		}
-		b.OnClick(func() { a.preparePodAction(pod, action) })
+		b.OnClick(func() { defer refreshView(); a.preparePodAction(pod, action) })
 	}
 }
 
@@ -298,7 +270,7 @@ func (a *app) runPodBatch() {
 	}()
 }
 
-func (a *app) confirmPodAction(c *ui.Context) {
+func (a *app) confirmPodAction() {
 	state := &a.podAction
 	if !state.confirm {
 		return
@@ -308,38 +280,42 @@ func (a *app) confirmPodAction(c *ui.Context) {
 	if state.batch != nil {
 		label = fmt.Sprintf(i18n.T("%s %d 个"), label, len(state.batch))
 	}
-	if ui.AlertDialogWith(c, &state.confirm, state.title, state.plan.Message,
-		ui.AlertButton{Label: i18n.T("取消")}, ui.AlertButton{Label: label, Destructive: true}) != 1 {
-		return
-	}
-	if state.batch != nil {
-		a.runPodBatch()
-		return
-	}
-	key := state.key
-	client, run, action, path := a.client, state.plan.Run, state.action, a.router.Path()
-	state.busy = true
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		err := run(ctx)
-		a.runAfter(func() {
-			if a.client != client {
+	ui.AlertDialog(bindValue(&state.confirm), state.title, state.plan.Message,
+		ui.AlertButton{Label: i18n.T("取消")}, ui.AlertButton{Label: label, Destructive: true, OnClick: func() {
+			if state.batch != nil {
+				a.runPodBatch()
 				return
 			}
-			a.podAction = podActionState{}
-			a.recordAudit(key, action, err)
-			if err != nil {
-				a.desktop("/pods", fmt.Sprintf(i18n.T("Pod %s失败"), i18n.T(action)), levelCritical)
-				a.notice = i18n.T(action) + i18n.T("失败：") + err.Error()
-				return
-			}
-			if a.router.Path() == path {
-				a.openPage("/pods")
-			}
-			a.notice = i18n.T(action) + i18n.T("请求已提交")
-			a.desktop("/pods", "Pod "+a.notice, levelInfo)
-			a.refreshResources(false)
-		})
-	}()
+			key := state.key
+			client, run, action, path := a.client, state.plan.Run, state.action, a.router.Path()
+			state.busy = true
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				err := run(ctx)
+				a.runAfter(func() {
+					if a.client != client {
+						return
+					}
+					a.podAction = podActionState{}
+					a.recordAudit(key, action, err)
+					if err != nil {
+						a.desktop("/pods", fmt.Sprintf(i18n.T("Pod %s失败"), i18n.T(action)), levelCritical)
+						a.notice = i18n.T(action) + i18n.T("失败：") + err.Error()
+						return
+					}
+					if a.router.Path() == path {
+						a.openPage("/pods")
+					}
+					a.notice = i18n.T(action) + i18n.T("请求已提交")
+					a.desktop("/pods", "Pod "+a.notice, levelInfo)
+					a.refreshResources(false)
+				})
+			}()
+		}})
+}
+
+func (a *app) trackPodMenu(shell ui.Element, p *pal, key string) {
+	c := ui.Current()
+	shell.Style(style.When(func() bool { return c.PopoverMenuOpen() && a.menuPod == key }, style.Background(p.hover)))
 }

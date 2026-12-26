@@ -12,7 +12,7 @@ import (
 func TestPodLifecycleOrder(t *testing.T) {
 	now := time.Now()
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.router = ui.NewRouter("/pods")
 	a.pods = []corev1.Pod{
 		{ObjectMeta: metav1.ObjectMeta{Name: "a-old", Namespace: "test", CreationTimestamp: metav1.NewTime(now.Add(-time.Hour))}, Status: corev1.PodStatus{Phase: corev1.PodFailed}},
@@ -28,6 +28,7 @@ func TestPodLifecycleOrder(t *testing.T) {
 	p.Status.Phase = corev1.PodRunning
 	p.Status.ContainerStatuses = []corev1.ContainerStatus{{Ready: true}}
 	p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse}}
+	a.invalidate()
 	tt.Frame()
 	if !tt.HasText("Not ready") || podProblemAt(*p, now) || !podProblemAt(*p, now.Add(31*time.Second)) {
 		t.Fatal("未正确区分就绪门控和启动宽限期")
@@ -36,6 +37,7 @@ func TestPodLifecycleOrder(t *testing.T) {
 		t.Fatal("筛选未沿用原始阶段")
 	}
 	p.Status.Conditions[0].Status = corev1.ConditionTrue
+	a.invalidate()
 	tt.Frame()
 	after, ok := tt.Find("z-new")
 	if !tt.HasText("Running") || !ok || before.Y != after.Y {

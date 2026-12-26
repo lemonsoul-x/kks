@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	myterminal "github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -63,7 +64,7 @@ func (a *app) connectShell(pod *core.Pod) {
 	a.recordAudit(key, "发起"+action+" · "+container, nil)
 }
 
-func (a *app) podTerminal(c *ui.Context, p *pal, pod *core.Pod) {
+func (a *app) podTerminal(p *pal, pod *core.Pod) {
 	s := &a.shell
 	if s.key != podKey(pod) || s.uid != pod.UID {
 		s.close()
@@ -80,14 +81,15 @@ func (a *app) podTerminal(c *ui.Context, p *pal, pod *core.Pod) {
 	if s.term == nil && !slices.Contains(names, s.container) && len(names) > 0 {
 		s.container = names[0]
 	}
-	ui.Row(c).Wrap().AlignItems(ui.Center).Gap(10).Padding(12, 16).Children(func() {
+	ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(10), style.Padding(12, 16)).Children(func() {
 		if s.term != nil {
-			ui.Text(c, s.container).TextColor(p.ink).FontSize(13).Grow(1).SingleLine()
+			ui.Text(s.container).Style(style.TextColor(p.ink), style.FontSize(13), style.Grow(1), style.SingleLine(true))
 			label := i18n.T("断开连接")
 			if s.message != "" {
 				label = i18n.T("返回连接设置")
 			}
-			btn(c, p, label).OnClick(func() {
+			btn(p, label).OnClick(func() {
+				defer refreshView()
 				if s.message == "" {
 					a.recordAudit(s.key, "断开终端 · "+s.container, nil)
 				}
@@ -99,20 +101,20 @@ func (a *app) podTerminal(c *ui.Context, p *pal, pod *core.Pod) {
 		if len(names) == 0 {
 			return
 		}
-		dropDown(c, p, &s.container, names, i18n.T("目标容器"))
-		seg(c, p, &s.mode, i18n.T("新建终端"), i18n.T("附加进程"))
+		dropDown(p, &s.container, names, i18n.T("目标容器"))
+		seg(p, &s.mode, i18n.T("新建终端"), i18n.T("附加进程"))
 		if s.mode == 0 {
-			dropDown(c, p, &s.command, []string{"/bin/sh", "/bin/bash", "/bin/ash", "/bin/zsh"}, i18n.T("命令解释器"))
+			dropDown(p, &s.command, []string{"/bin/sh", "/bin/bash", "/bin/ash", "/bin/zsh"}, i18n.T("命令解释器"))
 		}
-		primaryBtn(c, p, i18n.T("连接")).Disabled(a.demoMetrics() || pod.DeletionTimestamp != nil).OnClick(func() { a.connectShell(pod) })
+		primaryBtn(p, i18n.T("连接")).Disabled(a.demoMetrics() || pod.DeletionTimestamp != nil).OnClick(func() { defer refreshView(); a.connectShell(pod) })
 	})
 	if s.message != "" {
-		ui.Text(c, s.message).FontSize(12).TextColor(p.ink2).MaxLines(3).Tooltip(s.message).Margin(0, 16, 8, 16)
+		ui.Text(s.message).Style(style.FontSize(12), style.TextColor(p.ink2), style.MaxLines(3), style.Margin(0, 16, 8, 16)).Tooltip(s.message)
 	}
 	if s.term != nil {
 		theme := terminalTheme(p)
 		s.term.SetTheme(theme, theme)
-		myterminal.View(c, s.term).Grow(1).MinHeight(0).Margin(4, 12, 12, 12)
+		myterminal.View(s.term).Style(style.Grow(1), style.MinHeight(0), style.Margin(4, 12, 12, 12))
 		return
 	}
 	note := i18n.T("选择容器和命令解释器后连接，离开当前 Pod 将断开会话。")
@@ -125,5 +127,5 @@ func (a *app) podTerminal(c *ui.Context, p *pal, pod *core.Pod) {
 	if a.demoMetrics() {
 		note = i18n.T("演示集群不支持终端连接")
 	}
-	panelNote(c, p, note, p.mute)
+	panelNote(p, note, p.mute)
 }

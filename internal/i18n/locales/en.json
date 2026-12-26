@@ -1,6 +1,10 @@
 {
   "name": "English",
   "messages": {
+    "已复制草稿": "Draft copied",
+    "复制草稿": "Copy draft",
+    "集群版本已变化，请复制草稿后取消编辑，再基于最新版本修改。": "The cluster version changed. Copy your draft, cancel editing, then edit the latest version.",
+    "正在读取 YAML…": "Loading YAML…",
     "网络": "Network",
     "存储": "Storage",
     "配置": "Configuration",

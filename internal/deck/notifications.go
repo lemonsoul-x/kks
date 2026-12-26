@@ -160,6 +160,7 @@ func (a *app) desktop(route, summary string, level alertLevel) {
 		}
 		w.Focus()
 		w.Update(func() {
+			defer refreshView()
 			if ctx.Err() == nil && a.client != nil {
 				a.openPage(route)
 			}
@@ -171,6 +172,7 @@ func (a *app) desktop(route, summary string, level alertLevel) {
 			return
 		}
 		w.Update(func() {
+			defer refreshView()
 			if ctx.Err() != nil {
 				return
 			}

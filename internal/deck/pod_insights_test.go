@@ -16,7 +16,7 @@ import (
 
 func TestPodInsightTabs(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-4xh2q")
 	tt := ui.NewTester(a.view, 1180, 760)
 	click := func(s string) {
@@ -43,6 +43,7 @@ func TestPodInsightTabs(t *testing.T) {
 	}
 	shot(t, tt, true, shotPath("kks-detail-metrics.png"))
 	a.detailTab = 0
+	a.invalidate()
 	tt.Frame()
 	tt.Advance(time.Second)
 	click("进入终端")
@@ -53,7 +54,7 @@ func TestPodInsightTabs(t *testing.T) {
 
 func TestPodMissingStatus(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	pod := &a.pods[0]
 	pod.Status.ContainerStatuses = nil
 	a.router = ui.NewRouter("/pod/" + podKey(pod))
@@ -66,7 +67,7 @@ func TestPodMissingStatus(t *testing.T) {
 
 func TestPodTrendIdentity(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	for i := range a.pods {
 		pod := &a.pods[i]
 		key := podKey(pod)
@@ -92,7 +93,7 @@ func TestPodTrendIdentity(t *testing.T) {
 // 概况 4 列上下对齐，以及多容器（1 按钮 vs 2 按钮）子卡片内各列垂直对齐。
 func TestPodDetailCardAlignment(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	// 给第一个运行中的 Pod 补一个已完成的 init 容器，构造「1 按钮 + 2 按钮」多容器场景。
 	var target *corev1.Pod
 	for i := range a.pods {
@@ -211,7 +212,7 @@ func (c *multiLogClient) PodLogs(_ context.Context, _, _ string, opts k8s.PodLog
 // 3. 支持按关键词搜索、按级别过滤（含 logfmt）以及切换单容器。
 func TestPodAllContainersLogs(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	var target *corev1.Pod
 	for i := range a.pods {
 		if a.pods[i].Name == "api-gateway-7d9f8c5b6d-4xh2q" {
@@ -267,6 +268,7 @@ func TestPodAllContainersLogs(t *testing.T) {
 
 	// logfmt 的 level=error 应命中「仅警告/错误」筛选。
 	a.logLevel = 1
+	a.invalidate()
 	tt.Frame()
 	if !tt.HasText("upstream timeout") || tt.HasText("prepare workspace") {
 		t.Errorf("仅警告/错误筛选未命中 logfmt error：%v", tt.Texts())
@@ -282,6 +284,7 @@ func TestPodAllContainersLogs(t *testing.T) {
 	// 切换到单容器 init：仅显示 init 日志。
 	a.logContainer = "init"
 	a.logCache = podDetailCache{}
+	a.invalidate()
 	tt.Frame()
 	if !tt.HasText("prepare workspace") || tt.HasText("upstream timeout") {
 		t.Errorf("切换单容器 init 后仍显示其他容器日志：%v", tt.Texts())

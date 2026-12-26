@@ -3,7 +3,6 @@ package deck
 import (
 	"context"
 	"errors"
-	"kks/internal/k8s"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/fake"
+
+	"kks/internal/k8s"
 )
 
 func TestWelcome(t *testing.T) {
@@ -115,7 +116,7 @@ func TestClearCache(t *testing.T) {
 	a.openPage("/settings")
 	tt := ui.NewTester(a.view, 900, 600)
 	a.logCache.key, a.yamlCache.key = "old", "old"
-	tt.Scroll(450, 300, 0, 200)
+	tt.Scroll(ui.Point{X: 450, Y: 300}, 0, 200)
 	if err := tt.Click("清除缓存"); err != nil {
 		t.Fatal(err)
 	}
@@ -166,15 +167,16 @@ func TestWelcomeIconStable(t *testing.T) {
 	if !ok {
 		t.Fatal("未显示集群核心")
 	}
-	tt.Move(icon.X+icon.W/2, icon.Y+icon.H/2)
+	tt.MoveTo(ui.Point{X: icon.X + icon.W/2, Y: icon.Y + icon.H/2})
 	a.connecting = true
+	a.invalidate()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if !tt.HasText("正在加载集群资源…") {
 		t.Fatal(tt.Texts())
 	}
 	a.connecting = false
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	tt.Frame()
 	if r, _ := tt.Find("集群核心"); r != icon {
 		t.Fatal("悬停和连接时启动图标应保持固定")
@@ -193,13 +195,13 @@ func TestLocalConfigHover(t *testing.T) {
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	pixel := func() uint32 { r, _, _, _ := tt.Image().At(230, int(first.Y)+5).RGBA(); return r }
 	before := pixel()
-	tt.Move(first.X+10, first.Y+5)
+	tt.MoveTo(ui.Point{X: first.X + 10, Y: first.Y + 5})
 	settle()
 	if pixel() == before {
 		t.Fatal("悬停应高亮配置")
 	}
 	button, _ := tt.Find("直接连接 " + a.localConfigs[0].name)
-	tt.Move(button.X+10, button.Y+10)
+	tt.MoveTo(ui.Point{X: button.X + 10, Y: button.Y + 10})
 	settle()
 	if pixel() == before {
 		t.Fatal("移到连接按钮时应保持高亮")
@@ -207,7 +209,7 @@ func TestLocalConfigHover(t *testing.T) {
 	if r, _ := tt.Find(a.localConfigs[1].name); r != second {
 		t.Fatal("不应推移相邻配置")
 	}
-	tt.Move(5, 5)
+	tt.MoveTo(ui.Point{X: 5, Y: 5})
 	settle()
 	if pixel() != before {
 		t.Fatal("移出应恢复背景")
@@ -227,7 +229,7 @@ func TestNoticeTheme(t *testing.T) {
 		if !ok {
 			t.Fatal("没有提示")
 		}
-		got := tt.Image().RGBAAt(int(r.X)-5, int(r.Y+r.H/2))
+		got := tt.Image().RGBAAt(int(r.X)+6, int(r.Y+r.H/2))
 		if got.R != p.sheet.R || got.G != p.sheet.G || got.B != p.sheet.B {
 			t.Errorf("深色=%v 提示背景 %v，预期 %v", p.dark, got, p.sheet)
 		}
@@ -246,6 +248,7 @@ func (m *testMetricsClient) NodeMetrics(context.Context) (k8s.ClusterUsage, erro
 func (m *testMetricsClient) PodMetrics(context.Context) (map[string]k8s.PodUsage, error) {
 	return nil, m.err
 }
+
 func TestRefreshMetricsRecovery(t *testing.T) {
 	a := newApp()
 	client := &testMetricsClient{a.client, errors.New("暂时不可用")}
@@ -296,7 +299,7 @@ func TestMetricsCache(t *testing.T) {
 
 func TestPodActionCancel(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	p := a.pods[0]
 	other := p
 	other.Namespace = "other"
@@ -317,7 +320,7 @@ func TestPodActionCancel(t *testing.T) {
 
 func TestPodListActions(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	a.openPage("/pods")
 	pod := &a.pods[0]
@@ -334,7 +337,7 @@ func TestPodListActions(t *testing.T) {
 		}
 		tt.Frame()
 		// 每次打开菜单都在播展开动画（动画进行中会持续请求新帧），播完应静止。
-		if !tt.FramePending() {
+		if !tt.FrameRequested() {
 			t.Error("菜单展开动画没有播放")
 		}
 		tt.Advance(300 * time.Millisecond)
@@ -362,7 +365,7 @@ func TestPodListActions(t *testing.T) {
 // TestPodSelection 验证右键菜单选中、批量操作条与全选/取消。
 func TestPodSelection(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	a.openPage("/pods")
 	tt := ui.NewTester(a.view, 1440, 900)
@@ -475,7 +478,7 @@ func TestPodSelection(t *testing.T) {
 // TestPodBatchActions 验证勾选两个 Pod 后批量重启：确认一次、逐个执行、汇报并清空选区。
 func TestPodBatchActions(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	a.openPage("/pods")
 	for i := 0; i < 2; i++ {

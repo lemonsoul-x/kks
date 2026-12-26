@@ -24,6 +24,7 @@ func TestResourcePages(t *testing.T) {
 			}
 			for _, k := range page.kinds {
 				a.loadBrowser(route, k, "", "")
+				a.invalidate()
 				tt.Frame()
 				b := a.browser
 				if b.err != nil || len(b.rows) == 0 {
@@ -54,6 +55,7 @@ func TestResourcePages(t *testing.T) {
 					}
 					tt.Frame()
 					b.query = "no-match"
+					a.invalidate()
 					tt.Frame()
 					if !tt.HasText("没有符合条件的资源") {
 						t.Fatal(tt.Texts())
@@ -63,6 +65,7 @@ func TestResourcePages(t *testing.T) {
 		})
 	}
 }
+
 func TestResourceFilters(t *testing.T) {
 	a := newApp()
 	a.openPage("/network")
@@ -108,6 +111,7 @@ func TestForwardPage(t *testing.T) {
 		t.Fatal("切换集群未停止转发")
 	}
 }
+
 func TestCatalogScreens(t *testing.T) {
 	for _, route := range []string{"network", "storage", "config", "access", "helm", "custom", "forward"} {
 		a := newApp()
@@ -124,6 +128,7 @@ func TestLongResourceTitle(t *testing.T) {
 	row := a.browser.rows[0]
 	row.name = strings.Repeat("name.", 35) + "example"
 	a.browser.selected = &row
+	a.invalidate()
 	tt.Frame()
 	for _, label := range []string{"查看实例", "返回列表"} {
 		r, ok := tt.Find(label)

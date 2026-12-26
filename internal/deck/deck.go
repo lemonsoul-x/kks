@@ -18,8 +18,8 @@ import (
 
 	"github.com/egoist/mygo"
 	myterminal "github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -32,18 +32,18 @@ import (
 
 type pal struct {
 	dark                       bool
-	paper, paper2, card, sheet ui.Color
-	ink, ink2, mute            ui.Color
-	hair, hair2, hover         ui.Color
-	signal, good, warn         ui.Color
-	accent, onAccent           ui.Color
-	green, blue, track, active ui.Color
-	key                        ui.Color // YAML 键名
+	paper, paper2, card, sheet style.Color
+	ink, ink2, mute            style.Color
+	hair, hair2, hover         style.Color
+	signal, good, warn         style.Color
+	accent, onAccent           style.Color
+	green, blue, track, active style.Color
+	key                        style.Color // YAML 键名
 	// selected 是表格行的选中底色：比侧边栏 active 更重一点，
 	// 否则浅色下和纸面几乎分不出来，选中像没选上。
-	selected                                   ui.Color
-	healthRunning, healthPending, healthFailed ui.Color
-	kpi                                        [4]ui.Color
+	selected                                   style.Color
+	healthRunning, healthPending, healthFailed style.Color
+	kpi                                        [4]style.Color
 }
 
 const (
@@ -57,31 +57,31 @@ func windowBackgroundColor() string {
 }
 
 var lightPal = pal{
-	paper: ui.Hex(lightPaper), paper2: ui.Hex("#f5f9fa"), card: ui.Hex("#ffffff"), sheet: ui.Hex("#ffffff"),
-	ink: ui.Hex("#182b35"), ink2: ui.Hex("#344e5b"), mute: ui.Hex("#687e8b"),
-	hair: ui.Hex("#dce7eb"), hair2: ui.Hex("#e9f1f3"), hover: ui.Hex("#e9f1f3"),
-	signal: ui.Hex("#d33654"), good: ui.Hex("#008e65"), warn: ui.Hex("#a96709"),
-	accent: ui.Hex("#008e65"), onAccent: ui.Hex("#ffffff"),
-	green: ui.Hex("#08b881"), blue: ui.Hex("#079fe5"), track: ui.Hex("#e9f1f3"), active: ui.Hex("#ddf6ec"),
-	key:           ui.Hex("#0b6fc4"),
-	selected:      ui.Hex("#d3f2e4"),
-	healthRunning: ui.Hex("#06b881"), healthPending: ui.Hex("#eda43d"), healthFailed: ui.Hex("#f05a72"),
-	kpi: [4]ui.Color{ui.Hex("#dff9ef"), ui.Hex("#e1f5fe"), ui.Hex("#f0e9ff"), ui.Hex("#ffeaee")},
+	paper: style.Hex(lightPaper), paper2: style.Hex("#f5f9fa"), card: style.Hex("#ffffff"), sheet: style.Hex("#ffffff"),
+	ink: style.Hex("#182b35"), ink2: style.Hex("#344e5b"), mute: style.Hex("#687e8b"),
+	hair: style.Hex("#dce7eb"), hair2: style.Hex("#e9f1f3"), hover: style.Hex("#e9f1f3"),
+	signal: style.Hex("#d33654"), good: style.Hex("#008e65"), warn: style.Hex("#a96709"),
+	accent: style.Hex("#008e65"), onAccent: style.Hex("#ffffff"),
+	green: style.Hex("#08b881"), blue: style.Hex("#079fe5"), track: style.Hex("#e9f1f3"), active: style.Hex("#ddf6ec"),
+	key:           style.Hex("#0b6fc4"),
+	selected:      style.Hex("#d3f2e4"),
+	healthRunning: style.Hex("#06b881"), healthPending: style.Hex("#eda43d"), healthFailed: style.Hex("#f05a72"),
+	kpi: [4]style.Color{style.Hex("#dff9ef"), style.Hex("#e1f5fe"), style.Hex("#f0e9ff"), style.Hex("#ffeaee")},
 }
 
 // 统一深色配色：纯中性黑灰画布、卡片与描边层次，保留 KKS 原有的青柠主强调色与语义配色。
 var darkPal = pal{
 	dark:  true,
-	paper: ui.Hex(darkPaper), paper2: ui.Hex("#222222"), card: ui.Hex("#1a1a1a"), sheet: ui.Hex("#242424"),
-	ink: ui.Hex("#ededed"), ink2: ui.Hex("#b8b8b8"), mute: ui.Hex("#8e8e8e"),
-	hair: ui.Hex("#303030"), hair2: ui.RGBA(255, 255, 255, .085), hover: ui.Hex("#242424"),
-	signal: ui.Hex("#ff8397"), good: ui.Hex("#46dbaf"), warn: ui.Hex("#f3be68"),
-	accent: ui.Hex("#2ed9a3"), onAccent: ui.Hex("#111b23"),
-	green: ui.Hex("#2ed9a3"), blue: ui.Hex("#43bdf7"), track: ui.Hex("#2a2a2a"), active: ui.Hex("#17332b"),
-	key:           ui.Hex("#43bdf7"),
-	selected:      ui.Hex("#193b31"),
-	healthRunning: ui.Hex("#2ed9a3"), healthPending: ui.Hex("#f3be68"), healthFailed: ui.Hex("#ff8397"),
-	kpi: [4]ui.Color{ui.Hex("#172e28"), ui.Hex("#162b38"), ui.Hex("#28233a"), ui.Hex("#382129")},
+	paper: style.Hex(darkPaper), paper2: style.Hex("#222222"), card: style.Hex("#1a1a1a"), sheet: style.Hex("#242424"),
+	ink: style.Hex("#ededed"), ink2: style.Hex("#b8b8b8"), mute: style.Hex("#8e8e8e"),
+	hair: style.Hex("#303030"), hair2: style.RGBA(255, 255, 255, .085), hover: style.Hex("#242424"),
+	signal: style.Hex("#ff8397"), good: style.Hex("#46dbaf"), warn: style.Hex("#f3be68"),
+	accent: style.Hex("#2ed9a3"), onAccent: style.Hex("#111b23"),
+	green: style.Hex("#2ed9a3"), blue: style.Hex("#43bdf7"), track: style.Hex("#2a2a2a"), active: style.Hex("#17332b"),
+	key:           style.Hex("#43bdf7"),
+	selected:      style.Hex("#193b31"),
+	healthRunning: style.Hex("#2ed9a3"), healthPending: style.Hex("#f3be68"), healthFailed: style.Hex("#ff8397"),
+	kpi: [4]style.Color{style.Hex("#172e28"), style.Hex("#162b38"), style.Hex("#28233a"), style.Hex("#382129")},
 }
 
 // macOS 深色玻璃与 Windows 深色云母统一沿用同一套中性黑灰配色，确保跨平台观感一致。
@@ -93,10 +93,12 @@ var interfaceFont string
 var codeFont = "monospace"
 
 // applyTheme 把配色和字体写进控件主题，输入框、弹出菜单和提示也会跟随。
-func applyTheme(c *ui.Context, p *pal) {
-	// 弹出菜单在窗口内按主题绘制（默认是系统菜单样式，与应用外观不搭）。
-	c.SetMenuPresentation(ui.PopoverMenus)
-	t := *c.Theme()
+func applyTheme(p *pal) { ui.Current().SetTheme(deckTheme(p)) }
+func deckTheme(p *pal) *ui.Theme {
+	t := *ui.LightTheme()
+	if p.dark {
+		t = *ui.DarkTheme()
+	}
 	if interfaceFont != "" {
 		t.Font = interfaceFont
 	}
@@ -108,7 +110,7 @@ func applyTheme(c *ui.Context, p *pal) {
 	t.Focus, t.Selection = p.accent.Alpha(.55), p.accent.Alpha(.25)
 	t.Inverse, t.InverseText = p.sheet, p.ink
 	t.Success, t.Warning, t.Danger = p.good, p.warn, p.signal
-	c.SetTheme(&t)
+	return &t
 }
 
 // pageMotion 用于工作区页面之间的过渡。
@@ -117,12 +119,8 @@ var pageMotion = ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.CubicBe
 var themeMotion = ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseInOut, NonMotion: true}
 
 // animatedPalette 用同一个进度更新所有主题颜色，切回时从当前颜色继续。
-func animatedPalette(root ui.Element, dark bool, d *pal) (*pal, float32) {
-	var target float32
-	if dark {
-		target = 1
-	}
-	progress := root.AnimateTo("主题", target, themeMotion)
+func animatedPalette(dark bool, d *pal) (*pal, float32) {
+	progress := windows[ui.Current()].theme.Get()
 	if progress <= 0 {
 		return &lightPal, 0
 	}
@@ -131,7 +129,7 @@ func animatedPalette(root ui.Element, dark bool, d *pal) (*pal, float32) {
 	}
 
 	l := &lightPal
-	mix := func(from, to ui.Color) ui.Color { return from.MixOklab(to, progress) }
+	mix := func(from, to style.Color) style.Color { return from.MixOklab(to, progress) }
 	p := &pal{
 		dark:  dark,
 		paper: mix(l.paper, d.paper), paper2: mix(l.paper2, d.paper2), card: mix(l.card, d.card), sheet: mix(l.sheet, d.sheet),
@@ -151,23 +149,31 @@ func animatedPalette(root ui.Element, dark bool, d *pal) (*pal, float32) {
 }
 
 // tabHighlight 分开驱动选中进度和主题颜色，让两种过渡可以同时进行。
-func tabHighlight(button ui.Element, selected bool) float32 {
-	var target float32
+func tabHighlight(key string, selected bool, p *pal) func() style.Color {
+	target := float32(0)
 	if selected {
 		target = 1
 	}
+	previous := viewLocal("选中"+key, func() float32 { return target })
 	motion := pageMotion
 	motion.NonMotion = true
-	return button.AnimateTo("选中", target, motion)
+	motion.Delay = 16 * time.Millisecond
+	value := ui.NewAnimated(*previous, motion)
+	*previous = target
+	value.Set(target)
+	return func() style.Color { return p.mute.Mix(p.accent, value.Get()) }
 }
 
 func slideTab[T comparable](panel ui.Element, selected T) {
-	previous := ui.Local(panel, "当前页签", func() T { return selected })
-	if *previous != selected {
-		*previous = selected
-		panel.Jump("页签偏移", 12)
+	key := fmt.Sprintf("页签偏移%T", selected)
+	previous := viewLocal(key, func() T { return selected })
+	if *previous == selected {
+		return
 	}
-	panel.Translate(panel.AnimateTo("页签偏移", 0, pageMotion), 0)
+	*previous = selected
+	offset := ui.NewAnimated(12, pageMotion)
+	offset.Set(0)
+	panel.Style(style.X(offset.Get))
 }
 
 // mustIcon 解析内联 SVG，失败则 panic（图标属于程序常量）。
@@ -195,8 +201,9 @@ type resources struct {
 	deployments *appsv1.DeploymentList
 }
 
-// app 是窗口展示的状态。视图函数每帧根据它重建界面。
+// app 保存窗口展示的业务数据，窗口线程通过信号通知视图更新。
 type app struct {
+	mainView              *windowView
 	panel                 menuPanel
 	forwards              forwarding
 	browser               *resourceBrowser
@@ -244,20 +251,15 @@ type app struct {
 	metricPeriod      string
 
 	// podState 是 Pod 列表的滚动状态，podSort 是它点的排序列（空 = 最新创建的在前）。
-	podState ui.ListState
+	podState listState
 	podSort  ui.SortOrder
 	// podSel 是列表里勾选的 Pod（键「命名空间/名称」），右键或点行首复选框选中。
 	podSel map[string]struct{}
-	// menuPod 是右键菜单当前挂着的行（键同上）。menuSeen 本帧是否构建过菜单：
-	// 视图开头把它挪进 menuShown，行渲染读 menuShown 判断「菜单开着」并保持高亮，
-	// 菜单关闭后的下一帧 menuShown 归位。
-	menuPod  string
-	menuSeen bool
-	// menuShown 是上一帧是否开着右键菜单（视图开头从 menuSeen 挪过来）。
-	menuShown bool
+	// 右键菜单挂着的行在菜单关闭前保持高亮。
+	menuPod string
 	// 各页持有自己的列表滚动状态。
-	nodeState, nsState, clusterState                   ui.ListState
-	clusterEventState, deploymentState, attentionState ui.ListState
+	nodeState, nsState, clusterState                   listState
+	clusterEventState, deploymentState, attentionState listState
 
 	// detailTab 是详情页当前页签（0=概览 1=YAML 2=日志 3=事件 4=关系图 5=指标 6=终端 7=审计）。
 	detailTab int
@@ -273,16 +275,17 @@ type app struct {
 	// yamlSearch 是 YAML 面板的过滤关键词；yamlFindOpen 为 true 时右上角显示查找框。
 	yamlSearch    string
 	yamlFindOpen  bool
-	yamlFindFocus ui.Handle
+	yamlFindFocus bool
 	// yamlFold 记住 YAML 树里各节点是否展开，键是它在文档里的路径（spec/containers/0）。
 	yamlFold map[string]*bool
 	// yamlEdit 保存 Pod 详情页 YAML 编辑、规范检查与二次确认状态。
 	yamlEdit podYAMLEditState
 	// logState、eventState 是详情页日志与事件列表的滚动状态。
-	logState, eventState ui.ListState
+	logState, eventState listState
 
-	// logs/yaml 缓存详情页日志与 YAML（key = ns/name），避免每帧重建都重复拉取。
+	// logs/yaml 缓存详情页日志与 YAML（key = ns/name），避免重建视图时重复拉取。
 	logCache  podDetailCache
+	logNext   time.Time
 	yamlCache podDetailCache
 
 	samples        []usageSample
@@ -389,6 +392,11 @@ func (a *app) resetData() {
 	}
 	a.samples = nil
 	a.podUsage = nil
+	if a.mainView != nil {
+		clear(a.mainView.podStatus)
+		clear(a.mainView.scrolls)
+		a.mainView.detailKey = ""
+	}
 	a.shell.close()
 	a.podInsights = podInsights{}
 	a.metricsErr = ""
@@ -500,6 +508,7 @@ func (a *app) startMetricsSampler(ms k8s.MetricsSource) {
 				}
 				a.recordMetrics(u, err, false)
 				a.recordPodUsage(pods, podErr)
+				a.metricsChanged()
 			})
 			select {
 			case <-ctx.Done():
@@ -557,7 +566,7 @@ func (a *app) ensureClusters() {
 }
 
 // ensurePods 惰性加载 Pod/节点/事件/命名空间列表。
-func (a *app) ensurePods(c *ui.Context) {
+func (a *app) ensurePods() {
 	if a.podsLoaded || a.client == nil {
 		return
 	}
@@ -666,7 +675,11 @@ func (a *app) matchPods(query, namespace, status string) []*corev1.Pod {
 
 // sortedPods 是筛选后、按 podSort 排好的 Pod。
 func (a *app) sortedPods() []*corev1.Pod {
-	pods, s := a.filteredPods(a.status), a.podSort
+	return a.sortedPodMatches(a.search)
+}
+
+func (a *app) sortedPodMatches(query string) []*corev1.Pod {
+	pods, s := a.matchPods(query, a.namespace, a.status), a.podSort
 	// 默认按创建时间倒序，同秒创建时固定按命名空间和名称排序。就绪变化不移动行。
 	slices.SortFunc(pods, func(x, y *corev1.Pod) int {
 		var order int
@@ -764,7 +777,7 @@ func podRank(p *corev1.Pod) int {
 	}
 }
 
-func podStatusColor(p *pal, pod corev1.Pod) ui.Color {
+func podStatusColor(p *pal, pod corev1.Pod) style.Color {
 	switch podRank(&pod) {
 	case 4:
 		return p.mute
@@ -926,7 +939,7 @@ func humanAge(t time.Time) string {
 // issue 是一处要关注的事：一个 Pod，或者一个没就绪的节点。
 type issue struct {
 	name, note, status, route string
-	col                       ui.Color
+	col                       style.Color
 	// pod 非空时这条问题指向一个 Pod，可进选区参与批量操作；节点问题没有写操作。
 	pod *corev1.Pod
 }
@@ -972,78 +985,75 @@ func (a *app) problems(p *pal) []issue {
 // ============ 通用小件 ============
 
 // dot 是状态点：颜色说状态，不用再写一个带边框的徽章。
-func dot(c *ui.Context, col ui.Color) ui.Element {
-	return ui.Box(c).Size(7, 7).Radius(4).Background(col).Shrink(0)
+func dot(col style.Color) ui.Element {
+	return ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(col), style.NoShrink(true))
 }
 
 // kicker 是区块上方的小字标签。
-func kicker(c *ui.Context, p *pal, s string) ui.Element {
-	return ui.Text(c, s).FontSize(10.5).FontWeight(600).LetterSpacing(1.5).TextColor(p.mute)
+func kicker(p *pal, s string) ui.Element {
+	return ui.Text(s).Style(style.FontSize(10.5), style.FontWeight(600), style.LetterSpacing(1.5), style.TextColor(p.mute))
 }
 
 // pageHead 是列表页的页头：kicker、大标题、贴着基线的说明，右边放这一页的控件。
-func pageHead(c *ui.Context, p *pal, kick, title, sub string, right func()) {
-	ui.Row(c).Gap(18).Padding(14, 20, 15, 20).AlignItems(ui.End).Children(func() {
-		ui.Column(c).Gap(4).Grow(1).Children(func() {
-			kicker(c, p, kick)
-			ui.Row(c).Gap(12).AlignItems(ui.Baseline).Children(func() {
-				ui.Text(c, title).FontSize(28).FontWeight(700).TextColor(p.ink).NoWrap()
-				ui.Text(c, sub).FontSize(13).FontWeight(500).FontFeatures("tnum").TextColor(p.mute).NoWrap()
+func pageHead(p *pal, kick, title, sub string, right func()) {
+	ui.Row().Style(style.Gap(18), style.Padding(14, 20, 15, 20), style.Align(style.End)).Children(func() {
+		ui.Column().Style(style.Gap(4), style.Grow(1)).Children(func() {
+			kicker(p, kick)
+			ui.Row().Style(style.Gap(12), style.Align(style.Baseline)).Children(func() {
+				ui.Text(title).Style(style.FontSize(28), style.FontWeight(700), style.TextColor(p.ink), style.NoWrap(true))
+				ui.Text(sub).Style(style.FontSize(13), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(p.mute), style.NoWrap(true))
 			})
 		})
 		if right != nil {
-			ui.Row(c).Padding(0, 0, 4, 0).Children(right)
+			ui.Row().Style(style.Padding(0, 0, 4, 0)).Children(right)
 		}
 	})
 }
 
 // btn 是小的描边按钮，深色下抬升到次级表面以便与卡片区分，悬停时描边加深。
-func btn(c *ui.Context, p *pal, label string) ui.Element {
+func btn(p *pal, label string) ui.Element {
 	bg := p.card
 	if p.dark {
 		bg = p.paper2
 	}
-	b := ui.ButtonBase(c).Padding(6, 11).Radius(7).Background(bg).Border(1, p.hair).TextColor(p.ink)
-	if b.Hovered() {
-		if p.dark {
-			b.Background(p.hover.Mix(p.ink, .06)).BorderColor(p.mute)
-		} else {
-			b.BorderColor(p.ink)
-		}
+	b := ui.ButtonBase().Style(style.Padding(6, 11), style.Radius(7), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.hair), style.TextColor(p.ink))
+	if p.dark {
+		b.Style(style.Hover(style.Background(p.hover.Mix(p.ink, .06)), style.BorderColor(p.mute)))
+	} else {
+		b.Style(style.Hover(style.BorderColor(p.ink)))
 	}
-	return b.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(500).NoWrap() })
+	return b.Children(func() { ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.NoWrap(true)) })
 }
 
 // iconBtn 是纯图标按钮：32pt 的点击范围，悬停和按下有一层底色。
 // icon 画出图标，用它拿到的颜色。
-func iconBtn(c *ui.Context, p *pal, label string, icon func(col ui.Color)) ui.Element {
-	b := ui.ButtonBase(c).Size(32, 32).Shrink(0).Radius(8).Label(label).Tooltip(label)
-	col := p.mute
-	switch {
-	case b.Pressed():
-		b.Background(p.hair)
-		col = p.ink
-	case b.Hovered():
-		b.Background(p.hair2)
-		col = p.ink
-	}
-	return b.Children(func() { icon(col) })
+func iconBtn[V ui.StringValue](p *pal, label V, icon func(col style.Color)) ui.Element {
+	b := ui.ButtonBase().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(8)).Label(label).Tooltip(label)
+	h := hoverSignal(b)
+	return b.Style(style.Hover(style.Background(p.hair2)), style.Pressed(style.Background(p.hair))).Children(func() {
+		ui.Dynamic(func() {
+			if h.Get() {
+				icon(p.ink)
+			} else {
+				icon(p.mute)
+			}
+		})
+	})
 }
 
 // tag 用浅色底和小圆点标记状态，深色下为非中性状态加轻描边与中等字重提升辨识度。
-func tag(c *ui.Context, p *pal, text string, col ui.Color) ui.Element {
+func tag(p *pal, text string, col style.Color) ui.Element {
 	mix, weight := float32(.12), 400
 	if p.dark && col != p.mute {
 		mix, weight = .16, 500
 	}
-	row := ui.Row(c).Padding(4, 8).Gap(5).Radius(6).AlignItems(ui.Center).Shrink(0).
-		Label(text).Background(p.card.Mix(col, mix))
+	row := ui.Row().Style(style.Padding(4, 8), style.Gap(5), style.Radius(6), style.Align(style.Center), style.NoShrink(true), style.Background(p.card.Mix(col, mix))).Label(text)
 	if p.dark && col != p.mute {
-		row.Border(1, col.Alpha(.24))
+		row.Style(style.BorderWidth(1), style.BorderColor(col.Alpha(.24)))
 	}
 	return row.Children(func() {
-		ui.Box(c).Size(5, 5).Radius(3).Shrink(0).Background(col)
-		ui.Text(c, text).FontSize(11).FontWeight(weight).TextColor(col).NoWrap()
+		ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.NoShrink(true), style.Background(col))
+		ui.Text(text).Style(style.FontSize(11), style.FontWeight(style.Weight(weight)), style.TextColor(col), style.NoWrap(true))
 	})
 }
 
@@ -1053,118 +1063,124 @@ const (
 )
 
 func filterControl(e ui.Element, p *pal) ui.Element {
-	return e.Height(filterHeight).Radius(7).Background(p.card).Border(1, p.hair)
+	return e.Style(style.Height(filterHeight), style.Radius(7), style.Background(p.card), style.BorderWidth(1), style.BorderColor(p.hair))
 }
 
-func searchField(c *ui.Context, p *pal, query *string, placeholder, label string) ui.Element {
-	return filterControl(ui.SearchField(c, query), p).Radius(searchRadius(c, filterHeight)).Placeholder(placeholder).Label(label).
-		Width(searchWidth).Shrink(0).Padding(0, 10).AlignItems(ui.Center)
+func searchField(p *pal, query *string, placeholder, label string) *ui.TextInputElement {
+	return signalSearchField(p, bindValue(query), placeholder, label)
 }
 
-// seg 是分段选择：一条轨道，选中的那一段浮起来。
-// seg 是分段选择：一条轨道，选中的那一段浮起来。
-// 轨道必须 AlignItems(Stretch)：SegmentedBase 是 Row，子项默认不拉伸，
-// 否则分段只有文字高度，悬浮在轨道中间（与旁边 34pt 的搜索框不齐）。
+func signalSearchField(p *pal, query *ui.Signal[string], placeholder, label string) *ui.TextInputElement {
+	field := ui.SearchField(query).Placeholder(placeholder)
+	// 保留内置放大镜和清除按钮所需的左右内边距。
+	filterControl(field.Element, p).Style(style.Radius(searchRadius(filterHeight)), style.Width(searchWidth), style.NoShrink(true), style.Align(style.Center)).Label(label)
+	return field
+}
+
 // slideTabs 是横向滑动页签，配色与动效照搬主窗口侧边栏：选中背景在页签间
 // 滑动，文字颜色随选中态混入强调色。grow 为 true 时页签平分整行（菜单栏面板），
 // 否则按内容宽度排在左侧（Pod 详情页）。
-func slideTabs(c *ui.Context, p *pal, sel *int, grow bool, labels ...string) {
-	row := ui.Row(c).Gap(3).Shrink(0)
+func slideTabs(p *pal, sel *int, grow bool, labels ...string) {
+	row := ui.Row().Style(style.Gap(3), style.NoShrink(true))
 	row.Children(func() {
 		for i, l := range labels {
 			on := *sel == i
-			b := ui.ButtonBase(c.Key(l)).Row().Height(28).Padding(0, 12).Radius(7).Center().Label(l)
+			b := ui.ButtonBase().Key(l).Style(style.Direction(style.Horizontal), style.Height(28), style.Padding(0, 12), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).Label(l)
 			if grow {
-				b.Grow(1)
+				b.Style(style.Grow(1))
 			}
-			col, weight := p.mute, 500
+			weight := 500
 			switch {
 			case on:
 				weight = 600
 				// 选中背景跨页签滑动时始终在其他页签文字下方。
-				b.ZIndex(-1)
-			case b.Hovered():
-				b.Background(p.hover)
+				b.Style(style.ZIndex(-1))
+			default:
+				b.Style(style.Hover(style.Background(p.hover)))
 			}
-			col = col.Mix(p.accent, tabHighlight(b, on))
-			b.OnClick(func() { *sel = i }).Children(func() {
+			col := tabHighlight(l, on, p)
+			b.OnClick(func() { defer refreshView(); *sel = i }).Children(func() {
 				if on {
 					type slideTabSelection struct{}
-					ui.Box(c).Absolute().ZIndex(-1).Top(0).Bottom(0).Left(0).Right(0).Radius(7).Background(p.active).IgnoreInput(true).
-						Transition(ui.ElementTransition{Match: slideTabSelection{}, Position: true, Animation: &pageMotion})
+					ui.Box().Style(style.Position(style.Absolute), style.ZIndex(-1), style.Top(0), style.Bottom(0), style.Left(0), style.Right(0), style.Radius(7), style.Background(p.active), ui.Animate(&ui.Transition{Animation: pageMotion, Match: slideTabSelection{}, Position: true})).IgnoreInput(true)
 				}
-				ui.Text(c, l).FontSize(12).FontWeight(weight).TextColor(col).NoWrap()
+				ui.Text(l).Style(style.FontSize(12), style.FontWeight(style.Weight(weight)), style.TextColor(col), style.NoWrap(true))
 			})
 		}
 	})
 }
 
-func seg(c *ui.Context, p *pal, sel *int, labels ...string) ui.Element {
-	sg := ui.SegmentedBase(c, sel, len(labels))
-	sg.Track.Height(filterHeight).Padding(2).Radius(7).Background(p.paper2).Gap(0).
-		AlignItems(ui.Stretch)
-	sg.Track.Children(func() {
+// 分段选择的轨道拉伸子项，使按钮和相邻搜索框等高。
+func seg(p *pal, sel *int, labels ...string) ui.Element {
+	return signalSegments(p, bindValue(sel), labels...)
+}
+
+func signalSegments(p *pal, sel *ui.Signal[int], labels ...string) ui.Element {
+	sg := ui.SegmentedBase(sel)
+	sg.Group.Style(style.Height(filterHeight), style.Padding(2), style.Radius(7), style.Background(p.paper2), style.Gap(0), style.Align(style.Stretch))
+	sg.Group.Children(func() {
 		for i, l := range labels {
 			// 上下 4pt：选中态的白药丸 30pt 高时，文字不贴边；
 			// 左右 11pt 维持原间距。
-			s := sg.Segment(i).Grow(1).Padding(4, 11).Radius(5).Center().Label(l)
-			col, w := p.ink2, 500
-			if i == *sel {
-				s.Background(p.card).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .12))
-				col, w = p.ink, 600
-			}
-			s.Children(func() { ui.Text(c, l).FontSize(12).FontWeight(w).TextColor(col).NoWrap() })
+			s := sg.Segment().Style(style.Grow(1), style.Padding(4, 11), style.Radius(5), style.Align(style.Center), style.Justify(style.Center)).Label(l)
+			active := func() bool { return sel.Get() == i }
+			s.Style(style.When(active, style.Background(p.card), style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .12)})))
+			s.Children(func() {
+				ui.Text(l).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(p.ink2), style.NoWrap(true), style.When(active, style.TextColor(p.ink), style.FontWeight(600)))
+			})
+
 		}
 	})
-	return sg.Track
+	return sg.Group
 }
 
 // dropDown 是小的下拉选择：描边的触发器，弹出面板里高亮项反色。
-func dropDown(c *ui.Context, p *pal, sel *string, options []string, label string, leading ...themeIcon) ui.Element {
-	return displayDropDown(c, p, sel, options, label, i18n.T, false, leading...)
+func dropDown(p *pal, sel *string, options []string, label string, leading ...themeIcon) ui.Element {
+	return displayDropDown(p, sel, options, label, i18n.T, false, leading...)
 }
 
 // 选项值保持不变，只对界面显示的文字做转换。
-func displayDropDown(c *ui.Context, p *pal, sel *string, options []string, label string, display func(string) string, accented bool, leading ...themeIcon) ui.Element {
-	s := ui.SelectBase(c, sel)
-	filterControl(s.Trigger, p).Row().Gap(8).AlignItems(ui.Center).Padding(0, 12).Label(label)
+func displayDropDown(p *pal, sel *string, options []string, label string, display func(string) string, accented bool, leading ...themeIcon) ui.Element {
+	selected := ui.NewSignal(*sel)
+	s := ui.SelectBase(selected)
+	s.Trigger.OnChange(func() { *sel = selected.Peek(); refreshView() })
+	filterControl(s.Trigger, p).Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center), style.Padding(0, 12)).Label(label)
 	triggerColor := p.ink
 	if accented {
 		triggerColor = p.accent
-		s.Trigger.Background(p.active).BorderColor(p.accent.Alpha(.18))
-		if s.Trigger.Hovered() || s.Open() {
-			s.Trigger.Background(p.active.Mix(p.accent, .09)).BorderColor(p.accent.Alpha(.42))
-		}
-	} else if s.Trigger.Hovered() {
-		s.Trigger.Background(p.paper2)
+		s.Trigger.Style(style.Background(p.active), style.BorderColor(p.accent.Alpha(.18)))
+		s.Trigger.Style(style.Hover(style.Background(p.active.Mix(p.accent, .09)), style.BorderColor(p.accent.Alpha(.42))))
+	} else {
+		s.Trigger.Style(style.Hover(style.Background(p.paper2)))
 	}
 	s.Trigger.Children(func() {
 		if len(leading) > 0 {
-			leading[0].draw(c, p, 15)
+			leading[0].draw(p, 15)
 		}
-		ui.Text(c, display(*sel)).FontSize(12).TextColor(triggerColor).NoWrap()
-		figFilterChevron.draw(c, p, 14)
+		ui.Text(display(*sel)).Style(style.FontSize(12), style.TextColor(triggerColor), style.NoWrap(true))
+		figFilterChevron.draw(p, 14)
 	})
 	s.Popup(func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0).Padding(4).Radius(11).Background(p.sheet).Border(1, p.hair).Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, .12)).MinWidth(120)
-		ui.Scroll(c).MaxHeight(320).Children(func() {
-			for _, o := range options {
-				item := s.Item(o).Padding(5, 10).Radius(6)
+		panel.Style(style.Margin(4, 0, 0, 0), style.Padding(4), style.Radius(11), style.Background(p.sheet), style.BorderWidth(1), style.BorderColor(p.hair), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: style.RGBA(0, 0, 0, .12)}), style.MinWidth(120))
+		ui.ScrollView().Style(style.MaxHeight(320)).Children(func() {
+			ui.For(options, func(o string) string { return o }, func(o string) {
+				item := s.Item(o).Style(style.Padding(5, 10), style.Radius(6))
 				col := p.ink
 				if accented {
 					if o == *sel {
-						item.Background(p.active)
+						item.Style(style.Background(p.active))
 						col = p.accent
-					} else if item.Highlighted() {
-						item.Background(p.accent.Alpha(.09))
-						col = p.accent
+					} else {
+						item.Style(style.Hover(style.Background(p.accent.Alpha(.09))))
 					}
-				} else if item.Highlighted() {
-					item.Background(p.ink)
-					col = p.paper
+				} else {
+					item.Style(style.Hover(style.Background(p.ink), style.TextColor(p.paper)))
 				}
-				item.Children(func() { ui.Text(c, display(o)).FontSize(12).TextColor(col).NoWrap() })
-			}
+				item.Style(style.TextColor(col))
+				item.Children(func() {
+					ui.Text(display(o)).Style(style.FontSize(12), style.NoWrap(true))
+				})
+			})
 		})
 	})
 	return s.Trigger
@@ -1194,8 +1210,26 @@ func pageOf(path string) string {
 	return strings.TrimPrefix(path, "/")
 }
 
-func (a *app) view(c *ui.Context) {
-	if a.shell.term != nil && a.router.Path() != "/pod/"+a.shell.key {
+func (a *app) view() {
+	mountView(a, func() { a.render(a.router.Path()) })
+	ui.Watch(func() bool { return a.router.Path() == "/overview" }, func(visible, _ bool) {
+		if visible {
+			a.mainView.overview.Set(1)
+		} else {
+			a.mainView.overview.Jump(0)
+		}
+	})
+}
+
+func (a *app) invalidate() {
+	if a.mainView != nil {
+		a.mainView.refresh()
+	}
+}
+
+func (a *app) render(path string) {
+	c := ui.Current()
+	if a.shell.term != nil && path != "/pod/"+a.shell.key {
 		a.shell.close()
 	}
 	// 默认跟随系统深浅色，右上角的按钮可以覆盖。
@@ -1203,8 +1237,8 @@ func (a *app) view(c *ui.Context) {
 	if a.darkOverride != nil {
 		dark = *a.darkOverride
 	}
-	root := ui.Column(c).Fill()
-	material := workspaceMaterial(c)
+	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
+	material := workspaceMaterial()
 	darkTheme := &darkPal
 	switch {
 	case material == mygo.VibrancyMica || runtime.GOOS == "windows":
@@ -1212,112 +1246,82 @@ func (a *app) view(c *ui.Context) {
 	case material != mygo.VibrancyNone:
 		darkTheme = &darkGlassPal
 	}
-	p, darkness := animatedPalette(root, dark, darkTheme)
-	applyTheme(c, p)
-	ready := a.mgr != nil && !a.connecting
-	previous := ui.Local(root, "启动页面", func() bool {
-		if !ready {
-			root.Jump("进入", 0)
-		}
-		return ready
-	})
-	exit := float32(0)
-	if !*previous {
-		target := float32(0)
-		if ready {
-			target = 1
-		}
-		exit = root.AnimateTo("聚合", target, ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseInOut})
-		if exit < 1 {
-			ready = false
-		}
-	}
-	if *previous != ready {
-		if !ready {
-			root.Jump("聚合", 0)
-		}
-		*previous = ready
-		root.Jump("进入", 0)
-	}
-	progress := root.AnimateTo("进入", 1, pageMotion)
-	root.Opacity(progress).Translate(0, 10*(1-progress))
-	if !ready {
-		root.Opacity(progress * (1 - exit)).Background(p.paper).Children(func() { a.welcome(c, p, progress) })
+	p, darkness := animatedPalette(dark, darkTheme)
+
+	v := a.mainView
+	exit := v.exit.Get()
+	progress := v.enter.Get()
+	root.Style(ui.LiveOpacity(progress), style.Translate(0, 10*(1-progress)))
+	if a.mgr == nil || a.connecting || exit > 0 && exit < 1 {
+		root.Style(ui.LiveOpacity(progress*(1-exit)), style.Background(p.paper)).Children(func() { ui.Dynamic(func() { v.page.Get(); a.welcome(p, progress) }) })
 		return
 	}
 	if a.browser != nil && a.router.Path() != a.browser.route {
 		a.closeBrowser()
 	}
-	// 右键菜单挂着的行要持续高亮：本帧是否开着菜单，由上一帧的菜单构建记录决定。
-	a.menuShown, a.menuSeen = a.menuSeen, false
-	overview := a.router.Path() == "/overview"
-	wasOverview := ui.Local(root, "概览入场", func() bool { return false })
-	if overview && !*wasOverview {
-		root.Jump("指标", 0)
-	}
-	*wasOverview = overview
+
 	a.ensureClusters()
-	a.ensurePods(c)
+	a.ensurePods()
 	if a.watchCancel == nil && a.win != nil && a.client != nil && !a.demoMetrics() {
 		a.startResourceWatch()
 	}
 	if ms, ok := a.client.(k8s.MetricsSource); ok && a.metricsCancel == nil && a.win != nil {
 		a.startMetricsSampler(ms)
 	}
-	if a.notice != "" {
-		c.Toast(a.notice)
-		a.notice = ""
-	}
 
 	// ⌘1–4 切换页签；详情页里 Esc 收起，回到来的那一页。
 	for _, page := range pageShortcuts {
-		if c.Shortcut(ui.Cmd, page.key) {
+		ui.Shortcut(ui.Cmd, page.key, func() {
+			defer refreshView()
 			a.openPage(page.route)
-		}
+		})
 	}
-	if !a.podAction.confirm && !a.yamlEdit.confirm && strings.HasPrefix(a.router.Path(), "/pod/") && c.Shortcut(0, ui.KeyEscape) {
-		switch {
-		case a.yamlEdit.active && a.detailTab == 1:
-			// YAML 编辑态下按 Esc 不误退详情页，避免丢失未应用的修改。
-		case a.yamlFindOpen && a.detailTab == 1:
-			// 查找框打开时 Esc 先关查找框，再按一次才收起详情。
-			a.yamlFindOpen = false
-		default:
-			a.router.Back()
-		}
+	if strings.HasPrefix(path, "/pod/") {
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			defer refreshView()
+			switch {
+			case a.podAction.confirm || a.yamlEdit.confirm:
+				return
+			case a.yamlEdit.active && a.detailTab == 1:
+				// YAML 编辑态下按 Esc 不误退详情页，避免丢失未应用的修改。
+			case a.yamlFindOpen && a.detailTab == 1:
+				// 查找框打开时 Esc 先关查找框，再按一次才收起详情。
+				a.yamlFindOpen = false
+			default:
+				a.router.Back()
+			}
+		})
 	}
-	if !a.podAction.confirm && a.router.Path() == "/attention" && c.Shortcut(0, ui.KeyEscape) {
-		if a.router.CanGoBack() {
-			a.router.Back()
-		} else {
-			a.openPage("/overview")
-		}
+	if path == "/attention" {
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			defer refreshView()
+			if a.router.CanGoBack() {
+				a.router.Back()
+			} else {
+				a.openPage("/overview")
+			}
+		})
 	}
-
-	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
-		a.sidebarCollapsed = !a.sidebarCollapsed
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyK) {
-		a.showSearch()
-	}
+	ui.Shortcut(ui.Cmd, ui.KeyBackslash, a.toggleSidebar)
+	ui.Shortcut(ui.Cmd, ui.KeyK, a.showSearch)
 	// 整个工作区共用一层系统材质，只有卡片、表格和编辑器单独铺底；
 	// Windows Mica 收敛在标题栏、侧边栏与状态栏，主内容区铺实色画布以保持 ClearType 与卡片层次。
 	chrome := p
 	if material != mygo.VibrancyNone {
-		c.Root().Background(ui.Transparent)
+		c.Root().Style(style.Background(style.Transparent))
 		backdrop := p.paper
 		opacity := float32(.28) + .08*darkness
 		switch material {
 		case mygo.VibrancyGlass:
 			// 深色玻璃使用纯黑炭叠底，避免亮色桌面冲淡卡片层次。
-			backdrop = p.paper.Mix(ui.RGB(10, 10, 10), darkness)
+			backdrop = p.paper.Mix(style.RGB(10, 10, 10), darkness)
 			opacity = .99 - .03*darkness
 		case mygo.VibrancyMica:
 			// Windows 深色 Mica 叠中性纯黑炭暗底，收敛壁纸偏色并保持侧栏深邃。
-			backdrop = p.paper.Mix(ui.RGB(10, 10, 10), darkness)
+			backdrop = p.paper.Mix(style.RGB(10, 10, 10), darkness)
 			opacity = .28 + .26*darkness
 		}
-		root.Background(backdrop.Alpha(opacity))
+		root.Style(style.Background(backdrop.Alpha(opacity)))
 		content := *p
 		if material == mygo.VibrancyMica {
 			content.mute = p.mute.Mix(p.ink, .06*darkness)
@@ -1336,122 +1340,113 @@ func (a *app) view(c *ui.Context) {
 		tinted.active = p.active.Alpha(.84).MixOklab(p.accent.Alpha(.16), darkness)
 		chrome = &tinted
 	} else {
-		root.Background(p.paper)
+		root.Style(style.Background(p.paper))
 	}
 	root.Children(func() {
-		a.titleBar(c, chrome, dark)
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			a.sidebar(c, chrome)
+		v := a.mainView
+		header := v.chrome.Select(func(s *chromeState) chromeState {
+			return chromeState{Problems: s.Problems, Search: s.Search, Searching: s.Searching, Refreshing: s.Refreshing}
+		})
+		ui.Dynamic(func() { a.titleBar(chrome, dark, header.Get().Problems) })
+		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+			side := v.chrome.Select(func(s *chromeState) chromeState {
+				return chromeState{Sessions: s.Sessions, Error: s.Error}
+			})
+			ui.Dynamic(func() { side.Get(); a.sidebar(chrome) })
 			if material == mygo.VibrancyMica {
-				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Background(p.paper).
-					Radius(10, 0, 0, 0).BorderWidth(1, 0, 0, 1).BorderColor(chrome.hair2).Clip().
-					Children(func() { a.workspacePage(c, p, root) })
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Background(p.paper), style.BorderColor(chrome.hair2), style.Overflow(style.Clip), style.BorderWidth(1, 0, 0, 1), style.Radius(10, 0, 0, 0)).
+					Children(func() { a.workspacePage(p, path) })
 			} else {
-				a.workspacePage(c, p, root)
+				a.workspacePage(p, path)
 			}
 		})
-		a.statusBar(c, chrome)
+		status := v.chrome.Select(func(s *chromeState) chromeState { return chromeState{Sessions: s.Sessions, Error: s.Error} })
+		ui.Dynamic(func() { status.Get(); a.statusBar(chrome) })
 	})
-	a.confirmPodAction(c)
-	a.confirmPodYAMLApply(c)
-	a.noticeViewport(c, p)
-	a.searchDialog(c, p, chrome)
+	a.noticeViewport(p)
+	ui.Dynamic(func() {
+		a.mainView.dialogs.Get()
+		if a.notice != "" {
+			c.Toast(a.notice)
+			a.notice = ""
+		}
+		a.confirmPodAction()
+		a.confirmPodYAMLApply()
+		a.searchDialog(p, chrome)
+	})
 }
 
-func (a *app) workspacePage(c *ui.Context, p *pal, root ui.Element) {
-	panel := a.router.View(c, func(r *ui.Route) {
-		switch {
-		case r.Match("/pods"):
-			r.Title("Pod")
-			a.podList(c, p)
-		case r.Match("/map"):
-			r.Title(i18n.T("资源地图"))
-			a.clusterMap(c, p)
-		case r.Match("/nodes"):
-			r.Title(i18n.T("节点"))
-			a.nodeList(c, p)
-		case r.Match("/namespaces"):
-			r.Title(i18n.T("命名空间"))
-			a.namespaceList(c, p)
-		case r.Match("/pod/{namespace}/{name}"):
-			r.Title(i18n.T("Pod 详情"))
-			a.podDetail(c, p, r)
-		case r.Match("/clusters"):
-			r.Title(i18n.T("集群"))
-			a.clusterList(c, p)
-		case r.Match("/events"):
-			r.Title(i18n.T("事件"))
-			a.clusterEvents(c, p)
-		case r.Match("/deployments"):
-			r.Title(i18n.T("部署"))
-			a.deploymentList(c, p)
-		case r.Match("/attention"):
-			r.Title(i18n.T("需要关注"))
-			a.attentionList(c, p)
-		case r.Match("/forward"):
-			r.Title(i18n.T("端口转发"))
-			a.forwardPage(c, p)
-		case r.Match("/terminal"):
-			r.Title(i18n.T("终端"))
-			a.terminalPage(c, p)
-		case catalogPages[r.Path()].title != "":
-			route := r.Path()
-			r.Title(i18n.T(catalogPages[route].title))
-			a.catalog(c, p, route)
-		case r.Match("/settings"):
-			r.Title(i18n.T("设置"))
-			a.settings(c, p)
-		default:
-			r.Title(i18n.T("集群概览"))
-			a.overview(c, p, root.AnimateTo("指标", 1, ui.Animation{Duration: 600 * time.Millisecond, Ease: ui.EaseOut}))
-		}
-	}).Grow(1).MinWidth(0)
-	slideTab(panel, a.router.Path())
+func (a *app) workspacePage(p *pal, path string) {
+	panel := a.router.View(func(r *ui.Route) {
+		ui.Dynamic(func() {
+			a.mainView.page.Get()
+			switch {
+			case r.Match("/pods"):
+				r.Title("Pod")
+				a.podList(p)
+			case r.Match("/map"):
+				r.Title(i18n.T("资源地图"))
+				a.clusterMap(p)
+			case r.Match("/nodes"):
+				r.Title(i18n.T("节点"))
+				a.nodeList(p)
+			case r.Match("/namespaces"):
+				r.Title(i18n.T("命名空间"))
+				a.namespaceList(p)
+			case r.Match("/pod/{namespace}/{name}"):
+				r.Title(i18n.T("Pod 详情"))
+				a.podDetail(p, r)
+			case r.Match("/clusters"):
+				r.Title(i18n.T("集群"))
+				a.clusterList(p)
+			case r.Match("/events"):
+				r.Title(i18n.T("事件"))
+				a.clusterEvents(p)
+			case r.Match("/deployments"):
+				r.Title(i18n.T("部署"))
+				a.deploymentList(p)
+			case r.Match("/attention"):
+				r.Title(i18n.T("需要关注"))
+				a.attentionList(p)
+			case r.Match("/forward"):
+				r.Title(i18n.T("端口转发"))
+				a.forwardPage(p)
+			case r.Match("/terminal"):
+				r.Title(i18n.T("终端"))
+				a.terminalPage(p)
+			case catalogPages[r.Path()].title != "":
+				route := r.Path()
+				r.Title(i18n.T(catalogPages[route].title))
+				a.catalog(p, route)
+			case r.Match("/settings"):
+				r.Title(i18n.T("设置"))
+				a.settings(p)
+			default:
+				r.Title(i18n.T("集群概览"))
+				a.overview(p)
+			}
+		})
+	}).Style(style.Grow(1), style.MinWidth(0))
+	slideTab(panel, path)
 }
 
 // noticeViewport 统一应用内悬浮提示（Toast）的外观：与卡片、弹出菜单一致的 11pt 圆角、
 // 细描边与柔和阴影，并避开底部 32pt 状态栏。
-func (a *app) noticeViewport(c *ui.Context, p *pal) {
-	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.Padding(0, 20, 44, 20).AlignItems(ui.Center).Gap(8)
-		for _, ts := range toasts {
-			tp := ui.ToastBase(c, ts)
-			box := tp.Root.Row().AlignItems(ui.Center).Gap(10).Padding(9, 15).MaxWidth(520).
-				Radius(11).Background(p.sheet).Border(1, p.hair).TextColor(p.ink).
-				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, .12))
-			if box.Hovered() {
-				box.BorderColor(p.mute.Alpha(.5))
+func (a *app) noticeViewport(p *pal) {
+	ui.ToastViewportBase(func(v ui.Element) {
+		v.Style(style.Position(style.Absolute), style.Bottom(44), style.AlignSelf(style.Center), style.Align(style.Center), style.Gap(8))
+	}, func(tp ui.ToastParts) {
+		tp.Root.Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(10), style.Padding(9, 15), style.MaxWidth(520), style.Radius(11), style.Background(p.sheet), style.BorderWidth(1), style.BorderColor(p.hair), style.TextColor(p.ink), style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, .12)}), style.Hover(style.BorderColor(p.mute.Alpha(.5)))).Children(func() {
+			ui.Text(tp.Title).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.ink), style.MaxLines(2), style.Ellipsis("…"))
+			if tp.Action != "" {
+				tp.ActionButton().Style(style.Padding(3, 8), style.Radius(7), style.TextColor(p.accent), style.Hover(style.Background(p.active))).Children(func() { ui.Text(tp.Action).Style(style.FontSize(12), style.FontWeight(600)) })
 			}
-			first := ui.Local(box, "首帧", func() bool { return true })
-			if *first {
-				box.Jump("显隐", 0)
-				*first = false
-			}
-			opacity := box.AnimateTo("显隐", 1, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
-			const fadeOut = 200 * time.Millisecond
-			if left := tp.Left(); left > 0 && left < fadeOut {
-				opacity *= float32(left) / float32(fadeOut)
-				c.AnimationFrame()
-			}
-			box.Opacity(opacity)
-			box.Children(func() {
-				ui.Text(c, ts.Title).FontSize(12.5).FontWeight(500).TextColor(p.ink).MaxLines(2).Ellipsis("…")
-				if ts.Action != "" {
-					act := tp.ActionButton().Padding(3, 8).Radius(7).TextColor(p.accent)
-					if act.Hovered() {
-						act.Background(p.active)
-					}
-					act.Children(func() {
-						ui.Text(c, ts.Action).FontSize(12).FontWeight(600).TextColor(p.accent).NoWrap()
-					})
-				}
-			})
-		}
+		})
 	})
 }
 
 // clusterPill 是集群切换器：状态点加集群名，点开是 context 列表。
-func (a *app) clusterPill(c *ui.Context, p *pal, open float32) {
+func (a *app) clusterPill(p *pal, open *ui.Animated) {
 	name, status, col := a.connection(p)
 	menu := func(m *ui.Menu) {
 		for _, cl := range a.clusters {
@@ -1459,47 +1454,47 @@ func (a *app) clusterPill(c *ui.Context, p *pal, open float32) {
 			if cl.Name == a.mgr.Context() {
 				it.Checked(true)
 			}
-			if it.Chosen() {
+			it.OnClick(func() {
+				defer refreshView()
 				a.switchCluster(cl.Name)
-			}
+			})
 		}
 		m.Separator()
-		if m.Item(i18n.T("选择 kubeconfig…")).Chosen() {
+		m.Item(i18n.T("选择 kubeconfig…")).OnClick(func() {
+			defer refreshView()
 			a.chooseKubeconfig()
-		}
+		})
 	}
 	// 两态共用展开态外形：38×38 徽标位置天然不变；收起时文字列随 open 淡出并被滚动区裁掉。
 	tip := i18n.T("切换集群")
 	if a.sidebarCollapsed {
 		tip = name + " · " + status + i18n.T("（切换集群）")
 	}
-	b := ui.ButtonBase(c).Row().Gap(9).AlignItems(ui.Center).Height(46).Padding(4).Margin(-4).Radius(8).
+	b := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Gap(9), style.Align(style.Center), style.Height(46), style.Padding(4), style.Margin(-4), style.Radius(8)).
 		Label(i18n.T("切换集群")).Description(tip)
 	if a.sidebarCollapsed {
-		sidebarTip(c, p, b, tip)
+		sidebarTip(p, b, func() string { return tip })
 	} else {
 		b.Tooltip(tip)
 	}
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
+	b.Style(style.Hover(style.Background(p.hover)))
 	b.Children(func() {
-		ui.Image(c, mascot).Size(38, 38).Shrink(0).Label(i18n.T("集群徽标"))
-		if open > 0 {
-			ui.Row(c).Gap(9).AlignItems(ui.Center).Grow(1).MinWidth(0).Opacity(open).Children(func() {
-				ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-					nameText := clip(ui.Text(c, name).FontSize(14).FontWeight(600).TextColor(p.ink))
+		ui.Image(mascot).Style(style.Width(38), style.Height(38), style.NoShrink(true)).Label(i18n.T("集群徽标"))
+		ui.Show(func() bool { return open.Get() > 0 }, func() {
+			ui.Row().Style(style.Gap(9), style.Align(style.Center), style.Grow(1), style.MinWidth(0), style.Opacity(open.Get)).Children(func() {
+				ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+					nameText := clip(ui.Text(name).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(p.ink)))
 					if !a.sidebarCollapsed {
 						nameText.Tooltip(name)
 					}
-					ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-						dot(c, col)
-						ui.Text(c, status).FontSize(10).TextColor(col).NoWrap()
+					ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+						dot(col)
+						ui.Text(status).Style(style.FontSize(10), style.TextColor(col), style.NoWrap(true))
 					})
 				})
-				figChevron.draw(c, p, 15)
+				figChevron.draw(p, 15)
 			})
-		}
+		})
 	})
 	b.PopoverMenuButton(menu)
 }
@@ -1542,10 +1537,14 @@ func (a *app) refresh() { a.refreshResources(true) }
 // runAfter 在主线程上执行 fn：无窗口时（测试环境）在当前协程直接跑。
 func (a *app) runAfter(fn func()) {
 	if a.win == nil {
-		fn()
+		if a.mainView != nil {
+			a.mainView.ctx.Post(change(fn))
+		} else {
+			fn()
+		}
 		return
 	}
-	a.win.Update(fn)
+	a.win.Update(change(fn))
 }
 
 func (a *app) refreshResources(manual bool) {
@@ -1594,7 +1593,6 @@ func (a *app) refreshResources(manual bool) {
 				a.clusters = clusters
 			}
 			a.logCache, a.yamlCache = podDetailCache{}, podDetailCache{}
-			a.yamlEdit = podYAMLEditState{}
 			if hasMetrics {
 				a.recordMetrics(usage, metricsErr, manual)
 				a.recordPodUsage(podUsage, podErr)
@@ -1616,7 +1614,7 @@ func (a *app) refreshResources(manual bool) {
 		apply()
 		return
 	}
-	go func() { a.win.Update(fetch()) }()
+	go func() { a.win.Update(change(fetch())) }()
 }
 
 // chooseKubeconfig 打开原生文件对话框选择 kubeconfig，随后切到真实数据源。
@@ -1635,7 +1633,7 @@ func (a *app) chooseKubeconfig() {
 		if len(paths) == 0 {
 			return
 		}
-		win.Update(func() { a.connectConfig(paths[0]) })
+		win.Update(func() { defer refreshView(); a.connectConfig(paths[0]) })
 	}()
 }
 
@@ -1668,39 +1666,41 @@ func rowWidth(cols []column) float32 {
 
 func colCell(e ui.Element, cols []column, i int) ui.Element {
 	if cols[i].w > 0 {
-		return e.Width(cols[i].w).Shrink(0)
+		return e.Style(style.Width(cols[i].w), style.Shrink(0))
 	}
-	return e.Grow(cols[i].grow).Basis(0).MinWidth(cols[i].min)
+	return e.Style(style.Grow(cols[i].grow), style.Basis(0), style.MinWidth(cols[i].min))
 }
 
 // clip 让文字只占一行，放不下用省略号。
-func clip(e ui.Element) ui.Element { return e.MaxLines(1).Ellipsis("…") }
-
-func tableCell(c *ui.Context, cols []column, i int, value string, col ui.Color) ui.Element {
-	return colCell(clip(ui.Text(c, value).FontSize(13).TextColor(col).FontFeatures("tnum")), cols, i).Tooltip(value)
+func clip(e ui.Element) ui.Element {
+	return e.Style(style.MaxLines(1), style.Ellipsis("…"))
 }
 
-func tableBadge(c *ui.Context, p *pal, cols []column, i int, value string, col ui.Color) {
-	colCell(ui.Row(c).AlignItems(ui.Center).ClipX(), cols, i).Children(func() {
-		tag(c, p, value, col).Tooltip(value)
+func tableCell(cols []column, i int, value string, col style.Color) ui.Element {
+	return colCell(clip(ui.Text(value).Style(style.FontSize(13), style.TextColor(col), style.FontFeatures("tnum"))), cols, i).Tooltip(value)
+}
+
+func tableBadge(p *pal, cols []column, i int, value string, col style.Color) {
+	colCell(ui.Row().Style(style.Align(style.Center), style.Overflow(style.ClipX)), cols, i).Children(func() {
+		tag(p, value, col).Tooltip(value)
 	})
 }
 
 // tableDivider 横贯整行，随表头和行一起滚动。
-func tableDivider(c *ui.Context, p *pal) {
-	ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(p.hair2)
+func tableDivider(p *pal) {
+	ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Height(1), style.Background(p.hair2))
 }
 
-func tableHead(c *ui.Context, p *pal, cols []column, sort *ui.SortOrder) ui.Element {
+func tableHead(p *pal, cols []column, sort *ui.SortOrder) ui.Element {
 	headBG := p.card.Mix(p.hair, .85)
 	if p.dark {
 		headBG = p.paper2
 	}
-	return ui.Column(c).Height(tableHeadH).Shrink(0).Background(headBG).ClipX().Children(func() {
-		ui.Row(c).Grow(1).MinWidth(rowWidth(cols)).Gap(tableGap).Padding(0, tablePadX).AlignItems(ui.Center).Children(func() {
+	return ui.Column().Style(style.Height(tableHeadH), style.NoShrink(true), style.Background(headBG), style.Overflow(style.ClipX)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(rowWidth(cols)), style.Gap(tableGap), style.Padding(0, tablePadX), style.Align(style.Center)).Children(func() {
 			for i, cl := range cols {
 				if cl.title == "" {
-					colCell(ui.Box(c), cols, i)
+					colCell(ui.Box(), cols, i)
 					continue
 				}
 
@@ -1710,7 +1710,7 @@ func tableHead(c *ui.Context, p *pal, cols []column, sort *ui.SortOrder) ui.Elem
 				activeSort := sortable && sort.Column == cl.sort
 				var cell ui.Element
 				if !sortable {
-					cell = ui.Row(c)
+					cell = ui.Row()
 				} else {
 					if activeSort {
 						col = p.ink
@@ -1719,76 +1719,66 @@ func tableHead(c *ui.Context, p *pal, cols []column, sort *ui.SortOrder) ui.Elem
 							label = cl.title + " ↓"
 						}
 					}
-					btnCell := ui.ButtonBase(c).Row().Gap(3).AlignItems(ui.Center).Label(label).Tooltip(fmt.Sprintf(i18n.T("按%s排序"), cl.title)).OnClick(func() {
+					btnCell := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Gap(3), style.Align(style.Center)).Label(label).Tooltip(fmt.Sprintf(i18n.T("按%s排序"), cl.title)).OnClick(func() {
+						defer refreshView()
 						if sort.Column == cl.sort {
 							sort.Descending = !sort.Descending
 						} else {
 							*sort = ui.SortOrder{Column: cl.sort, Descending: cl.descending}
 						}
 					})
-					if btnCell.Hovered() {
-						col = p.ink
-					}
+					btnCell.Style(style.Hover(style.TextColor(p.ink)))
 					cell = btnCell
 				}
-				colCell(cell.Justify(ui.Start), cols, i).Children(func() {
-					ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(col).NoWrap()
+				colCell(cell.Style(style.Justify(style.Start)), cols, i).Children(func() {
+					ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(col), style.NoWrap(true))
 					if sortable && !activeSort {
 						cueCol := p.mute.Alpha(.4)
-						if cell.Hovered() {
-							cueCol = p.mute
-						}
-						ui.Text(c, "↕").FontSize(10).TextColor(cueCol).NoWrap()
+						cell.Style(style.Hover(style.TextColor(p.mute)))
+						ui.Text("↕").Style(style.FontSize(10), style.TextColor(cueCol), style.NoWrap(true))
 					}
 				})
 			}
-			tableDivider(c, p)
+			tableDivider(p)
 		})
 	})
 }
 
 // table 统一表头、行距和外边距。只有记录超出窗口时才滚动。
-func table(c *ui.Context, p *pal, state *ui.ListState, cols []column, n int, row func(int), empty string) {
-	tbl := ui.Column(c).Grow(1).MinHeight(0).MaxHeight(tableHeadH+tableRowH*float32(max(1, n))).
-		Margin(0, pageListInset, 12, pageListInset).Background(p.card).Radius(11).Clip()
-	if p.dark {
-		// 用 1pt 外扩描边环勾勒深色表格轮廓，不占用内部行高与对齐基准。
-		tbl.Shadow(0, 0, 0, 1, p.hair2)
-	}
+func table(p *pal, state *listState, cols []column, n int, row func(int), empty string) {
+	tbl := tableFrame(p, func() int { return n })
 	tbl.Children(func() {
-		head := tableHead(c, p, cols, state.Sort)
-		list := ui.List(c, state, n, func(i int) {
-			ui.Column(c).Children(func() {
+		head := tableHead(p, cols, state.Sort)
+		list := renderList(state, n, func(i int) {
+			ui.Column().Children(func() {
 				row(i)
 				if i < n-1 {
-					tableDivider(c, p)
+					tableDivider(p)
 				}
 			})
-		}).Grow(1).MinHeight(0).RowWidth(rowWidth(cols))
+		}).Style(style.Grow(1), style.MinHeight(0)).RowWidth(rowWidth(cols))
 		list.Children(func() {
 			if n == 0 {
-				ui.Row(c).Height(tableRowH).Padding(0, tablePadX).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, empty).FontSize(13).TextColor(p.mute)
+				ui.Row().Style(style.Height(tableRowH), style.Padding(0, tablePadX), style.Align(style.Center)).Children(func() {
+					ui.Text(empty).Style(style.FontSize(13), style.TextColor(p.mute))
 				})
 			}
 		})
-		head.ScrollWith(list)
+		list.ScrollWith(head)
 	})
 }
 
 func styleTableRow(e ui.Element) ui.Element {
-	return e.Row().Height(tableRowH).Justify(ui.Start).AlignItems(ui.Center).Gap(tableGap).Padding(0, tablePadX)
+	return e.Style(style.Direction(style.Horizontal), style.Height(tableRowH), style.Justify(style.Start), style.Align(style.Center), style.Gap(tableGap), style.Padding(0, tablePadX))
 }
 
-func rowShell(c *ui.Context) ui.Element {
-	return styleTableRow(ui.Row(c))
+func rowShell() ui.Element {
+	return styleTableRow(ui.Row())
 }
 
-func tableRow(c *ui.Context, p *pal) ui.Element {
-	row := styleTableRow(ui.ButtonBase(c))
-	if row.Hovered() {
-		row.Background(p.hover)
-	}
+func tableRow(p *pal) ui.Element {
+	row := styleTableRow(ui.ButtonBase())
+	row.Style(style.Hover(style.Background(p.hover)))
 	return row
 }
 
@@ -1815,68 +1805,102 @@ var podCols = []column{
 // app.namespace、app.status 用空串表示它们。
 const allNamespaces, allStatuses = "全部命名空间", "全部状态"
 
-func (a *app) podList(c *ui.Context, p *pal) {
-	pods := a.sortedPods()
-	problems := 0
-	for _, pod := range pods {
-		if podProblem(*pod) {
-			problems++
-		}
+func tableFrame(p *pal, count func() int) ui.Element {
+	tbl := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.MaxHeight(func() float32 { return tableHeadH + tableRowH*float32(max(1, count())) }), style.Margin(0, pageListInset, 12, pageListInset), style.Background(p.card), style.Radius(11), style.Overflow(style.Clip))
+	if p.dark {
+		// 用 1pt 外扩描边环勾勒深色表格轮廓，不占用内部行高与对齐基准。
+		tbl.Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: p.hair2}))
 	}
-	sub := fmt.Sprintf(i18n.T("%d 个"), len(pods))
-	if problems > 0 {
-		sub += fmt.Sprintf(i18n.T(" · %d 个需要关注"), problems)
-	}
+	return tbl
+}
 
-	ui.Column(c).Fill().Children(func() {
-		pageHead(c, p, i18n.T("资源"), "Pod", sub, nil)
-		// 查询栏：搜索、命名空间和状态筛选只管这一页的表格；选中 Pod 后换成批量操作条。
-		ui.Row(c).Gap(tableGap).Padding(6, pageListInset, 12, pageListInset).AlignItems(ui.End).Children(func() {
-			if sel := a.selectedPods(); len(sel) > 0 {
-				a.podBatchBar(c, p, sel)
-				return
+func (a *app) podList(p *pal) {
+	v := a.mainView
+	search := ui.NewSignal(a.search)
+	rows := ui.NewMemoFunc(func() podRows {
+		query := search.Get()
+		v.data.Get()
+		if a.podSort.Column == "cpu" || a.podSort.Column == "mem" {
+			v.metrics.Get()
+		}
+		return a.collectPodRows(query)
+	}, nil)
+	keys := ui.NewMemoFunc(func() []string { return rows.Get().keys }, slices.Equal[[]string])
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.DynamicOn(func() string { return rows.Get().summary }, func(sub string) { pageHead(p, i18n.T("资源"), "Pod", sub, nil) })
+		ui.Dynamic(func() {
+			v.filters.Get()
+			v.batch = len(a.podSel) > 0
+			if v.batch {
+				v.data.Get()
 			}
-			searchField(c, p, &a.search, i18n.T("搜索名称、命名空间"), i18n.T("搜索 Pod"))
-			opts := []string{allNamespaces}
-			for _, ns := range a.namespaces {
-				opts = append(opts, ns.Name)
-			}
-			sel := a.namespace
-			if sel == "" {
-				sel = allNamespaces
-			}
-			if dropDown(c, p, &sel, opts, i18n.T("筛选命名空间")).Changed() {
-				a.namespace = ""
-				if sel != allNamespaces {
-					a.namespace = sel
+			// 查询栏：搜索、命名空间和状态筛选只管这一页的表格；选中 Pod 后换成批量操作条。
+			ui.Row().Style(style.Gap(tableGap), style.Padding(6, pageListInset, 12, pageListInset), style.Align(style.End)).Children(func() {
+				if sel := a.selectedPods(); len(sel) > 0 {
+					a.podBatchBar(p, sel)
+					return
 				}
-			}
-			sel = a.status
-			if sel == "" {
-				sel = allStatuses
-			}
-			if dropDown(c, p, &sel, append([]string{allStatuses}, podStatusOptions...), i18n.T("筛选状态")).Changed() {
-				a.status = ""
-				if sel != allStatuses {
-					a.status = sel
+				signalSearchField(p, search, i18n.T("搜索名称、命名空间"), i18n.T("搜索 Pod")).OnChange(func() { a.search = search.Peek() })
+				opts := []string{allNamespaces}
+				for _, ns := range a.namespaces {
+					opts = append(opts, ns.Name)
 				}
-			}
-			if a.search != "" || a.namespace != "" || a.status != "" {
-				btn(c, p, i18n.T("清除筛选")).OnClick(func() {
-					a.search, a.resourceSearch, a.namespace, a.status = "", "", "", ""
+				sel := a.namespace
+				if sel == "" {
+					sel = allNamespaces
+				}
+				dropDown(p, &sel, opts, i18n.T("筛选命名空间")).OnChange(func() {
+					defer refreshView()
+					a.namespace = ""
+					if sel != allNamespaces {
+						a.namespace = sel
+					}
 				})
-			}
+				phase := a.status
+				if phase == "" {
+					phase = allStatuses
+				}
+				dropDown(p, &phase, append([]string{allStatuses}, podStatusOptions...), i18n.T("筛选状态")).OnChange(func() {
+					defer refreshView()
+					a.status = ""
+					if phase != allStatuses {
+						a.status = phase
+					}
+				})
+				ui.Show(func() bool { return search.Get() != "" || a.namespace != "" || a.status != "" }, func() {
+					btn(p, i18n.T("清除筛选")).OnClick(func() {
+						defer refreshView()
+						a.search, a.resourceSearch, a.namespace, a.status = "", "", "", ""
+					})
+				})
+			})
 		})
-		a.podState.Key = func(i int) any { return [2]string{pods[i].Namespace, pods[i].Name} }
-		// 重排序后列表跟着原来的滚动位置走，而不是跟着原来顶部那个 Pod 滚到新位置。
-		a.podState.KeepOffset = true
-		a.podState.Sort = &a.podSort
-		table(c, p, &a.podState, podCols, len(pods), func(i int) { a.podRow(c, p, pods[i]) }, i18n.T("没有符合条件的 Pod"))
+		tableFrame(p, func() int { return len(keys.Get()) }).Children(func() {
+			head := tableHead(p, podCols, &a.podSort)
+			list := ui.List(keys, func(key string) string { return key }, func(key string, r ui.ListRow) {
+				ui.Column().Children(func() {
+					ui.DynamicOnFunc(func() podSnapshot { return rows.Get().byKey[key] }, func(s podSnapshot) {
+						if s.pod != nil {
+							a.podRow(p, s.pod)
+						}
+					}, samePod)
+					ui.Show(func() bool { return r.Index() < len(keys.Get())-1 }, func() { tableDivider(p) })
+				})
+			}).KeepOffset(true).RowHeight(tableRowH).RowWidth(rowWidth(podCols)).ScrollWith(head).Style(style.Grow(1), style.MinHeight(0))
+			trackList(&a.podState, list, len(keys.Peek()))
+			list.Children(func() {
+				ui.Show(func() bool { return len(keys.Get()) == 0 }, func() {
+					ui.Row().Style(style.Height(tableRowH), style.Padding(0, tablePadX), style.Align(style.Center)).Children(func() {
+						ui.Text(i18n.T("没有符合条件的 Pod")).Style(style.FontSize(13), style.TextColor(p.mute))
+					})
+				})
+			})
+		})
 	})
 }
 
 // podRow 是 Pod 表的一行：点开是这个 Pod 的详情。
-func (a *app) podRow(c *ui.Context, p *pal, pod *corev1.Pod) {
+func (a *app) podRow(p *pal, pod *corev1.Pod) {
 	ready, total := podReadyCount(*pod)
 	restarts := podRestarts(*pod)
 	color := podStatusColor(p, *pod)
@@ -1891,93 +1915,93 @@ func (a *app) podRow(c *ui.Context, p *pal, pod *corev1.Pod) {
 	case restarts > 0:
 		restartCol = p.warn
 	}
-	cpu, mem, usageCol := "—", "—", p.mute
-	if u, ok := a.podUsage[pod.Namespace+"/"+pod.Name]; ok {
-		cpu, mem, usageCol = cpuText(u.Cores), memText(u.MemBytes), p.ink2
-	}
-	shell := rowShell(c)
+	shell := rowShell()
 	// 状态文字立即更新，行底色短暂淡出，不改变高度和位置。
 	status := k8s.PodStatusText(pod)
-	previous := ui.Local(shell, "上次状态", func() string { return "" })
-	if *previous != status {
-		if *previous != "" || (!pod.CreationTimestamp.IsZero() && time.Since(pod.CreationTimestamp.Time) < 3*time.Second) {
-			shell.Jump("状态提醒", 1)
+	previous := a.mainView.podStatus[podKey(pod)]
+	a.mainView.podStatus[podKey(pod)] = status
+	if a.podSelected(pod) {
+		shell.Style(style.Background(p.selected))
+	} else {
+		if previous != status && (previous != "" || !pod.CreationTimestamp.IsZero() && time.Since(pod.CreationTimestamp.Time) < 3*time.Second) {
+			flash := ui.NewAnimated(1, ui.Animation{Duration: 1200 * time.Millisecond, Ease: ui.EaseOut})
+			flash.Set(0)
+			shell.Style(style.Background(func() style.Color { return p.card.Mix(color, .105*flash.Get()) }))
 		}
-		*previous = status
+		a.trackPodMenu(shell, p, podKey(pod))
 	}
-	flash := shell.AnimateTo("状态提醒", 0, ui.Animation{Duration: 1200 * time.Millisecond, Ease: ui.EaseOut})
-	// 右键菜单挂着的行保持高亮（菜单打开会拿走 hover），选中行铺选中色。
-	switch {
-	case a.podSelected(pod):
-		shell.Background(p.selected)
-	case a.menuShown && a.menuPod == podKey(pod):
-		shell.Background(p.hover)
-	case shell.Hovered():
-		shell.Background(p.hover)
-	case flash > 0:
-		shell.Background(p.card.Mix(color, .105*flash))
-	}
-	shell.Children(func() {
+	over := hoverSignal(shell)
+	shell.Style(style.Hover(style.Background(p.hover))).Children(func() {
 		// 标记列放在可点击的行外：平时是状态点，悬停行或进入多选后换成复选框，兼顾整洁与可发现性。
-		colCell(ui.Row(c), podCols, 0).AlignItems(ui.Center).Children(func() {
-			if len(a.podSel) > 0 || shell.Hovered() {
-				a.podCheck(c, p, pod)
-			} else {
-				dot(c, color)
-			}
+		colCell(ui.Row(), podCols, 0).Style(style.Align(style.Center)).Children(func() {
+			ui.Show(func() bool { return (len(a.podSel) > 0 || over.Get()) }, func() {
+				a.podCheck(p, pod)
+			}, func() {
+				dot(color)
+			})
 		})
 		// 中间区域只占标记列和操作列之间的剩余宽度，避免长文本撑宽整行。
-		row := styleTableRow(ui.ButtonBase(c)).Grow(1).Basis(0).MinWidth(0).Padding(0).Label(pod.Name + " " + pod.Namespace)
-		row.OnClick(func() { a.router.Push("/pod/" + pod.Namespace + "/" + pod.Name) }).PopoverMenu(func(m *ui.Menu) {
+		row := styleTableRow(ui.ButtonBase()).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(0)).Label(pod.Name + " " + pod.Namespace)
+		row.OnClick(func() { defer refreshView(); a.router.Push("/pod/" + pod.Namespace + "/" + pod.Name) }).PopoverMenu(func(m *ui.Menu) {
+			m.ItemStyle(menuItemStyle(p))
 			a.podSelectItems(m, pod, func() {
 				for _, q := range a.sortedPods() {
 					a.setPodSel(q, true)
 				}
 			})
 			a.podActionItems(m, pod)
-		}, podMenuOptions(p)).Children(func() {
-			tableCell(c, podCols, 1, pod.Name, p.ink).FontWeight(600)
-			tableCell(c, podCols, 2, pod.Namespace, p.ink2)
-			tableCell(c, podCols, 3, orDash(pod.Spec.NodeName), p.ink2)
-			colCell(ui.Row(c).AlignItems(ui.Center).ClipX(), podCols, 4).Children(func() { tag(c, p, status, color).Tooltip(a.podStatusHint(pod)) })
-			tableCell(c, podCols, 5, fmt.Sprintf("%d/%d", ready, total), readyCol)
-			tableCell(c, podCols, 6, fmt.Sprint(restarts), restartCol)
-			tableCell(c, podCols, 7, cpu, usageCol)
-			tableCell(c, podCols, 8, mem, usageCol)
-			tableCell(c, podCols, 9, humanAge(pod.CreationTimestamp.Time), p.mute)
+		}).Children(func() {
+			tableCell(podCols, 1, pod.Name, p.ink).Style(style.FontWeight(600))
+			tableCell(podCols, 2, pod.Namespace, p.ink2)
+			tableCell(podCols, 3, orDash(pod.Spec.NodeName), p.ink2)
+			colCell(ui.Row().Style(style.Align(style.Center), style.Overflow(style.ClipX)), podCols, 4).Children(func() { tag(p, status, color).Tooltip(a.podStatusHint(pod)) })
+			tableCell(podCols, 5, fmt.Sprintf("%d/%d", ready, total), readyCol)
+			tableCell(podCols, 6, fmt.Sprint(restarts), restartCol)
+			ui.DynamicOn(func() usageCells {
+				a.mainView.metrics.Get()
+				u, ok := a.podUsage[podKey(pod)]
+				return usageCells{u.Cores, u.MemBytes, ok}
+			}, func(u usageCells) {
+				cpu, mem, col := "—", "—", p.mute
+				if u.ok {
+					cpu, mem, col = cpuText(u.cores), memText(u.memory), p.ink2
+				}
+				tableCell(podCols, 7, cpu, col)
+				tableCell(podCols, 8, mem, col)
+			})
+			tableCell(podCols, 9, humanAge(pod.CreationTimestamp.Time), p.mute)
 		})
-		colCell(ui.Row(c), podCols, 10).AlignItems(ui.Center).Gap(6).Children(func() { a.podActionMenu(c, p, pod) })
+		colCell(ui.Row(), podCols, 10).Style(style.Align(style.Center), style.Gap(6)).Children(func() { a.podActionMenu(p, pod) })
 	})
 }
 
 // podCheck 是行首的复选框：纸墨风小方框，选中时青柠底加对勾。
 // 自己画而不用 ui.Checkbox：选区存在 map 里拿不出稳定的 *bool。
-func (a *app) podCheck(c *ui.Context, p *pal, pod *corev1.Pod) {
+func (a *app) podCheck(p *pal, pod *corev1.Pod) {
 	on := a.podSelected(pod)
-	b := ui.ButtonBase(c).Size(18, 36).Shrink(0).Center().Radius(6).
+	b := ui.ButtonBase().Style(style.Width(18), style.Height(36), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(6)).
 		Label(i18n.T("选中 Pod ") + pod.Namespace + "/" + pod.Name).Tooltip(i18n.T("选中"))
-	if b.Hovered() {
-		b.Background(p.hair2)
-	}
-	if b.Clicked() {
+	b.Style(style.Hover(style.Background(p.hair2)))
+	b.OnClick(func() {
+		defer refreshView()
 		a.setPodSel(pod, !on)
-	}
+	})
 	b.Children(func() {
-		box := ui.Row(c).Size(14, 14).Radius(4).Shrink(0).Center()
+		box := ui.Row().Style(style.Width(14), style.Height(14), style.Radius(4), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
 		if on {
-			box.Background(p.accent).Children(func() {
-				ui.Text(c, "✓").FontSize(10).FontWeight(700).TextColor(p.onAccent)
+			box.Style(style.Background(p.accent)).Children(func() {
+				ui.Text("✓").Style(style.FontSize(10), style.FontWeight(700), style.TextColor(p.onAccent))
 			})
 		} else {
-			box.Background(p.card).Border(1, p.mute)
+			box.Style(style.Background(p.card), style.BorderWidth(1), style.BorderColor(p.mute))
 		}
 	})
 }
 
 // podBatchBar 选中 Pod 后替换筛选栏的批量操作条，高度一致所以切页不跳动。
-func (a *app) podBatchBar(c *ui.Context, p *pal, pods []*corev1.Pod) {
-	ui.Text(c, fmt.Sprintf(i18n.T("已选 %d 个 Pod"), len(pods))).FontSize(13).FontWeight(600).TextColor(p.ink)
-	ui.Box(c).Grow(1)
+func (a *app) podBatchBar(p *pal, pods []*corev1.Pod) {
+	ui.Textf(i18n.T("已选 %d 个 Pod"), len(pods)).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(p.ink))
+	ui.Box().Style(style.Grow(1))
 	for _, action := range []string{k8s.RestartPod, k8s.StopPod, k8s.DeletePod} {
 		var applicable []*corev1.Pod
 		reason := ""
@@ -1993,18 +2017,19 @@ func (a *app) podBatchBar(c *ui.Context, p *pal, pods []*corev1.Pod) {
 				reason = i18n.T("选中的 Pod 都不支持此操作")
 			}
 		}
-		b := btn(c, p, fmt.Sprintf(i18n.T("%s选中"), i18n.T(action))).Disabled(reason != "" || a.refreshing || a.podAction.busy)
+		b := btn(p, fmt.Sprintf(i18n.T("%s选中"), i18n.T(action))).Disabled(reason != "" || a.refreshing || a.podAction.busy)
 		if reason != "" {
 			b.Tooltip(reason)
 		}
 		if action == k8s.DeletePod {
-			b.TextColor(p.signal)
+			b.Style(style.TextColor(p.signal))
 		}
-		b.OnClick(func() { a.preparePodBatch(action, applicable) })
+		b.OnClick(func() { defer refreshView(); a.preparePodBatch(action, applicable) })
 	}
-	if btn(c, p, i18n.T("取消选择")).Clicked() {
+	btn(p, i18n.T("取消选择")).OnClick(func() {
+		defer refreshView()
 		a.podSel = nil
-	}
+	})
 }
 
 // ============ 节点列表页 ============
@@ -2021,14 +2046,14 @@ var nodeCols = []column{
 }
 
 // nodeMark 是节点的状态点和名字的颜色：没就绪的节点发红，名字淡一点。
-func nodeMark(n corev1.Node, p *pal) (state, name ui.Color) {
+func nodeMark(n corev1.Node, p *pal) (state, name style.Color) {
 	if nodeReady(n) {
 		return p.good, p.ink
 	}
 	return p.signal, p.ink2
 }
 
-func (a *app) nodeList(c *ui.Context, p *pal) {
+func (a *app) nodeList(p *pal) {
 	ready := 0
 	for _, n := range a.nodes {
 		if nodeReady(n) {
@@ -2037,25 +2062,25 @@ func (a *app) nodeList(c *ui.Context, p *pal) {
 	}
 	podsPerNode := a.podsPerNode()
 	a.nodeState.Key = func(i int) any { return a.nodes[i].Name }
-	ui.Column(c).Fill().Children(func() {
-		pageHead(c, p, i18n.T("集群"), i18n.T("节点"), fmt.Sprintf(i18n.T("%d 个 · %d 个就绪"), len(a.nodes), ready), nil)
-		table(c, p, &a.nodeState, nodeCols, len(a.nodes), func(i int) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		pageHead(p, i18n.T("集群"), i18n.T("节点"), fmt.Sprintf(i18n.T("%d 个 · %d 个就绪"), len(a.nodes), ready), nil)
+		table(p, &a.nodeState, nodeCols, len(a.nodes), func(i int) {
 			n := a.nodes[i]
 			state, nameCol := nodeMark(n, p)
 			cpu, mem := nodeAllocatable(n)
-			a.searchRow(rowShell(c), p, "/nodes", n.Name, "").Children(func() {
-				colCell(ui.Row(c), nodeCols, 0).Children(func() { dot(c, state) })
-				tableCell(c, nodeCols, 1, n.Name, nameCol).FontWeight(600)
+			a.searchRow(rowShell(), p, "/nodes", n.Name, "").Children(func() {
+				colCell(ui.Row(), nodeCols, 0).Children(func() { dot(state) })
+				tableCell(nodeCols, 1, n.Name, nameCol).Style(style.FontWeight(600))
 				status := "NotReady"
 				if nodeReady(n) {
 					status = "Ready"
 				}
-				tableBadge(c, p, nodeCols, 2, status, state)
-				tableCell(c, nodeCols, 3, orDash(nodeRoles(n)), p.ink2)
-				tableCell(c, nodeCols, 4, orDash(n.Status.NodeInfo.KubeletVersion), p.ink2)
-				tableCell(c, nodeCols, 5, orDash(nodeIP(n)), p.ink2)
-				tableCell(c, nodeCols, 6, fmt.Sprint(podsPerNode[n.Name]), p.ink2)
-				tableCell(c, nodeCols, 7, cpu+i18n.T(" 核 · ")+mem, p.ink2)
+				tableBadge(p, nodeCols, 2, status, state)
+				tableCell(nodeCols, 3, orDash(nodeRoles(n)), p.ink2)
+				tableCell(nodeCols, 4, orDash(n.Status.NodeInfo.KubeletVersion), p.ink2)
+				tableCell(nodeCols, 5, orDash(nodeIP(n)), p.ink2)
+				tableCell(nodeCols, 6, fmt.Sprint(podsPerNode[n.Name]), p.ink2)
+				tableCell(nodeCols, 7, cpu+i18n.T(" 核 · ")+mem, p.ink2)
 			})
 		}, i18n.T("暂无节点"))
 	})
@@ -2100,12 +2125,12 @@ var nsCols = []column{
 	{title: "操作", w: 100},
 }
 
-func (a *app) namespaceList(c *ui.Context, p *pal) {
+func (a *app) namespaceList(p *pal) {
 	podsPerNS := a.podsPerNamespace()
 	a.nsState.Key = func(i int) any { return a.namespaces[i].Name }
-	ui.Column(c).Fill().Children(func() {
-		pageHead(c, p, i18n.T("集群"), i18n.T("命名空间"), fmt.Sprintf(i18n.T("%d 个"), len(a.namespaces)), nil)
-		table(c, p, &a.nsState, nsCols, len(a.namespaces), func(i int) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		pageHead(p, i18n.T("集群"), i18n.T("命名空间"), fmt.Sprintf(i18n.T("%d 个"), len(a.namespaces)), nil)
+		table(p, &a.nsState, nsCols, len(a.namespaces), func(i int) {
 			ns := a.namespaces[i]
 			phase, col := string(ns.Status.Phase), p.good
 			if phase == "Terminating" {
@@ -2113,17 +2138,18 @@ func (a *app) namespaceList(c *ui.Context, p *pal) {
 			} else if phase != "Active" {
 				phase, col = i18n.T("未知"), p.mute
 			}
-			a.searchRow(rowShell(c), p, "/namespaces", ns.Name, "").Children(func() {
-				figNamespace.draw(c, p, tableMarkW)
-				tableCell(c, nsCols, 1, ns.Name, p.ink).FontWeight(600)
-				tableBadge(c, p, nsCols, 2, phase, col)
-				tableCell(c, nsCols, 3, fmt.Sprint(podsPerNS[ns.Name]), p.ink2)
-				tableCell(c, nsCols, 4, humanAge(ns.CreationTimestamp.Time), p.mute)
-				colCell(ui.Row(c), nsCols, 5).Children(func() {
-					if btn(c, p, i18n.T("查看 Pod")).Clicked() {
+			a.searchRow(rowShell(), p, "/namespaces", ns.Name, "").Children(func() {
+				figNamespace.draw(p, tableMarkW)
+				tableCell(nsCols, 1, ns.Name, p.ink).Style(style.FontWeight(600))
+				tableBadge(p, nsCols, 2, phase, col)
+				tableCell(nsCols, 3, fmt.Sprint(podsPerNS[ns.Name]), p.ink2)
+				tableCell(nsCols, 4, humanAge(ns.CreationTimestamp.Time), p.mute)
+				colCell(ui.Row(), nsCols, 5).Children(func() {
+					btn(p, i18n.T("查看 Pod")).OnClick(func() {
+						defer refreshView()
 						a.namespace = ns.Name
 						a.router.Push("/pods")
-					}
+					})
 				})
 			})
 		}, i18n.T("暂无命名空间"))
@@ -2132,71 +2158,83 @@ func (a *app) namespaceList(c *ui.Context, p *pal) {
 
 // ============ Pod 详情页 ============
 
-func (a *app) podDetail(c *ui.Context, p *pal, r *ui.Route) {
+func (a *app) podDetail(p *pal, r *ui.Route) {
 	name := r.Param("name")
-	var pod *corev1.Pod
-	for i := range a.pods {
-		if a.pods[i].Namespace == r.Param("namespace") && a.pods[i].Name == name {
-			pod = &a.pods[i]
-			break
-		}
+	key := r.Param("namespace") + "/" + name
+	pod := a.resources.podByKey(key)
+	if pod != nil {
+		a.selectDetail(key + "/" + string(pod.UID))
 	}
 	// 用空菜单覆盖框架自带的选区菜单，日志和 YAML 保留独立选区。
-	ui.Column(c).Fill().Selectable().ContextMenu(func(*ui.Menu) {}).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Selectable().ContextMenu(func(*ui.Menu) {}).Children(func() {
 		if pod == nil || a.shell.uid != pod.UID {
 			a.shell.close()
 		}
 		if pod == nil {
-			ui.Text(c, i18n.T("未找到 Pod：")+name).FontSize(17).FontWeight(700).TextColor(p.ink2).Padding(40, 26)
+			ui.Text(i18n.T("未找到 Pod：")+name).Style(style.FontSize(17), style.FontWeight(700), style.TextColor(p.ink2), style.Padding(40, 26))
 			return
 		}
-		// 头：kicker、名字、状态标签；最右是操作与收起按钮。左右边距统一 20pt，与页签和下方卡片对齐。
-		ui.Row(c).Gap(14).Padding(14, pageListInset, 12, pageListInset).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				kicker(c, p, "Pod · "+pod.Namespace)
-				ui.Row(c).Gap(10).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(c, pod.Name).FontSize(22).FontWeight(700).TextColor(p.ink).SingleLine().Shrink(1).Tooltip(pod.Name)
-					tag(c, p, podStatusText(*pod), podStatusColor(p, *pod)).Tooltip(a.podStatusHint(pod))
+		ui.DynamicOnFunc(func() podSnapshot {
+			a.mainView.data.Get()
+			current := a.resources.podByKey(key)
+			if current == nil {
+				return podSnapshot{}
+			}
+			return podSnapshot{current, a.podStatusHint(current)}
+		}, func(snapshot podSnapshot) {
+			pod := snapshot.pod
+			if pod == nil {
+				return
+			}
+			// 头：kicker、名字、状态标签；最右是操作与收起按钮。左右边距统一 20pt，与页签和下方卡片对齐。
+			ui.Row().Style(style.Gap(14), style.Padding(14, pageListInset, 12, pageListInset), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
+					kicker(p, "Pod · "+pod.Namespace)
+					ui.Row().Style(style.Gap(10), style.Align(style.Baseline)).Children(func() {
+						ui.Text(pod.Name).Style(style.FontSize(22), style.FontWeight(700), style.TextColor(p.ink), style.SingleLine(true), style.Shrink(1)).Tooltip(pod.Name)
+						tag(p, podStatusText(*pod), podStatusColor(p, *pod)).Tooltip(a.podStatusHint(pod))
+					})
+				})
+				a.podActions(p, pod)
+				iconBtn(p, i18n.T("收起"), func(col style.Color) { ui.Text("×").Style(style.FontSize(18), style.TextColor(col)) }).Tooltip(i18n.T("收起 · Esc")).OnClick(func() {
+					defer refreshView()
+					a.router.Back()
 				})
 			})
-			a.podActions(c, p, pod)
-			if iconBtn(c, p, i18n.T("收起"), func(col ui.Color) { ui.Text(c, "×").FontSize(18).TextColor(col) }).Tooltip(i18n.T("收起 · Esc")).Clicked() {
-				a.router.Back()
-			}
-		})
 
+		}, samePod)
 		// 顶部页签和下方内容面板。
 		// 概览卡片之间露出工作区底色，其余页签使用实色面板。
 		// 切换动画只作用于卡片内的内容层，卡片本身不动，否则整页看着会抖。
 		panelBG := p.card
 		if a.detailTab == 0 || a.detailTab == 5 {
-			panelBG = ui.Transparent
+			panelBG = style.Transparent
 		}
-		ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, pageListInset, 12, pageListInset).Children(func() {
-			slideTabs(c, p, &a.detailTab, false, i18n.T("概览"), "YAML", i18n.T("日志"), i18n.T("事件"), i18n.T("关系图"), i18n.T("指标"), i18n.T("终端"), i18n.T("审计"))
-			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(11).Background(panelBG).Clip()
-			if panelBG != ui.Transparent {
-				surface.Border(1, p.hair2)
+		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(10), style.Margin(0, pageListInset, 12, pageListInset)).Children(func() {
+			slideTabs(p, &a.detailTab, false, i18n.T("概览"), "YAML", i18n.T("日志"), i18n.T("事件"), i18n.T("关系图"), i18n.T("指标"), i18n.T("终端"), i18n.T("审计"))
+			surface := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(11), style.Background(panelBG), style.Overflow(style.Clip))
+			if panelBG != style.Transparent {
+				surface.Style(style.BorderWidth(1), style.BorderColor(p.hair2))
 			}
 			surface.Children(func() {
-				panel := ui.Column(c).Grow(1).MinHeight(0).Children(func() {
+				panel := ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 					switch a.detailTab {
 					case 1:
-						a.yamlPanel(c, p, pod.Namespace, pod.Name)
+						a.yamlPanel(p, pod.Namespace, pod.Name)
 					case 2:
-						a.logPanel(c, p, pod.Namespace, pod.Name)
+						a.logPanel(p, pod.Namespace, pod.Name)
 					case 3:
-						a.podEventsPanel(c, p, pod.Namespace, pod.Name)
+						a.podEventsPanel(p, pod.Namespace, pod.Name)
 					case 4:
-						a.podMap(c, p, pod)
+						a.podMap(p, pod)
 					case 5:
-						a.podMetricsPanel(c, p, pod)
+						a.podMetricsPanel(p, pod)
 					case 6:
-						a.podTerminal(c, p, pod)
+						a.podTerminal(p, pod)
 					case 7:
-						a.podAuditPanel(c, p, pod)
+						a.podAuditPanel(p, pod)
 					default:
-						a.podOverviewPanel(c, p, pod)
+						a.podOverviewPanel(p, pod)
 					}
 				})
 				slideTab(panel, a.detailTab)
@@ -2208,20 +2246,20 @@ func (a *app) podDetail(c *ui.Context, p *pal, r *ui.Route) {
 // podOverviewPanel 是详情页「概览」：一张张卡片摊在纸面上，按排查优先级排
 // （概况·资源 → 容器 → 状况·归属 → 卷与配置·调度），放不下自己滚动。
 // 窗口够宽时同一行的两张卡片并排，变窄放不下就整张换行（见 cardRow）。
-func (a *app) podOverviewPanel(c *ui.Context, p *pal, pod *corev1.Pod) {
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(2, 0, cardGap, 0).Gap(cardGap).Children(func() {
-		cardRow(c, func() {
-			a.podFacts(c, p, pod)
-			a.podResources(c, p, pod)
+func (a *app) podOverviewPanel(p *pal, pod *corev1.Pod) {
+	a.pageScroll("pod/overview").Style(style.Grow(1), style.MinHeight(0), style.Padding(2, 0, cardGap, 0), style.Gap(cardGap)).Children(func() {
+		cardRow(func() {
+			a.podFacts(p, pod)
+			a.withMetrics(func() { a.podResources(p, pod) })
 		})
-		a.containerCards(c, p, pod)
-		cardRow(c, func() {
-			podConditions(c, p, pod)
-			a.podOwnership(c, p, pod)
+		a.withMetrics(func() { a.containerCards(p, pod) })
+		cardRow(func() {
+			podConditions(p, pod)
+			a.podOwnership(p, pod)
 		})
-		cardRow(c, func() {
-			a.podConfig(c, p, pod)
-			podScheduling(c, p, pod)
+		cardRow(func() {
+			a.podConfig(p, pod)
+			podScheduling(p, pod)
 		})
 	})
 }
@@ -2236,64 +2274,64 @@ const (
 
 // cardRow 是一行卡片：占满一行，放得下就并排，放不下的整张换到下一行；同一行的卡片等高。
 // 要显式 FillWidth：不写的话行只按内容那么宽，单独一张卡片时不会撑开。
-func cardRow(c *ui.Context, cards func()) {
-	ui.Row(c).Wrap().FillWidth().AlignItems(ui.Stretch).Gap(cardGap).Children(cards)
+func cardRow(cards func()) {
+	ui.Row().Style(style.Wrap(true), style.Width(style.Fill), style.Align(style.Stretch), style.Gap(cardGap)).Children(cards)
 }
 
 // card 是详情页的一张卡片：外观同概览页卡片，左上角是标题，下面是内容。
 // 返回卡片本身，个别卡片可以再改基准宽度。要放在 cardRow 里。
-func card(c *ui.Context, p *pal, title string, body func()) ui.Element {
-	e := dashboardCard(ui.Column(c), p).Basis(cardBasis).Grow(1).Gap(12)
+func card(p *pal, title string, body func()) ui.Element {
+	e := dashboardCard(ui.Column(), p).Style(style.Basis(cardBasis), style.Grow(1), style.Gap(12))
 	e.Children(func() {
-		dashboardHeading(c, p, title, nil)
+		dashboardHeading(p, title, nil)
 		body()
 	})
 	return e
 }
 
 // subhead 是模块内的小节标题（「Init 容器」「标签」这种）。
-func subhead(c *ui.Context, p *pal, s string) {
-	ui.Text(c, s).FontSize(11.5).FontWeight(500).TextColor(p.mute).Padding(6, 0, 2, 0)
+func subhead(p *pal, s string) {
+	ui.Text(s).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.mute), style.Padding(6, 0, 2, 0))
 }
 
 // podFacts 是概况：第一眼要看的运行事实，按固定 4 列排布保证上下对齐。
-func (a *app) podFacts(c *ui.Context, p *pal, pod *corev1.Pod) {
+func (a *app) podFacts(p *pal, pod *corev1.Pod) {
 	ready, total := podReadyCount(*pod)
 	readyCol := podStatusColor(p, *pod)
-	card(c, p, i18n.T("概况"), func() {
-		ui.Column(c).Gap(cardGap).Children(func() {
-			factRow(c, func() {
+	card(p, i18n.T("概况"), func() {
+		ui.Column().Style(style.Gap(cardGap)).Children(func() {
+			factRow(func() {
 				if pod.Spec.NodeName != "" {
-					factLink(c, p, i18n.T("节点"), pod.Spec.NodeName, a.nodeColor(p, pod.Spec.NodeName), i18n.T("查看节点 ")+pod.Spec.NodeName, func() {
+					factLink(p, i18n.T("节点"), pod.Spec.NodeName, a.nodeColor(p, pod.Spec.NodeName), i18n.T("查看节点 ")+pod.Spec.NodeName, func() {
 						a.openPage("/nodes")
 					})
 				} else {
-					fact(c, p, i18n.T("节点"), "", p.ink)
+					fact(p, i18n.T("节点"), "", p.ink)
 				}
-				fact(c, p, i18n.T("就绪"), fmt.Sprintf("%d/%d", ready, total), readyCol)
-				fact(c, p, i18n.T("重启次数"), fmt.Sprint(podRestarts(*pod)), p.ink)
-				factTime(c, p, i18n.T("创建时间"), &pod.CreationTimestamp)
+				fact(p, i18n.T("就绪"), fmt.Sprintf("%d/%d", ready, total), readyCol)
+				fact(p, i18n.T("重启次数"), fmt.Sprint(podRestarts(*pod)), p.ink)
+				factTime(p, i18n.T("创建时间"), &pod.CreationTimestamp)
 			})
-			factRow(c, func() {
-				fact(c, p, "Pod IP", pod.Status.PodIP, p.ink)
-				fact(c, p, i18n.T("节点 IP"), pod.Status.HostIP, p.ink)
-				fact(c, p, i18n.T("服务质量等级（QoS）"), string(pod.Status.QOSClass), p.ink)
-				factTime(c, p, i18n.T("启动时间"), pod.Status.StartTime)
+			factRow(func() {
+				fact(p, "Pod IP", pod.Status.PodIP, p.ink)
+				fact(p, i18n.T("节点 IP"), pod.Status.HostIP, p.ink)
+				fact(p, i18n.T("服务质量等级（QoS）"), string(pod.Status.QOSClass), p.ink)
+				factTime(p, i18n.T("启动时间"), pod.Status.StartTime)
 			})
-			factRow(c, func() {
-				fact(c, p, i18n.T("Pod 阶段"), string(pod.Status.Phase), p.ink)
+			factRow(func() {
+				fact(p, i18n.T("Pod 阶段"), string(pod.Status.Phase), p.ink)
 				if pod.Spec.ServiceAccountName == "" {
-					fact(c, p, i18n.T("服务账号"), "", p.ink)
+					fact(p, i18n.T("服务账号"), "", p.ink)
 				} else {
-					factLink(c, p, i18n.T("服务账号"), pod.Spec.ServiceAccountName, p.ink, i18n.T("查看服务账号"), func() {
+					factLink(p, i18n.T("服务账号"), pod.Spec.ServiceAccountName, p.ink, i18n.T("查看服务账号"), func() {
 						a.openMapRef(mapRef{Kind: "ServiceAccount", Namespace: pod.Namespace, Name: pod.Spec.ServiceAccountName})
 					})
 				}
-				fact(c, p, i18n.T("重启策略"), string(pod.Spec.RestartPolicy), p.ink)
+				fact(p, i18n.T("重启策略"), string(pod.Spec.RestartPolicy), p.ink)
 				if pod.Status.Reason != "" {
-					fact(c, p, i18n.T("原因"), pod.Status.Reason, p.warn)
+					fact(p, i18n.T("原因"), pod.Status.Reason, p.warn)
 				} else {
-					fact(c, p, i18n.T("命名空间"), pod.Namespace, p.ink)
+					fact(p, i18n.T("命名空间"), pod.Namespace, p.ink)
 				}
 			})
 		})
@@ -2301,7 +2339,7 @@ func (a *app) podFacts(c *ui.Context, p *pal, pod *corev1.Pod) {
 }
 
 // nodeColor 给节点名着色：Pod 落在没就绪的节点上时标红，一眼看得出卡在哪。
-func (a *app) nodeColor(p *pal, name string) ui.Color {
+func (a *app) nodeColor(p *pal, name string) style.Color {
 	for i := range a.nodes {
 		if a.nodes[i].Name == name && !nodeReady(a.nodes[i]) {
 			return p.signal
@@ -2311,50 +2349,45 @@ func (a *app) nodeColor(p *pal, name string) ui.Color {
 }
 
 // factRow 是一行等分排布的键值列，确保同卡片及多容器间上下各列严格对齐。
-func factRow(c *ui.Context, facts func()) {
-	ui.Row(c).FillWidth().Gap(cardGap).AlignItems(ui.Start).Children(facts)
+func factRow(facts func()) {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Start)).Children(facts)
 }
 
 // fact 是「上面一行小字标签、下面一个值」的一格，放在 factRow 里；标签与值均单行省略，悬停看全文。
-func fact(c *ui.Context, p *pal, k, v string, col ui.Color) ui.Element {
+func fact(p *pal, k, v string, col style.Color) ui.Element {
 	if v == "" {
 		v = "—"
 	}
-	return ui.Column(c).Gap(3).Basis(0).Grow(1).MinWidth(0).Children(func() {
-		ui.Text(c, k).FontSize(11.5).TextColor(p.mute).SingleLine().Tooltip(k)
-		ui.Text(c, v).FontSize(12.5).FontWeight(500).FontFeatures("tnum").TextColor(col).SingleLine().Tooltip(v)
+	return ui.Column().Style(style.Gap(3), style.Basis(0), style.Grow(1), style.MinWidth(0)).Children(func() {
+		ui.Text(k).Style(style.FontSize(11.5), style.TextColor(p.mute), style.SingleLine(true)).Tooltip(k)
+		ui.Text(v).Style(style.FontSize(12.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(col), style.SingleLine(true)).Tooltip(v)
 	})
 }
 
 // factLink 是可点击跳转的键值格（如概况里的节点名）。
-func factLink(c *ui.Context, p *pal, k, v string, col ui.Color, tip string, onClick func()) ui.Element {
-	return ui.Column(c).Gap(3).Basis(0).Grow(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, k).FontSize(11.5).TextColor(p.mute).SingleLine().Tooltip(k)
-		b := ui.ButtonBase(c).Row().Gap(3).MaxWidthPercent(100).AlignItems(ui.Center).Radius(4).Padding(1, 4).Margin(-1, -4).
-			Label(v).Tooltip(tip).OnClick(onClick)
+func factLink(p *pal, k, v string, col style.Color, tip string, onClick func()) ui.Element {
+	return ui.Column().Style(style.Gap(3), style.Basis(0), style.Grow(1), style.MinWidth(0), style.Align(style.Start)).Children(func() {
+		ui.Text(k).Style(style.FontSize(11.5), style.TextColor(p.mute), style.SingleLine(true)).Tooltip(k)
+		b := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Gap(3), style.MaxWidth(style.Percent(100)), style.Align(style.Center), style.Radius(4), style.Padding(1, 4), style.Margin(-1, -4)).
+			Label(v).Tooltip(tip).OnClick(change(onClick))
 		textCol := col
-		if b.Hovered() {
-			b.Background(p.hover)
-			if textCol == p.ink {
-				textCol = p.accent
-			}
-		}
+		b.Style(style.Hover(style.Background(p.hover), style.TextColor(p.accent)))
 		b.Children(func() {
 			// SingleLine 让文字的最低宽度是省略号而不是最长单词：MinWidth 不约束
 			// 这种内容定宽的行，用 MaxLines 的话长节点名会把整行顶出去盖住后面的格子。
-			ui.Text(c, v).FontSize(12.5).FontWeight(500).FontFeatures("tnum").TextColor(textCol).SingleLine()
-			ui.Text(c, "↗").FontSize(10).TextColor(p.mute).NoWrap()
+			ui.Text(v).Style(style.FontSize(12.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(textCol), style.SingleLine(true))
+			ui.Text("↗").Style(style.FontSize(10), style.TextColor(p.mute), style.NoWrap(true))
 		})
 	})
 }
 
 // factTime 是时间类的键值：值写「多久以前」，悬停看完整时间——对着日志和事件查的时候要用。
-func factTime(c *ui.Context, p *pal, k string, t *metav1.Time) {
+func factTime(p *pal, k string, t *metav1.Time) {
 	if t == nil {
-		fact(c, p, k, "", p.ink)
+		fact(p, k, "", p.ink)
 		return
 	}
-	fact(c, p, k, humanAge(t.Time), p.ink).Tooltip(exactTime(t))
+	fact(p, k, humanAge(t.Time), p.ink).Tooltip(exactTime(t))
 }
 
 // exactTime 把时间写成当地的完整时间。
@@ -2364,16 +2397,16 @@ func exactTime(t *metav1.Time) string {
 
 // podResources 是资源：实时用量对着请求和上限看，快顶到上限的占比标色。
 // 用量读自 metrics-server（a.podUsage），没采到就只列请求和上限。
-func (a *app) podResources(c *ui.Context, p *pal, pod *corev1.Pod) {
+func (a *app) podResources(p *pal, pod *corev1.Pod) {
 	u, has := a.podUsage[podKey(pod)]
 	cpuUsed, memUsed := int64(u.Cores*1000+.5), u.MemBytes>>20<<20 // 内存用量取整到 Mi，不然会写成一长串字节
 
-	card(c, p, i18n.T("资源"), func() {
-		ui.Column(c).Gap(14).Children(func() {
-			usageRow(c, p, "CPU", has, cpuUsed, podCPURequest(*pod), podCPULimit(*pod), cpuQuantity, p.green)
-			usageRow(c, p, i18n.T("内存"), has, memUsed, podMemRequest(*pod), podMemLimit(*pod), memQuantity, p.blue)
+	card(p, i18n.T("资源"), func() {
+		ui.Column().Style(style.Gap(14)).Children(func() {
+			usageRow(p, "CPU", has, cpuUsed, podCPURequest(*pod), podCPULimit(*pod), cpuQuantity, p.green)
+			usageRow(p, i18n.T("内存"), has, memUsed, podMemRequest(*pod), podMemLimit(*pod), memQuantity, p.blue)
 			if !has {
-				note := ui.Text(c, i18n.T("暂无用量数据")).FontSize(11).TextColor(p.mute)
+				note := ui.Text(i18n.T("暂无用量数据")).Style(style.FontSize(11), style.TextColor(p.mute))
 				if a.metricsErr != "" {
 					note.Tooltip(a.metricsErr)
 				}
@@ -2385,7 +2418,7 @@ func (a *app) podResources(c *ui.Context, p *pal, pod *corev1.Pod) {
 // usageRow 是「资源」里的一行：名字在左、用量占比在右，下面一根占比条和明细。
 // 用量、请求、上限同单位（毫核或字节），text 把数量写成 Kubernetes 的写法；
 // 占比按上限算，没设上限按请求算；hasUsed 为假表示没采到用量。
-func usageRow(c *ui.Context, p *pal, name string, hasUsed bool, used, req, limit int64, text func(int64) string, col ui.Color) {
+func usageRow(p *pal, name string, hasUsed bool, used, req, limit int64, text func(int64) string, col style.Color) {
 	var parts []string
 	// 占比按上限算，没设上限按请求算。
 	ratio, denom, base := float32(-1), i18n.T("上限"), limit
@@ -2415,17 +2448,17 @@ func usageRow(c *ui.Context, p *pal, name string, hasUsed bool, used, req, limit
 		}
 	}
 	detail := strings.Join(parts, " · ")
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, name).FontSize(12.5).FontWeight(600).TextColor(p.ink).Grow(1)
-			ui.Text(c, pct).FontSize(12).FontFeatures("tnum").TextColor(pctCol)
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Align(style.Center)).Children(func() {
+			ui.Text(name).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.ink), style.Grow(1))
+			ui.Text(pct).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(pctCol))
 		})
 		if ratio >= 0 {
-			ui.Box(c).Height(7).Radius(4).Background(p.track).Children(func() {
-				ui.Box(c).WidthPercent(min(100, ratio*100)).Height(7).Radius(4).Background(col)
+			ui.Box().Style(style.Height(7), style.Radius(4), style.Background(p.track)).Children(func() {
+				ui.Box().Style(style.Width(style.Percent(min(100, ratio*100))), style.Height(7), style.Radius(4), style.Background(col))
 			})
 		}
-		clip(ui.Text(c, detail).FontSize(11.5).TextColor(p.mute)).Tooltip(detail)
+		clip(ui.Text(detail).Style(style.FontSize(11.5), style.TextColor(p.mute))).Tooltip(detail)
 	})
 }
 
@@ -2433,9 +2466,10 @@ func usageRow(c *ui.Context, p *pal, name string, hasUsed bool, used, req, limit
 func cpuQuantity(milli int64) string {
 	return resource.NewMilliQuantity(milli, resource.DecimalSI).String()
 }
+
 func memQuantity(b int64) string { return resource.NewQuantity(b, resource.BinarySI).String() }
 
-func containerRow(c *ui.Context, p *pal, pod corev1.Pod, cs corev1.ContainerStatus) {
+func containerRow(p *pal, pod corev1.Pod, cs corev1.ContainerStatus) {
 	st := containerStateText(cs)
 	col := p.good
 	if st == "—" {
@@ -2461,15 +2495,14 @@ func containerRow(c *ui.Context, p *pal, pod corev1.Pod, cs corev1.ContainerStat
 	} else if pod.Status.Phase == corev1.PodSucceeded && cs.State.Terminated == nil {
 		col, readyCol = p.mute, p.mute
 	}
-	ui.Row(c).Gap(16).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-		ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, cs.Name).FontSize(13).FontWeight(600).TextColor(p.ink).SingleLine()
-			ui.Text(c, image).FontSize(11.5).TextColor(p.mute).SingleLine().TruncateMiddle().Tooltip(image)
+	ui.Row().Style(style.Gap(16), style.Align(style.Center), style.Padding(8, 0)).Children(func() {
+		ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Text(cs.Name).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(p.ink), style.SingleLine(true))
+			ui.Text(image).Style(style.FontSize(11.5), style.TextColor(p.mute), style.SingleLine(true)).TruncateMiddle().Tooltip(image)
 			if note := containerNote(cs); note != "" {
-				line := ui.Text(c, note).FontSize(11.5).TextColor(col).SingleLine().Tooltip(note)
+				line := ui.Text(note).Style(style.FontSize(11.5), style.TextColor(col), style.SingleLine(true)).Tooltip(note)
 				if col == p.signal {
-					line.AlignSelf(ui.Start).MaxWidthPercent(100).Padding(4, 8).Radius(6).
-						FontWeight(500).Background(p.card.Mix(col, .10))
+					line.Style(style.AlignSelf(style.Start), style.MaxWidth(style.Percent(100)), style.Padding(4, 8), style.Radius(6), style.FontWeight(500), style.Background(p.card.Mix(col, .10)))
 				}
 			}
 			if last, tip := lastStateText(cs); last != "" {
@@ -2481,21 +2514,21 @@ func containerRow(c *ui.Context, p *pal, pod corev1.Pod, cs corev1.ContainerStat
 						lastCol = p.signal
 					}
 				}
-				clip(ui.Text(c, last).FontSize(11.5).FontWeight(lastWeight).TextColor(lastCol)).Tooltip(tip)
+				clip(ui.Text(last).Style(style.FontSize(11.5), style.FontWeight(style.Weight(lastWeight)), style.TextColor(lastCol))).Tooltip(tip)
 			}
 			if ct != nil {
 				if probes, tip := probeLine(ct); probes != "" {
-					clip(ui.Text(c, probes).FontSize(11.5).TextColor(p.mute)).Tooltip(tip)
+					clip(ui.Text(probes).Style(style.FontSize(11.5), style.TextColor(p.mute))).Tooltip(tip)
 				}
 			}
 		})
 		// 超长状态在标签内裁剪，悬停可查看完整原因；
 		// 状态标签右对齐并配合定宽的重启与就绪列，使多容器行上下对齐。
-		ui.Column(c).MaxWidth(200).Shrink(0).Clip().AlignItems(ui.End).Children(func() { tag(c, p, st, col).Tooltip(st) })
-		ui.Text(c, i18n.T("重启 ")+strconv.Itoa(int(cs.RestartCount))).FontSize(12).FontFeatures("tnum").TextColor(p.ink2).Width(64).Shrink(0).NoWrap().TextAlign(ui.End)
-		ui.Row(c).Width(56).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
-			dot(c, readyCol)
-			ui.Text(c, ready).FontSize(12).TextColor(p.ink2).NoWrap()
+		ui.Column().Style(style.MaxWidth(200), style.NoShrink(true), style.Overflow(style.Clip), style.Align(style.End)).Children(func() { tag(p, st, col).Tooltip(st) })
+		ui.Text(i18n.T("重启 ")+strconv.Itoa(int(cs.RestartCount))).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(p.ink2), style.Width(64), style.NoShrink(true), style.NoWrap(true), style.TextAlign(style.End))
+		ui.Row().Style(style.Width(56), style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+			dot(readyCol)
+			ui.Text(ready).Style(style.FontSize(12), style.TextColor(p.ink2), style.NoWrap(true))
 		})
 	})
 }
@@ -2619,21 +2652,21 @@ var condRank = map[corev1.PodConditionType]int{
 }
 
 // podConditions 是状况列表：True/False 比阶段更能说明卡在哪一步。
-func podConditions(c *ui.Context, p *pal, pod *corev1.Pod) {
+func podConditions(p *pal, pod *corev1.Pod) {
 	conds := append([]corev1.PodCondition(nil), pod.Status.Conditions...)
 	sort.SliceStable(conds, func(i, j int) bool { return condRank[conds[i].Type] < condRank[conds[j].Type] })
-	card(c, p, i18n.T("Pod 状态条件"), func() {
+	card(p, i18n.T("Pod 状态条件"), func() {
 		if len(conds) == 0 {
-			ui.Text(c, i18n.T("尚未上报 Pod 状态条件")).FontSize(12).TextColor(p.mute)
+			ui.Text(i18n.T("尚未上报 Pod 状态条件")).Style(style.FontSize(12), style.TextColor(p.mute))
 		}
 		for _, cond := range conds {
-			condRow(c, p, *pod, cond)
+			condRow(p, *pod, cond)
 		}
 	})
 }
 
-func condRow(c *ui.Context, p *pal, pod corev1.Pod, cond corev1.PodCondition) {
-	var col ui.Color
+func condRow(p *pal, pod corev1.Pod, cond corev1.PodCondition) {
+	var col style.Color
 	switch cond.Status {
 	case corev1.ConditionTrue:
 		col = p.good
@@ -2649,103 +2682,99 @@ func condRow(c *ui.Context, p *pal, pod corev1.Pod, cond corev1.PodCondition) {
 	if !cond.LastTransitionTime.IsZero() {
 		age = humanAge(cond.LastTransitionTime.Time)
 	}
-	ui.Column(c).Gap(2).Padding(3, 0).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			dot(c, col)
-			clip(ui.Text(c, string(cond.Type)).FontSize(12.5).FontWeight(600).TextColor(p.ink)).Width(168).Shrink(0).Tooltip(string(cond.Type))
-			ui.Text(c, string(cond.Status)).FontSize(12).FontFeatures("tnum").TextColor(p.mute).Width(48).Shrink(0)
+	ui.Column().Style(style.Gap(2), style.Padding(3, 0)).Children(func() {
+		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+			dot(col)
+			clip(ui.Text(string(cond.Type)).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.ink))).Style(style.Width(168), style.NoShrink(true)).Tooltip(string(cond.Type))
+			ui.Text(string(cond.Status)).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(p.mute), style.Width(48), style.NoShrink(true))
 			// 状况是什么时候翻的：悬停看完整时间。
-			ui.Text(c, age).FontSize(12).FontFeatures("tnum").TextColor(p.ink2).Width(64).Shrink(0).Tooltip(exactTime(&cond.LastTransitionTime))
+			ui.Text(age).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(p.ink2), style.Width(64), style.NoShrink(true)).Tooltip(exactTime(&cond.LastTransitionTime))
 			if cond.Reason != "" {
-				ui.Row(c).Grow(1).MinWidth(0).ClipX().Children(func() {
-					tag(c, p, cond.Reason, col).Tooltip(cond.Reason)
+				ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.ClipX)).Children(func() {
+					tag(p, cond.Reason, col).Tooltip(cond.Reason)
 				})
 			}
 		})
 		if cond.Message != "" {
-			ui.Text(c, cond.Message).FontSize(11.5).TextColor(p.mute).MaxLines(1).Ellipsis("…").Tooltip(cond.Message).Padding(0, 0, 0, 20)
+			ui.Text(cond.Message).Style(style.FontSize(11.5), style.TextColor(p.mute), style.MaxLines(1), style.Ellipsis("…"), style.Padding(0, 0, 0, 20)).Tooltip(cond.Message)
 		}
 	})
 }
 
 // podOwnership 是归属：谁创建的它（控制器）、标签和注解。
-func (a *app) podOwnership(c *ui.Context, p *pal, pod *corev1.Pod) {
+func (a *app) podOwnership(p *pal, pod *corev1.Pod) {
+	c := ui.Current()
 	if len(pod.OwnerReferences) == 0 && len(pod.Labels) == 0 && len(pod.Annotations) == 0 && pod.UID == "" && pod.ResourceVersion == "" {
 		return
 	}
-	card(c, p, i18n.T("所属控制器与元数据"), func() {
+	card(p, i18n.T("所属控制器与元数据"), func() {
 		for _, ref := range pod.OwnerReferences {
 			label := ref.Kind + " / " + ref.Name
 			if ref.Kind == "ReplicaSet" || ref.Kind == "Deployment" {
-				kvLink(c, p, i18n.T("控制器"), label, i18n.T("查看部署"), func() { a.openPage("/deployments") })
+				kvLink(p, i18n.T("控制器"), label, i18n.T("查看部署"), func() { a.openPage("/deployments") })
 			} else {
-				kvLine(c, p, i18n.T("控制器"), label)
+				kvLine(p, i18n.T("控制器"), label)
 			}
 		}
 		if pod.UID != "" {
-			kvLine(c, p, "UID", string(pod.UID))
+			kvLine(p, "UID", string(pod.UID))
 		}
 		if pod.ResourceVersion != "" {
-			kvLine(c, p, i18n.T("资源版本"), pod.ResourceVersion)
+			kvLine(p, i18n.T("资源版本"), pod.ResourceVersion)
 		}
 		if manager := pod.Labels["app.kubernetes.io/managed-by"]; manager != "" {
-			kvLine(c, p, i18n.T("管理工具"), manager)
+			kvLine(p, i18n.T("管理工具"), manager)
 		}
 		if len(pod.Labels) > 0 {
-			subhead(c, p, i18n.T("标签"))
-			ui.Row(c).Wrap().Gap(6).Children(func() {
+			subhead(p, i18n.T("标签"))
+			ui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
 				for _, k := range sortedKeys(pod.Labels) {
 					v := pod.Labels[k]
 					pair := k + "=" + v
 					// Shrink(1)：ButtonBase 默认 Shrink(0)，超长芯片不能收缩会整块顶出卡片；
 					// 配合 SingleLine 的键值，放不下就按内容比例省略。
-					chip := ui.ButtonBase(c).Row().Shrink(1).Gap(4).Padding(3, 8).Radius(6).Background(p.paper2).Border(1, p.hair).
-						AlignItems(ui.Center).Tooltip(i18n.T("点击复制 ") + pair).OnClick(func() {
+					chip := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Shrink(1), style.Gap(4), style.Padding(3, 8), style.Radius(6), style.Background(p.paper2), style.BorderWidth(1), style.BorderColor(p.hair), style.Align(style.Center)).Tooltip(i18n.T("点击复制 ") + pair).OnClick(func() {
+						defer refreshView()
 						c.WriteClipboard(pair)
 						a.notice = i18n.T("已复制 ") + pair
 					})
-					if chip.Hovered() {
-						chip.BorderColor(p.mute)
-					}
+					chip.Style(style.Hover(style.BorderColor(p.mute)))
 					chip.Children(func() {
 						// SingleLine 而不是 NoWrap：超长的键或值要能省略，
 						// NoWrap 的最低宽度是整行，放不下会把整块芯片顶出卡片。
-						ui.Text(c, k).FontSize(11.5).TextColor(p.mute).SingleLine()
-						ui.Text(c, "=").FontSize(11).TextColor(p.mute.Alpha(.6)).NoWrap()
-						ui.Text(c, v).FontSize(11.5).FontWeight(500).TextColor(p.ink).SingleLine()
+						ui.Text(k).Style(style.FontSize(11.5), style.TextColor(p.mute), style.SingleLine(true))
+						ui.Text("=").Style(style.FontSize(11), style.TextColor(p.mute.Alpha(.6)), style.NoWrap(true))
+						ui.Text(v).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.ink), style.SingleLine(true))
 					})
 				}
 			})
 		}
 		if len(pod.Annotations) > 0 {
-			subhead(c, p, i18n.T("注解"))
+			subhead(p, i18n.T("注解"))
 			for _, k := range sortedKeys(pod.Annotations) {
 				value := pod.Annotations[k]
 				if k == "kubectl.kubernetes.io/last-applied-configuration" {
 					value = i18n.T("完整配置见 YAML")
 				}
-				kvLine(c, p, k, value)
+				kvLine(p, k, value)
 			}
 		}
 	})
 }
 
 // kvLink 是可点击跳转的一行键值。
-func kvLink(c *ui.Context, p *pal, k, v, tip string, onClick func()) {
-	ui.Row(c).Gap(12).Padding(2, 0).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, k).FontSize(12).TextColor(p.mute).WidthPercent(42).MaxWidth(230).Shrink(0).MaxLines(1).Ellipsis("…").Tooltip(k)
-		b := ui.ButtonBase(c).Row().Gap(4).AlignItems(ui.Center).Radius(4).Padding(1, 5).Margin(-1, -5).Grow(1).MinWidth(0).Justify(ui.Start).
-			Tooltip(tip).OnClick(onClick)
+func kvLink(p *pal, k, v, tip string, onClick func()) {
+	ui.Row().Style(style.Gap(12), style.Padding(2, 0), style.Align(style.Center)).Children(func() {
+		ui.Text(k).Style(style.FontSize(12), style.TextColor(p.mute), style.Width(style.Percent(42)), style.MaxWidth(230), style.NoShrink(true), style.MaxLines(1), style.Ellipsis("…")).Tooltip(k)
+		b := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Radius(4), style.Padding(1, 5), style.Margin(-1, -5), style.Grow(1), style.MinWidth(0), style.Justify(style.Start)).
+			Tooltip(tip).OnClick(change(onClick))
 		col := p.ink
-		if b.Hovered() {
-			b.Background(p.hover)
-			col = p.accent
-		}
+		b.Style(style.Hover(style.Background(p.hover), style.TextColor(p.accent)))
 		b.Children(func() {
 			// 同 factLink：SingleLine 才能把长名字缩进按钮里，MaxLines 的最低宽度是
 			// 最长单词，放不下会把箭头顶到卡片外。
-			ui.Text(c, orDash(v)).FontSize(12).FontFeatures("tnum").TextColor(col).SingleLine()
-			ui.Text(c, "↗").FontSize(10).TextColor(p.mute).NoWrap()
+			ui.Text(orDash(v)).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(col), style.SingleLine(true))
+			ui.Text("↗").Style(style.FontSize(10), style.TextColor(p.mute), style.NoWrap(true))
 		})
 	})
 }
@@ -2762,20 +2791,20 @@ func sortedKeys[V any](m map[string]V) []string {
 
 // kvLine 是一行「键：值」，值太长省略、悬停看全文。
 // 键列占卡片内容宽的四成多、最宽 230：卡片并排变窄时键值都还放得下。
-func kvLine(c *ui.Context, p *pal, k, v string) {
-	kvLineWithTip(c, p, k, v, k)
+func kvLine(p *pal, k, v string) {
+	kvLineWithTip(p, k, v, k)
 }
 
-func kvLineWithTip(c *ui.Context, p *pal, k, v, tip string) {
-	ui.Row(c).Gap(12).Padding(2, 0).AlignItems(ui.Baseline).Children(func() {
-		ui.Text(c, k).FontSize(12).TextColor(p.mute).WidthPercent(42).MaxWidth(230).Shrink(0).MaxLines(1).Ellipsis("…").Tooltip(tip)
-		ui.Text(c, orDash(v)).FontSize(12).FontFeatures("tnum").TextColor(p.ink).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").Tooltip(v)
+func kvLineWithTip(p *pal, k, v, tip string) {
+	ui.Row().Style(style.Gap(12), style.Padding(2, 0), style.Align(style.Baseline)).Children(func() {
+		ui.Text(k).Style(style.FontSize(12), style.TextColor(p.mute), style.Width(style.Percent(42)), style.MaxWidth(230), style.NoShrink(true), style.MaxLines(1), style.Ellipsis("…")).Tooltip(tip)
+		ui.Text(orDash(v)).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(p.ink), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…")).Tooltip(v)
 	})
 }
 
 // podConfig 是卷与配置：挂了哪些卷、挂在哪个容器的什么路径，环境变量引用了哪些
 // ConfigMap 和 Secret。只列来源名，不展示环境变量的值——那里面常有密钥。
-func (a *app) podConfig(c *ui.Context, p *pal, pod *corev1.Pod) {
+func (a *app) podConfig(p *pal, pod *corev1.Pod) {
 	var vols []corev1.Volume
 	for _, v := range pod.Spec.Volumes {
 		if !isServiceAccountToken(v) {
@@ -2786,7 +2815,7 @@ func (a *app) podConfig(c *ui.Context, p *pal, pod *corev1.Pod) {
 	if len(vols) == 0 && len(envs) == 0 {
 		return
 	}
-	card(c, p, i18n.T("卷与配置"), func() {
+	card(p, i18n.T("卷与配置"), func() {
 		for _, v := range vols {
 			src := volumeSource(v)
 			mounts := strings.Join(volumeMounts(*pod, v.Name), "  ")
@@ -2797,16 +2826,16 @@ func (a *app) podConfig(c *ui.Context, p *pal, pod *corev1.Pod) {
 				} else {
 					kindIdx, query = 1, v.Secret.SecretName
 				}
-				kvLink(c, p, src, mounts, i18n.T("前往配置页查看 ")+query, func() {
+				kvLink(p, src, mounts, i18n.T("前往配置页查看 ")+query, func() {
 					a.openPage("/config")
 					a.loadBrowser("/config", catalogPages["/config"].kinds[kindIdx], pod.Namespace, query)
 				})
 			} else {
-				kvLine(c, p, src, mounts)
+				kvLine(p, src, mounts)
 			}
 		}
 		if len(envs) > 0 {
-			kvLine(c, p, i18n.T("环境变量引用"), strings.Join(envs, " · "))
+			kvLine(p, i18n.T("环境变量引用"), strings.Join(envs, " · "))
 		}
 	})
 }
@@ -2897,7 +2926,7 @@ func podContainers(pod corev1.Pod) []corev1.Container {
 }
 
 // podScheduling 是调度与运行时参数：平时不看，排查调度问题才需要。
-func podScheduling(c *ui.Context, p *pal, pod *corev1.Pod) {
+func podScheduling(p *pal, pod *corev1.Pod) {
 	s := pod.Spec
 	prio := ""
 	if s.PriorityClassName != "" {
@@ -2909,16 +2938,16 @@ func podScheduling(c *ui.Context, p *pal, pod *corev1.Pod) {
 	if s.TerminationGracePeriodSeconds != nil {
 		grace = strconv.FormatInt(*s.TerminationGracePeriodSeconds, 10) + i18n.T(" 秒")
 	}
-	card(c, p, i18n.T("调度"), func() {
-		ui.Column(c).Gap(12).Children(func() {
-			factRow(c, func() {
-				fact(c, p, i18n.T("调度器"), s.SchedulerName, p.ink)
-				fact(c, p, i18n.T("优先级"), prio, p.ink)
-				fact(c, p, i18n.T("DNS 策略"), string(s.DNSPolicy), p.ink)
-				fact(c, p, i18n.T("终止宽限期"), grace, p.ink)
+	card(p, i18n.T("调度"), func() {
+		ui.Column().Style(style.Gap(12)).Children(func() {
+			factRow(func() {
+				fact(p, i18n.T("调度器"), s.SchedulerName, p.ink)
+				fact(p, i18n.T("优先级"), prio, p.ink)
+				fact(p, i18n.T("DNS 策略"), string(s.DNSPolicy), p.ink)
+				fact(p, i18n.T("终止宽限期"), grace, p.ink)
 			})
 			if s.RuntimeClassName != nil {
-				kvLine(c, p, i18n.T("运行时类"), *s.RuntimeClassName)
+				kvLine(p, i18n.T("运行时类"), *s.RuntimeClassName)
 			}
 			var hosts []string
 			if s.HostNetwork {
@@ -2931,13 +2960,13 @@ func podScheduling(c *ui.Context, p *pal, pod *corev1.Pod) {
 				hosts = append(hosts, "IPC")
 			}
 			if len(hosts) > 0 {
-				kvLine(c, p, i18n.T("与宿主机共享的命名空间"), strings.Join(hosts, " / "))
+				kvLine(p, i18n.T("与宿主机共享的命名空间"), strings.Join(hosts, " / "))
 			}
 			for _, k := range sortedKeys(s.NodeSelector) {
-				kvLine(c, p, i18n.T("节点标签要求 ")+k, s.NodeSelector[k])
+				kvLine(p, i18n.T("节点标签要求 ")+k, s.NodeSelector[k])
 			}
 			for _, t := range s.Tolerations {
-				kvLineWithTip(c, p, i18n.T("节点污点容忍规则"), tolerationText(t), tolerationHint(t))
+				kvLineWithTip(p, i18n.T("节点污点容忍规则"), tolerationText(t), tolerationHint(t))
 			}
 		})
 	})
@@ -3002,22 +3031,26 @@ const diagnosticInset = 20
 // panelNote 是面板里只有一句话可说的时候：居中的一行字。
 // Grow(1) 而不是 Fill()：Fill 的基准高度是整个父容器，会把上面的滚动区压扁，
 // 切页签时整页上跳；Grow 按内容算，多余的空白照吃。
-func panelNote(c *ui.Context, p *pal, s string, col ui.Color) {
-	ui.Column(c).FillWidth().Grow(1).Children(func() {
-		ui.Text(c, s).FontSize(12.5).TextColor(col).Padding(40, 0).TextAlign(ui.Center).FillWidth()
+func panelNote(p *pal, s string, col style.Color) {
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
+		ui.Text(s).Style(style.FontSize(12.5), style.TextColor(col), style.Padding(40, 0), style.TextAlign(style.Center), style.Width(style.Fill))
 	})
 }
 
 // filteredLogs 是要显示的日志行，默认最新的在前，可切换为正序（便于阅读堆栈）。
 func (a *app) filteredLogs(text string) []string {
-	q := strings.ToLower(a.logSearch)
+	return filterLogLines(text, a.logSearch, a.logLevel, a.logChronological)
+}
+
+func filterLogLines(text, search string, level int, chronological bool) []string {
+	q := strings.ToLower(search)
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	if !a.logChronological {
+	if !chronological {
 		slices.Reverse(lines)
 	}
 	out := lines[:0]
 	for _, ln := range lines {
-		if a.logLevel == 1 && !isWarnLine(ln) {
+		if level == 1 && !isWarnLine(ln) {
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(ln), q) {
@@ -3030,30 +3063,9 @@ func (a *app) filteredLogs(text string) []string {
 
 const allLogContainers = "全部容器"
 
-func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
-	var pod corev1.Pod
-	for i := range a.pods {
-		if a.pods[i].Namespace == ns && a.pods[i].Name == podName {
-			pod = a.pods[i]
-			break
-		}
-	}
-	containers := make([]string, 0, len(pod.Spec.InitContainers)+len(pod.Spec.Containers)+len(pod.Spec.EphemeralContainers))
-	for _, container := range pod.Spec.InitContainers {
-		if !slices.Contains(containers, container.Name) {
-			containers = append(containers, container.Name)
-		}
-	}
-	for _, container := range pod.Spec.Containers {
-		if !slices.Contains(containers, container.Name) {
-			containers = append(containers, container.Name)
-		}
-	}
-	for _, ct := range pod.Spec.EphemeralContainers {
-		if !slices.Contains(containers, ct.Name) {
-			containers = append(containers, ct.Name)
-		}
-	}
+func (a *app) logPanel(p *pal, ns, podName string) {
+	c := ui.Current()
+	containers := logContainers(a.resources.podByKey(ns + "/" + podName))
 	options := containers
 	if len(containers) > 1 {
 		options = append([]string{allLogContainers}, containers...)
@@ -3063,65 +3075,54 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 		a.logCache = podDetailCache{}
 	}
 	aggregated := a.logContainer == allLogContainers && len(containers) > 1
-	var logText string
-	var logErr error
-	if aggregated {
-		logText, logErr = a.podAllLogs(ns, podName, containers)
-	} else {
-		logText, logErr = a.podLogs(ns, podName, a.logContainer)
-	}
-	var lines []string
-	if logErr == nil && logText != "" {
-		lines = a.filteredLogs(logText)
-	}
-	ui.Row(c).Gap(10).Padding(10, diagnosticInset, 10, diagnosticInset).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).
-		AlignItems(ui.Center).Shrink(0).Children(func() {
+	source := a.logSource(ns, podName, containers, aggregated)
+	query := ui.NewSignal(a.logSearch)
+	level := ui.NewSignal(a.logLevel)
+	chronological := ui.NewSignal(a.logChronological)
+	lines := ui.NewMemoFunc(func() []string {
+		text := source.Get().text
+		if text == "" {
+			return nil
+		}
+		return filterLogLines(text, query.Get(), level.Get(), chronological.Get())
+	}, slices.Equal[[]string])
+	ui.Row().Style(style.Gap(10), style.Padding(10, diagnosticInset, 10, diagnosticInset), style.BorderColor(p.hair2), style.Align(style.Center), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		if len(options) > 1 {
 			selected := a.logContainer
-			if dropDown(c, p, &selected, options, i18n.T("日志容器")).Changed() {
+			dropDown(p, &selected, options, i18n.T("日志容器")).OnChange(func() {
+				defer refreshView()
 				a.logContainer = selected
 				a.logCache = podDetailCache{}
+			})
+		}
+		signalSearchField(p, query, i18n.T("搜索日志"), i18n.T("搜索日志")).OnChange(func() { a.logSearch = query.Peek() })
+		signalSegments(p, level, i18n.T("全部"), i18n.T("仅警告/错误")).Label(i18n.T("日志级别")).OnChange(func() { a.logLevel = level.Peek() })
+		ui.Box().Style(style.Grow(1), style.MinWidth(0))
+		ui.Dynamic(func() {
+			orderLabel := i18n.T("最新在前")
+			if chronological.Get() {
+				orderLabel = i18n.T("最早在前")
 			}
-		}
-		searchField(c, p, &a.logSearch, i18n.T("搜索日志"), i18n.T("搜索日志"))
-		seg(c, p, &a.logLevel, i18n.T("全部"), i18n.T("仅警告/错误")).Label(i18n.T("日志级别"))
-		ui.Box(c).Grow(1).MinWidth(0)
-		orderLabel := i18n.T("最新在前")
-		if a.logChronological {
-			orderLabel = i18n.T("最早在前")
-		}
-		if btn(c, p, orderLabel).Tooltip(i18n.T("切换日志排序")).Clicked() {
-			a.logChronological = !a.logChronological
-		}
-		if btn(c, p, i18n.T("复制")).Disabled(len(lines) == 0).Tooltip(i18n.T("复制当前显示的日志")).Clicked() {
-			c.WriteClipboard(formatLogsForCopy(lines, aggregated))
-			a.notice = fmt.Sprintf(i18n.T("已复制 %d 行日志"), len(lines))
+			btn(p, orderLabel).Tooltip(i18n.T("切换日志排序")).OnClick(func() {
+				a.logChronological = !chronological.Peek()
+				chronological.Set(a.logChronological)
+			})
+		})
+		btn(p, i18n.T("复制")).Disabled(func() bool { return len(lines.Get()) == 0 }).Tooltip(i18n.T("复制当前显示的日志")).OnClick(func() {
+			current := lines.Peek()
+			c.WriteClipboard(formatLogsForCopy(current, aggregated))
+			c.Toast(fmt.Sprintf(i18n.T("已复制 %d 行日志"), len(current)))
+		})
+	})
+	ui.DynamicOn(func() string { return source.Get().message }, func(msg string) {
+		if msg != "" {
+			panelNote(p, msg, p.signal)
 		}
 	})
-
-	switch {
-	case logErr != nil:
-		panelNote(c, p, i18n.T("读取日志失败：")+logErr.Error(), p.signal)
-		return
-	case logText == "":
-		panelNote(c, p, i18n.T("（无日志输出）"), p.mute)
-		return
-	}
-	hasTS := false
-	for _, ln := range lines {
-		_, body := splitLogContainer(ln, aggregated)
-		if ts, _, _ := parseLogLine(body); ts != "" {
-			hasTS = true
-			break
-		}
-	}
-	query := strings.TrimSpace(a.logSearch)
-	ui.List(c, &a.logState, len(lines), func(i int) { logLine(c, p, lines[i], query, hasTS, aggregated) }).
-		Grow(1).MinHeight(0).Padding(4, diagnosticInset, 16, diagnosticInset).Selectable().Children(func() {
-		if len(lines) == 0 {
-			ui.Text(c, i18n.T("没有符合条件的日志")).FontSize(12.5).TextColor(p.mute).Padding(40, 0).TextAlign(ui.Center).FillWidth()
-		}
+	ui.Show(func() bool { return source.Get().text != "" }, func() {
+		logRows(p, &a.logState, lines, query, chronological, aggregated)
+	}, func() {
+		ui.Show(func() bool { return source.Get().message == "" }, func() { panelNote(p, i18n.T("（无日志输出）"), p.mute) })
 	})
 }
 
@@ -3154,10 +3155,10 @@ func formatLogsForCopy(lines []string, aggregated bool) string {
 }
 
 // containerBadgeColor 为汇总日志里的容器名分配稳定且克制的区分色。
-func containerBadgeColor(p *pal, name string) ui.Color {
-	palette := []ui.Color{p.accent, p.good, p.warn, ui.Hex("#a78bfa")}
+func containerBadgeColor(p *pal, name string) style.Color {
+	palette := []style.Color{p.accent, p.good, p.warn, style.Hex("#a78bfa")}
 	if !p.dark {
-		palette[3] = ui.Hex("#7c3aed")
+		palette[3] = style.Hex("#7c3aed")
 	}
 	var h uint32 = 2166136261
 	for i := 0; i < len(name); i++ {
@@ -3187,7 +3188,7 @@ func isWarnLine(ln string) bool {
 }
 
 // logLine 是一行日志：时间淡掉，级别着色，汇总模式下左侧带容器来源列，正文支持搜索高亮。
-func logLine(c *ui.Context, p *pal, ln, query string, showTS, aggregated bool) {
+func logLine(p *pal, ln, query string, showTS, aggregated bool) {
 	container, body := splitLogContainer(ln, aggregated)
 	ts, level, msg := parseLogLine(body)
 	tagCol := p.mute
@@ -3198,40 +3199,40 @@ func logLine(c *ui.Context, p *pal, ln, query string, showTS, aggregated bool) {
 	case "WARN", "WARNING":
 		tagCol, textCol = p.warn, p.warn
 	}
-	ui.Row(c).Gap(12).Padding(5, 4).BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).AlignItems(ui.Baseline).Children(func() {
+	ui.Row().Style(style.Gap(12), style.Padding(5, 4), style.BorderColor(p.hair2), style.Align(style.Baseline), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		if aggregated {
 			col := containerBadgeColor(p, container)
-			clip(ui.Text(c, container).Font(codeFont).FontSize(11).FontWeight(600).TextColor(col)).
-				Width(116).Shrink(0).Tooltip(container)
+			clip(ui.Text(container).Style(style.Font(codeFont), style.FontSize(11), style.FontWeight(600), style.TextColor(col))).
+				Style(style.Width(116), style.NoShrink(true)).Tooltip(container)
 		}
 		if showTS {
-			ui.Text(c, ts).Font(codeFont).FontSize(11.5).FontFeatures("tnum").TextColor(p.mute).Width(112).Shrink(0)
+			ui.Text(ts).Style(style.Font(codeFont), style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.mute), style.Width(112), style.NoShrink(true))
 		}
 		if level != "" {
-			ui.Text(c, level).Font(codeFont).FontSize(11.5).FontWeight(700).TextColor(tagCol).Width(52).Shrink(0)
+			ui.Text(level).Style(style.Font(codeFont), style.FontSize(11.5), style.FontWeight(700), style.TextColor(tagCol), style.Width(52), style.NoShrink(true))
 		}
-		ui.RichText(c, highlightSpans(msg, query, textCol, p.accent)...).
-			Font(codeFont).FontSize(11.5).LineHeight(1.5).TextColor(textCol).Grow(1).Shrink(1).MinWidth(0)
+		ui.Spans(highlightSpans(msg, query, textCol, p.accent)).
+			Style(style.Font(codeFont), style.FontSize(11.5), style.LineHeight(1.5), style.TextColor(textCol), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 	})
 }
 
 // highlightSpans 把 s 按关键词（不区分大小写）切开，命中部分用 hi 着色加粗。
-func highlightSpans(s, query string, base, hi ui.Color) []ui.Span {
+func highlightSpans(s, query string, base, hi style.Color) []ui.Span {
 	if query == "" {
-		return []ui.Span{{Text: s, Color: base}}
+		return []ui.Span{{Text: s, Style: style.TextColor(base)}}
 	}
 	lower, q := strings.ToLower(s), strings.ToLower(query)
 	spans := []ui.Span{}
 	for start := 0; start <= len(s); {
 		i := strings.Index(lower[start:], q)
 		if i < 0 {
-			return append(spans, ui.Span{Text: s[start:], Color: base})
+			return append(spans, ui.Span{Text: s[start:], Style: style.TextColor(base)})
 		}
 		i += start
 		if i > start {
-			spans = append(spans, ui.Span{Text: s[start:i], Color: base})
+			spans = append(spans, ui.Span{Text: s[start:i], Style: style.TextColor(base)})
 		}
-		spans = append(spans, ui.Span{Text: s[i : i+len(q)], Color: hi, Weight: 700})
+		spans = append(spans, ui.Span{Text: s[i : i+len(q)], Style: style.Of(style.TextColor(hi), style.FontWeight(700))})
 		start = i + len(q)
 	}
 	return spans
@@ -3298,9 +3299,9 @@ func (a *app) cachedDetail(cache *podDetailCache, ns, name string, fetch func() 
 }
 
 // readContainerLogs 拉取单个容器的最近 500 行日志。
-func (a *app) readContainerLogs(ctx context.Context, ns, name, container string, timestamps bool) (string, error) {
+func readContainerLogs(ctx context.Context, client k8s.ClusterClient, ns, name, container string, timestamps bool) (string, error) {
 	tail := int64(500)
-	rc, err := a.client.PodLogs(ctx, ns, name, k8s.PodLogsOptions{
+	rc, err := client.PodLogs(ctx, ns, name, k8s.PodLogsOptions{
 		Container:  container,
 		TailLines:  &tail,
 		Timestamps: timestamps,
@@ -3322,19 +3323,6 @@ func (a *app) readContainerLogs(ctx context.Context, ns, name, container string,
 		}
 	}
 	return buf.String(), nil
-}
-
-// podLogs 拉取并缓存 Pod 日志文本（最近 500 行）。
-func (a *app) podLogs(ns, name string, selected ...string) (string, error) {
-	container := ""
-	if len(selected) > 0 {
-		container = selected[0]
-	}
-	return a.cachedDetail(&a.logCache, ns, name+"#"+container, func() (string, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		return a.readContainerLogs(ctx, ns, name, container, false)
-	})
 }
 
 // parseMergedLogTimestamp 提取 k8s RFC3339Nano 时间戳（或演示数据的 [HH:MM:SS.mmm]），
@@ -3362,93 +3350,80 @@ func parseMergedLogTimestamp(line string) (t time.Time, hasTime bool, display st
 
 // podAllLogs 并发拉取 Pod 所有容器的日志，按时间戳合并排序并在每行附加来源容器名。
 // 若部分容器尚未启动导致读取失败，只要仍有其他容器成功就展示已拉到的日志。
-func (a *app) podAllLogs(ns, name string, containers []string) (string, error) {
-	return a.cachedDetail(&a.logCache, ns, name+"#"+allLogContainers, func() (string, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		type fetchResult struct {
-			container string
-			text      string
-			err       error
-		}
-		results := make([]fetchResult, len(containers))
-		var wg sync.WaitGroup
-		for i, ct := range containers {
-			wg.Add(1)
-			go func(idx int, container string) {
-				defer wg.Done()
-				text, err := a.readContainerLogs(ctx, ns, name, container, true)
-				results[idx] = fetchResult{container: container, text: text, err: err}
-			}(i, ct)
-		}
-		wg.Wait()
+func podAllLogs(ctx context.Context, client k8s.ClusterClient, ns, name string, containers []string) (string, error) {
+	type fetchResult struct {
+		container string
+		text      string
+		err       error
+	}
+	results := make([]fetchResult, len(containers))
+	var wg sync.WaitGroup
+	for i, ct := range containers {
+		wg.Add(1)
+		go func(idx int, container string) {
+			defer wg.Done()
+			text, err := readContainerLogs(ctx, client, ns, name, container, true)
+			results[idx] = fetchResult{container: container, text: text, err: err}
+		}(i, ct)
+	}
+	wg.Wait()
 
-		type mergedLine struct {
-			container string
-			text      string
-			at        time.Time
-			hasTime   bool
-			order     int
+	type mergedLine struct {
+		container string
+		text      string
+		at        time.Time
+		hasTime   bool
+		order     int
+	}
+	var merged []mergedLine
+	var firstErr error
+	succeeded := 0
+	seq := 0
+	for _, res := range results {
+		if res.err != nil {
+			if firstErr == nil {
+				firstErr = res.err
+			}
+			continue
 		}
-		var merged []mergedLine
-		var firstErr error
-		succeeded := 0
-		seq := 0
-		for _, res := range results {
-			if res.err != nil {
-				if firstErr == nil {
-					firstErr = res.err
-				}
+		succeeded++
+		for _, raw := range strings.Split(strings.TrimRight(res.text, "\n"), "\n") {
+			if raw == "" {
 				continue
 			}
-			succeeded++
-			for _, raw := range strings.Split(strings.TrimRight(res.text, "\n"), "\n") {
-				if raw == "" {
-					continue
-				}
-				at, hasTime, display := parseMergedLogTimestamp(raw)
-				merged = append(merged, mergedLine{
-					container: res.container,
-					text:      display,
-					at:        at,
-					hasTime:   hasTime,
-					order:     seq,
-				})
-				seq++
-			}
+			at, hasTime, display := parseMergedLogTimestamp(raw)
+			merged = append(merged, mergedLine{
+				container: res.container,
+				text:      display,
+				at:        at,
+				hasTime:   hasTime,
+				order:     seq,
+			})
+			seq++
 		}
-		if succeeded == 0 && firstErr != nil {
-			return "", firstErr
+	}
+	if succeeded == 0 && firstErr != nil {
+		return "", firstErr
+	}
+	sort.SliceStable(merged, func(i, j int) bool {
+		if merged[i].hasTime != merged[j].hasTime {
+			return merged[i].hasTime
 		}
-		sort.SliceStable(merged, func(i, j int) bool {
-			if merged[i].hasTime != merged[j].hasTime {
-				return merged[i].hasTime
-			}
-			if merged[i].hasTime && !merged[i].at.Equal(merged[j].at) {
-				return merged[i].at.Before(merged[j].at)
-			}
-			return merged[i].order < merged[j].order
-		})
-		var sb strings.Builder
-		for i, item := range merged {
-			if i > 0 {
-				sb.WriteByte('\n')
-			}
-			sb.WriteString(item.container)
-			sb.WriteByte('\t')
-			sb.WriteString(item.text)
+		if merged[i].hasTime && !merged[i].at.Equal(merged[j].at) {
+			return merged[i].at.Before(merged[j].at)
 		}
-		return sb.String(), nil
+		return merged[i].order < merged[j].order
 	})
-}
-
-// podYAMLText 拉取并缓存 Pod 的 YAML 清单。
-func (a *app) podYAMLText(ns, name string) (string, error) {
-	return a.cachedDetail(&a.yamlCache, ns, name, func() (string, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		return a.client.PodYAML(ctx, ns, name)
-	})
+	var sb strings.Builder
+	for i, item := range merged {
+		if i > 0 {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(item.container)
+		sb.WriteByte('\t')
+		sb.WriteString(item.text)
+	}
+	return sb.String(), nil
 }
 
 // yamlSpans 把一行 YAML 拆成带颜色的 span：键名蓝色，带内容块的键加粗；冒号和
@@ -3470,7 +3445,7 @@ func yamlSpans(line string, p *pal) []ui.Span {
 	}
 	// 列表项「- 」：空格跟着横线走。
 	if d := yamlDash(body); d > 0 {
-		spans = append(spans, ui.Span{Text: body[:d], Color: p.mute})
+		spans = append(spans, ui.Span{Text: body[:d], Style: style.TextColor(p.mute)})
 		body = body[d:]
 	}
 	// 键值：第一个引号外的「键:」之前为键；冒号和它后面的空格淡化，不染色到值。
@@ -3480,15 +3455,15 @@ func yamlSpans(line string, p *pal) []ui.Span {
 		if val == "" || isYAMLBlock(val) {
 			weight = 600 // 值空着：内容块跟在下面
 		}
-		spans = append(spans, ui.Span{Text: body[:colon], Color: p.key, Weight: weight},
-			ui.Span{Text: ":" + rest[:len(rest)-len(val)], Color: p.mute})
+		spans = append(spans, ui.Span{Text: body[:colon], Style: style.Of(style.TextColor(p.key), style.FontWeight(style.Weight(weight)))},
+			ui.Span{Text: ":" + rest[:len(rest)-len(val)], Style: style.TextColor(p.mute)})
 		body = val
 	}
 	if body != "" {
 		spans = append(spans, yamlValueSpan(body, p))
 	}
 	if tail != "" {
-		spans = append(spans, ui.Span{Text: tail, Color: p.mute})
+		spans = append(spans, ui.Span{Text: tail, Style: style.TextColor(p.mute)})
 	}
 	return spans
 }
@@ -3543,13 +3518,13 @@ func yamlValueSpan(v string, p *pal) ui.Span {
 	s := ui.Span{Text: v}
 	switch {
 	case yamlQuoted(v):
-		s.Color = p.good
+		s.Style = style.TextColor(p.good)
 	case strings.EqualFold(v, "true"), strings.EqualFold(v, "false"), strings.EqualFold(v, "null"), v == "~":
-		s.Color = p.signal
+		s.Style = style.TextColor(p.signal)
 	case isYAMLNumber(v):
-		s.Color = p.warn
+		s.Style = style.TextColor(p.warn)
 	case isYAMLBlock(v):
-		s.Color = p.mute
+		s.Style = style.TextColor(p.mute)
 	}
 	return s
 }
@@ -3661,21 +3636,28 @@ func yamlLineNumWidth(total int) float32 {
 // yamlView 渲染 YAML：等宽字体，可以选中复制。左侧是不可选中的行号与折叠槽：
 // 已展开的折叠箭头平时隐藏，悬停当前行或键盘聚焦时显现；已收起节点常驻显示，
 // 并带可点击的「⋯ N 行」胶囊。query 非空时是搜索结果，全部平铺、不显示行号和折叠。
-func (a *app) yamlView(c *ui.Context, p *pal, y, query string) {
+func (a *app) yamlView(p *pal, y, query string) {
 	ls := yamlTree(y)
 	query = strings.ToLower(strings.TrimSpace(query))
 	numW := float32(0)
 	if query == "" {
 		numW = yamlLineNumWidth(len(ls))
 	}
-	ui.ScrollBoth(c).Grow(1).MinHeight(0).MinWidth(0).Padding(8, diagnosticInset, 16, diagnosticInset).Selectable().Children(func() {
+	scrollKey := "pod/yaml"
+	if a.browser != nil {
+		scrollKey = "catalog/yaml"
+	}
+	if query != "" {
+		scrollKey += "/search"
+	}
+	a.pageScroll(scrollKey).Style(style.Overflow(style.ScrollBoth), style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Padding(8, diagnosticInset, 16, diagnosticInset)).Selectable().Children(func() {
 		// 折叠箭头是一组：Tab 进出一次，上下键在箭头之间移动；MinWidthPercent(100) 让行悬停高亮横贯整页。
-		ui.Column(c).MinWidthPercent(100).FocusGroup(ui.Vertical).Children(func() { a.yamlNodes(c, p, ls, "", 0, len(ls), query, numW) })
+		ui.Column().Style(style.MinWidth(style.Percent(100))).FocusGroup(ui.Vertical).Children(func() { a.yamlNodes(p, ls, "", 0, len(ls), query, numW) })
 	})
 }
 
 // yamlNodes 渲染 lo 到 hi 之间的行；path 是它们所在节点的路径。
-func (a *app) yamlNodes(c *ui.Context, p *pal, ls []yamlLine, path string, lo, hi int, query string, numW float32) {
+func (a *app) yamlNodes(p *pal, ls []yamlLine, path string, lo, hi int, query string, numW float32) {
 	seq := 0 // 没有键名的行（列表项等）在路径里用序号
 	for i := lo; i < hi; i = ls[i].block {
 		name := ls[i].key
@@ -3683,130 +3665,126 @@ func (a *app) yamlNodes(c *ui.Context, p *pal, ls []yamlLine, path string, lo, h
 			name = strconv.Itoa(seq)
 			seq++
 		}
-		a.yamlRow(c, p, ls, i, path+"/"+name, query, numW)
+		a.yamlRow(p, ls, i, path+"/"+name, query, numW)
 	}
 }
 
 // yamlRow 渲染一行：左侧是行号与折叠槽（展开态悬停显示、收起态常驻），右侧是正文；
 // 整行悬停有极淡高亮，把左侧折叠槽与深缩进键连成一条视觉线。
-func (a *app) yamlRow(c *ui.Context, p *pal, ls []yamlLine, i int, path string, query string, numW float32) {
+func (a *app) yamlRow(p *pal, ls []yamlLine, i int, path string, query string, numW float32) {
 	ln, end := ls[i], ls[i].block
 	// 只有搜索之外的、内容够多的块才给箭头：搜索结果不成结构，一两行的块折叠了也省不了什么。
 	branch := query == "" && end-i-1 >= yamlFoldMin
-	var progress float32
-	open := a.yamlOpen(path)
-	c.Key(i)
-	row := ui.Row(c).AlignItems(ui.Stretch).Radius(4)
-	rowHover := row.Hovered()
-	if rowHover {
-		row.Background(p.hover.Alpha(.6))
+	var expanded *ui.Signal[bool]
+	var motion *ui.Animated
+	if branch {
+		open := a.yamlOpen(path)
+		expanded = ui.NewSignal(*open)
+		ui.Watch(expanded.Get, func(on, _ bool) {
+			if *open != on {
+				*open = on
+				bump(a.mainView.folds)
+			}
+		})
+		motion = ui.AnimateTo(func() float32 { return fraction(expanded.Get()) }, ui.Animation{Duration: yamlFoldDuration, Ease: ui.EaseInOut})
 	}
+
+	row := ui.Row().Style(style.Align(style.Stretch), style.Radius(4))
+	rowHover := hoverSignal(row)
+	row.Style(style.Hover(style.Background(p.hover.Alpha(.6))))
 	row.Children(func() {
 		if numW > 0 {
-			numCol := p.mute.Alpha(.45)
-			if rowHover || (branch && !*open) {
-				numCol = p.mute
+			numCol := func() style.Color {
+				if rowHover.Get() || branch && !expanded.Get() {
+					return p.mute
+				}
+				return p.mute.Alpha(.45)
 			}
-			ui.Text(c, strconv.Itoa(i+1)).Font(codeFont).FontSize(10.5).LineHeight(1.65).FontFeatures("tnum").
-				TextColor(numCol).Width(numW).Padding(0, 6, 0, 2).TextAlign(ui.End).Shrink(0).Unselectable()
+			ui.Text(strconv.Itoa(i+1)).Style(style.Font(codeFont), style.FontSize(10.5), style.LineHeight(1.65), style.FontFeatures("tnum"), style.TextColor(numCol), style.Width(numW), style.Padding(0, 6, 0, 2), style.TextAlign(style.End), style.NoShrink(true)).Unselectable()
 		}
-		gutter := ui.Row(c).Width(yamlGutter).Shrink(0).AlignItems(ui.Stretch).Justify(ui.Center)
+		gutter := ui.Row().Style(style.Width(yamlGutter), style.NoShrink(true), style.Align(style.Stretch), style.Justify(style.Center))
 		if numW > 0 {
-			gutter.Margin(0, 10, 0, 0).Padding(0, 3, 0, 0).BorderWidth(0, 1, 0, 0).BorderColor(p.hair2)
+			gutter.Style(style.Margin(0, 10, 0, 0), style.Padding(0, 3, 0, 0), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.hair2))
 		}
 		gutter.Children(func() {
 			if !branch {
 				return
 			}
-			c.Key(path)
-			tr := ui.CollapsibleBase(c, open).Trigger.Grow(1).Radius(4).Center().Label(strings.TrimSpace(ln.text))
-			if *open {
-				if tr.Shortcut(0, ui.KeyLeft) {
-					*open = false
-				}
-			} else if tr.Shortcut(0, ui.KeyRight) {
-				*open = true
-			}
-			var target float32
-			if *open {
-				target = 1
-			}
-			progress = tr.AnimateTo("折叠", target, ui.Animation{Duration: yamlFoldDuration, Ease: ui.EaseInOut})
-			show := progress < 1 || !*open || rowHover || tr.Hovered() || tr.Focused()
-			col := p.mute.Alpha(0)
-			switch {
-			case !*open:
-				col = p.accent
-			case tr.Focused():
-				col = p.accent
-			case tr.Hovered():
-				col = p.ink
-			case rowHover:
-				col = p.mute.Alpha(.85)
-			default:
-				col = p.accent.Alpha(1 - progress)
-			}
-			if tr.Hovered() {
-				tr.Background(p.hair2)
-			}
-			if show {
-				tr.Children(func() {
-					// 收起时指向右，随展开进度转向下；小巧纤细圆角，减少多节点视觉噪音。
-					ui.Box(c).Size(10, 10).Rotate(90 * progress).Draw(func(pt *ui.Painter, r ui.Rect) {
-						chev := new(ui.Path).
-							MoveTo(r.X+3.4, r.Y+2.3).
-							LineTo(r.X+6.8, r.Y+5.0).
-							LineTo(r.X+3.4, r.Y+7.7).
-							Cap(ui.RoundCap).Join(ui.RoundJoin)
-						pt.StrokePath(chev, 1.3, col)
-					})
+
+			tr := ui.CollapsibleBase(expanded).Trigger.Style(style.Grow(1), style.Radius(4), style.Align(style.Center), style.Justify(style.Center)).Label(strings.TrimSpace(ln.text))
+			tr.OnShortcut(0, ui.KeyLeft, func() { expanded.Set(false) }).OnShortcut(0, ui.KeyRight, func() { expanded.Set(true) })
+			tr.Style(style.Hover(style.Background(p.hair2))).Children(func() {
+				ui.Dynamic(func() {
+					progress := motion.Get()
+					show := progress < 1 || !expanded.Get() || rowHover.Get() || tr.Focused()
+					col := p.mute.Alpha(0)
+					switch {
+					case !expanded.Get():
+						col = p.accent
+					case tr.Focused():
+						col = p.ink
+					case rowHover.Get():
+						col = p.mute.Alpha(.85)
+					default:
+						col = p.accent.Alpha(1 - progress)
+					}
+					if show {
+						// 收起时指向右，随展开进度转向下；小巧纤细圆角，减少多节点视觉噪音。
+						ui.Box().Style(style.Width(10), style.Height(10), style.Rotate(90*progress)).Draw(func(pt *ui.Painter, r ui.Rect) {
+							chev := new(ui.Path).
+								MoveTo(r.X+3.4, r.Y+2.3).
+								LineTo(r.X+6.8, r.Y+5.0).
+								LineTo(r.X+3.4, r.Y+7.7).
+								Cap(ui.RoundCap).Join(ui.RoundJoin)
+							pt.StrokePath(chev, 1.3, col)
+						})
+					}
 				})
-			}
+			})
 		})
 		spans := yamlSpans(ln.text, p)
 		if ln.verbatim {
-			spans = []ui.Span{{Text: ln.text, Color: p.good}}
+			spans = []ui.Span{{Text: ln.text, Style: style.TextColor(p.good)}}
 		}
 		if query != "" {
 			spans = yamlHits(spans, query, p)
 		}
-		ui.RichText(c, spans...).Font(codeFont).FontSize(11.5).LineHeight(1.5).TextColor(p.ink2).SingleLine()
-		if branch && (!*open || progress < 1) {
-			// 胶囊不加上下外边距并限高至行高以内，避免不同平台字体下显隐时撑高标题行。
-			pill := ui.Row(c).Height(17).Margin(0, 0, 0, 8).Padding(0, 6).Radius(4).Background(p.paper2).Border(1, p.hair).
-				AlignItems(ui.Center).Opacity(1 - progress).Unselectable().Tooltip(i18n.T("点击展开"))
-			pillCol := p.mute
-			if pill.Hovered() {
-				pill.Background(p.active).BorderColor(p.accent.Alpha(.45))
-				pillCol = p.accent
-			}
-			if pill.Clicked() {
-				*open = true
-			}
-			pill.Children(func() {
-				ui.RichText(c, ui.Span{Text: fmt.Sprintf(i18n.T("⋯ %d 行"), end-i-1)}).
-					FontSize(10.5).LineHeight(1.4).TextColor(pillCol).SingleLine().Unselectable()
-			})
+		ui.Spans(spans).Style(style.Font(codeFont), style.FontSize(11.5), style.LineHeight(1.5), style.TextColor(p.ink2), style.SingleLine(true))
+		if !branch {
+			return
 		}
+		ui.Show(func() bool { return !expanded.Get() || motion.Get() < 1 }, func() {
+			// 胶囊不加上下外边距并限高至行高以内，避免不同平台字体下显隐时撑高标题行。
+			pill := ui.Row().Style(style.Height(17), style.Margin(0, 0, 0, 8), style.Padding(0, 6), style.Radius(4), style.Background(p.paper2), style.BorderWidth(1), style.BorderColor(p.hair), style.Align(style.Center), style.Opacity(func() float32 { return 1 - motion.Get() })).Unselectable().Tooltip(i18n.T("点击展开"))
+			pillCol := p.mute
+			pill.Style(style.Hover(style.Background(p.active), style.BorderColor(p.accent.Alpha(.45))))
+			pill.OnClick(func() { expanded.Set(true) })
+			pill.Children(func() {
+				ui.RichText(func() { ui.Textf(i18n.T("⋯ %d 行"), end-i-1) }).
+					Style(style.FontSize(10.5), style.LineHeight(1.4), style.TextColor(pillCol), style.SingleLine(true)).Unselectable()
+			})
+		})
 	})
 	switch {
 	case end > i+1 && !branch:
 		// 没有箭头（搜索结果，或内容太少）：内容块直接跟在这一行下面。
-		a.yamlNodes(c, p, ls, path, i+1, end, query, numW)
+		a.yamlNodes(p, ls, path, i+1, end, query, numW)
 	case branch:
-		if *open || progress > 0 {
-			// 内层始终按正文自然高度排版，只改变外层裁剪高度，避免文字跟着滑动。
-			c.Key("yaml-panel-" + strconv.Itoa(i))
-			clip := ui.Column(c).Shrink(0)
+		ui.Show(func() bool { return expanded.Get() || motion.Get() > 0 }, func() {
+			clip := ui.Column().Style(style.NoShrink(true), style.Overflow(style.ClipY))
 			clip.Children(func() {
-				body := ui.Column(c).Shrink(0)
-				body.Children(func() { a.yamlNodes(c, p, ls, path, i+1, end, query, numW) })
-				if progress < 1 {
-					clip.ClipY().Height(body.Bounds().H * progress)
-					body.Opacity(progress)
-				}
+				body := ui.Column().Style(style.NoShrink(true), ui.LiveOpacity(motion))
+				body.Children(func() { a.yamlNodes(p, ls, path, i+1, end, query, numW) })
+				size := body.Size()
+				clip.Style(style.Dynamic(func() style.Attr {
+					progress := motion.Get()
+					if progress >= 1 {
+						return style.Attr{}
+					}
+					return style.Height(size.Get().Height * progress)
+				}))
 			})
-		}
+		})
 	}
 }
 
@@ -3814,12 +3792,14 @@ func (a *app) yamlRow(c *ui.Context, p *pal, ls []yamlLine, i int, path string, 
 func yamlHits(spans []ui.Span, query string, p *pal) []ui.Span {
 	out := make([]ui.Span, 0, 2*len(spans))
 	for _, s := range spans {
-		for _, part := range highlightSpans(s.Text, query, s.Color, s.Color) {
+		for _, part := range highlightSpans(s.Text, query, style.Resolve(s.Style).TextColor(), style.Resolve(s.Style).TextColor()) {
 			// highlightSpans 把命中段的字重记为 700，这里换成底色。
-			if part.Weight == 700 {
-				part.Background, part.Radius = p.accent.Alpha(.28), 3
+			if style.Resolve(part.Style).FontWeight() == 700 {
+				part.Style = style.Of(s.Style, style.Background(p.accent.Alpha(.28)), style.Radius(3))
+			} else {
+				part.Style = s.Style
 			}
-			part.Weight = s.Weight
+
 			out = append(out, part)
 		}
 	}
@@ -3828,23 +3808,30 @@ func yamlHits(spans []ui.Span, query string, p *pal) []ui.Span {
 
 // yamlPanel 是 Pod 的 YAML：等宽字体，可以选中复制，也支持编辑、规范检查与 kubectl apply。
 // ⌘F 在工具栏原位展开查找框（不遮挡按钮），显示命中行数；Esc 关闭。
-func (a *app) yamlPanel(c *ui.Context, p *pal, ns, podName string) {
+func (a *app) yamlPanel(p *pal, ns, podName string) {
 	if a.yamlEdit.active && a.yamlEdit.key != ns+"/"+podName {
 		a.yamlEdit = podYAMLEditState{}
 	}
 	if a.yamlEdit.active {
-		a.yamlEditPanel(c, p, ns, podName)
+		a.yamlEditPanel(p, ns, podName)
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyF) {
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+		defer refreshView()
 		a.yamlFindOpen = true
-		a.yamlFindFocus.SelectAll()
-	}
-	y, yErr := a.podYAMLText(ns, podName)
-	if yErr != nil {
-		panelNote(c, p, i18n.T("读取 YAML 失败：")+yErr.Error(), p.signal)
+		a.yamlFindFocus = true
+	})
+	a.loadPodYAML(p, ns, podName)
+}
+
+func (a *app) yamlDocument(p *pal, ns, podName string, doc podDetailCache) {
+	c := ui.Current()
+	if doc.err != nil {
+		panelNote(p, i18n.T("读取 YAML 失败：")+doc.err.Error(), p.signal)
+		btn(p, i18n.T("重试")).OnClick(func() { a.yamlCache = podDetailCache{}; refreshView() })
 		return
 	}
+	y := doc.text
 	query := ""
 	if a.yamlFindOpen {
 		query = a.yamlSearch
@@ -3853,60 +3840,70 @@ func (a *app) yamlPanel(c *ui.Context, p *pal, ns, podName string) {
 	hits := countYAMLHits(y, query)
 	ls := yamlTree(y)
 	topPaths, allPaths := yamlBranchPaths(ls)
-	allCollapsed := len(topPaths) > 0
-	for _, path := range topPaths {
-		if *a.yamlOpen(path) {
-			allCollapsed = false
-			break
-		}
-	}
-	ui.Row(c).Gap(8).Padding(10, diagnosticInset, 10, diagnosticInset).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).
-		AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, "Pod YAML").FontSize(12).FontWeight(600).TextColor(p.mute).Grow(1).NoWrap()
+	ui.Row().Style(style.Gap(8), style.Padding(10, diagnosticInset, 10, diagnosticInset), style.BorderColor(p.hair2), style.Align(style.Center), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Text("Pod YAML").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.mute), style.Grow(1), style.NoWrap(true))
 		if a.yamlFindOpen {
-			searchField(c, p, &a.yamlSearch, i18n.T("搜索 YAML"), i18n.T("搜索 YAML")).Bind(&a.yamlFindFocus)
+			find := searchField(p, &a.yamlSearch, i18n.T("搜索 YAML"), i18n.T("搜索 YAML"))
+			if a.yamlFindFocus {
+				find.SetTextSelection(0, len([]rune(a.yamlSearch))).AutoFocus()
+				a.yamlFindFocus = false
+			}
 			if strings.TrimSpace(query) != "" {
-				ui.Text(c, fmt.Sprintf(i18n.T("命中 %d 行"), hits)).FontSize(11).FontFeatures("tnum").TextColor(p.mute).NoWrap()
+				ui.Textf(i18n.T("命中 %d 行"), hits).Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(p.mute), style.NoWrap(true))
 			}
-			if iconBtn(c, p, i18n.T("关闭查找"), func(col ui.Color) { ui.Text(c, "×").FontSize(16).TextColor(col) }).Tooltip(i18n.T("关闭查找 · Esc")).Clicked() {
+			iconBtn(p, i18n.T("关闭查找"), func(col style.Color) { ui.Text("×").Style(style.FontSize(16), style.TextColor(col)) }).Tooltip(i18n.T("关闭查找 · Esc")).OnClick(func() {
+				defer refreshView()
 				a.yamlFindOpen = false
-			}
+			})
 		} else {
 			if len(topPaths) > 0 {
-				foldLabel := i18n.T("全部收起")
-				if allCollapsed {
-					foldLabel = i18n.T("全部展开")
-				}
-				if btn(c, p, foldLabel).Clicked() {
-					if allCollapsed {
-						for _, path := range allPaths {
-							*a.yamlOpen(path) = true
-						}
-					} else {
-						for _, path := range topPaths {
-							*a.yamlOpen(path) = false
+				ui.Dynamic(func() {
+					a.mainView.folds.Get()
+					allCollapsed := len(topPaths) > 0
+					for _, path := range topPaths {
+						if *a.yamlOpen(path) {
+							allCollapsed = false
+							break
 						}
 					}
-				}
+					foldLabel := i18n.T("全部收起")
+					if allCollapsed {
+						foldLabel = i18n.T("全部展开")
+					}
+					btn(p, foldLabel).OnClick(func() {
+						defer refreshView()
+						if allCollapsed {
+							for _, path := range allPaths {
+								*a.yamlOpen(path) = true
+							}
+						} else {
+							for _, path := range topPaths {
+								*a.yamlOpen(path) = false
+							}
+						}
+					})
+				})
 			}
-			if btn(c, p, i18n.T("查找")).Tooltip(i18n.T("查找 · ⌘F")).Clicked() {
+			btn(p, i18n.T("查找")).Tooltip(i18n.T("查找 · ⌘F")).OnClick(func() {
+				defer refreshView()
 				a.yamlFindOpen = true
-				a.yamlFindFocus.SelectAll()
-			}
+				a.yamlFindFocus = true
+			})
 		}
-		if btn(c, p, i18n.T("复制 YAML")).Clicked() {
+		btn(p, i18n.T("复制 YAML")).OnClick(func() {
+			defer refreshView()
 			c.WriteClipboard(y)
 			a.notice = i18n.T("YAML 已复制")
-		}
-		btn(c, p, i18n.T("编辑")).Disabled(a.podAction.busy || a.yamlEdit.busy).Tooltip(i18n.T("编辑 Pod YAML 并通过 kubectl apply 应用")).OnClick(func() {
-			a.beginPodYAMLEdit(c, ns, podName, y)
+		})
+		btn(p, i18n.T("编辑")).Disabled(a.podAction.busy || a.yamlEdit.busy).Tooltip(i18n.T("编辑 Pod YAML 并通过 kubectl apply 应用")).OnClick(func() {
+			defer refreshView()
+			a.beginPodYAMLEdit(ns, podName, y)
 		})
 	})
 	if filtered == "" {
-		panelNote(c, p, i18n.T("没有匹配「")+strings.TrimSpace(query)+i18n.T("」的行"), p.mute)
+		panelNote(p, i18n.T("没有匹配「")+strings.TrimSpace(query)+i18n.T("」的行"), p.mute)
 	} else {
-		a.yamlView(c, p, filtered, query)
+		a.yamlView(p, filtered, query)
 	}
 }
 
@@ -3994,7 +3991,7 @@ func (a *app) yamlOpen(path string) *bool {
 }
 
 // podEventsPanel 是这个 Pod 的事件：类型是小标签，正文可以换行读完整。
-func (a *app) podEventsPanel(c *ui.Context, p *pal, ns, podName string) {
+func (a *app) podEventsPanel(p *pal, ns, podName string) {
 	var evs []*corev1.Event
 	for i := range a.events {
 		ev := &a.events[i]
@@ -4002,22 +3999,20 @@ func (a *app) podEventsPanel(c *ui.Context, p *pal, ns, podName string) {
 			evs = append(evs, ev)
 		}
 	}
-	ui.Row(c).Gap(8).Padding(10, diagnosticInset, 10, diagnosticInset).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).
-		AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, i18n.T("Pod 事件")).FontSize(12).FontWeight(600).TextColor(p.mute).Grow(1)
-		ui.Text(c, fmt.Sprintf(i18n.T("%d 条"), len(evs))).FontSize(11).TextColor(p.mute)
+	ui.Row().Style(style.Gap(8), style.Padding(10, diagnosticInset, 10, diagnosticInset), style.BorderColor(p.hair2), style.Align(style.Center), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Text(i18n.T("Pod 事件")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.mute), style.Grow(1))
+		ui.Textf(i18n.T("%d 条"), len(evs)).Style(style.FontSize(11), style.TextColor(p.mute))
 	})
 	if len(evs) == 0 {
-		panelNote(c, p, i18n.T("该 Pod 暂无事件"), p.mute)
+		panelNote(p, i18n.T("该 Pod 暂无事件"), p.mute)
 		return
 	}
-	ui.List(c, &a.eventState, len(evs), func(i int) { eventLine(c, p, *evs[i]) }).
-		Grow(1).MinHeight(0).Padding(4, diagnosticInset, 16, diagnosticInset)
+	renderList(&a.eventState, len(evs), func(i int) { eventLine(p, *evs[i]) }).
+		Style(style.Grow(1), style.MinHeight(0), style.Padding(4, diagnosticInset, 16, diagnosticInset))
 }
 
 // eventLine 是一行事件：多久以前、什么类型、说了什么。
-func eventLine(c *ui.Context, p *pal, ev corev1.Event) {
+func eventLine(p *pal, ev corev1.Event) {
 	col := p.mute
 	switch ev.Type {
 	case "Warning":
@@ -4025,10 +4020,10 @@ func eventLine(c *ui.Context, p *pal, ev corev1.Event) {
 	case "Error":
 		col = p.signal
 	}
-	ui.Row(c).Gap(10).Padding(5, 4).BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).AlignItems(ui.Baseline).Children(func() {
-		ui.Text(c, humanAge(ev.LastTimestamp.Time)).FontSize(11.5).FontFeatures("tnum").TextColor(p.mute).Width(62).Shrink(0)
-		colCell(ui.Row(c), []column{{w: 82}}, 0).Children(func() { tag(c, p, ev.Type, col) })
-		ui.Text(c, ev.Message).FontSize(12).TextColor(p.ink2).Grow(1).Shrink(1).MinWidth(0)
+	ui.Row().Style(style.Gap(10), style.Padding(5, 4), style.BorderColor(p.hair2), style.Align(style.Baseline), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Text(humanAge(ev.LastTimestamp.Time)).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.mute), style.Width(62), style.NoShrink(true))
+		colCell(ui.Row(), []column{{w: 82}}, 0).Children(func() { tag(p, ev.Type, col) })
+		ui.Text(ev.Message).Style(style.FontSize(12), style.TextColor(p.ink2), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 	})
 }
 

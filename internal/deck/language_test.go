@@ -1,12 +1,14 @@
 package deck
 
 import (
-	"github.com/egoist/mygo/ui"
-	"kks/internal/i18n"
 	"strings"
 	"testing"
 	"time"
 	"unicode"
+
+	"github.com/egoist/mygo/ui"
+
+	"kks/internal/i18n"
 )
 
 func TestLanguagePicker(t *testing.T) {
@@ -33,7 +35,7 @@ func TestLanguagePicker(t *testing.T) {
 	b := newWindowApp()
 	b.restoreConfig(dir, nil)
 	welcome := ui.NewTester(b.view, 1000, 720)
-	welcome.Frame()
+	welcome.Advance(time.Second)
 	if !welcome.HasText("Connect to your cluster") {
 		t.Fatal(welcome.Texts())
 	}
@@ -53,7 +55,7 @@ func TestLanguagePicker(t *testing.T) {
 func TestEnglishPages(t *testing.T) {
 	defer i18n.Set(i18n.Default)
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	i18n.Set("en")
 	tt := ui.NewTester(a.view, 1180, 780)
 	for _, route := range []string{"/overview", "/settings", "/pods", "/clusters", "/events", "/deployments", "/attention", "/network", "/map", "/forward", "/nodes", "/namespaces", "/pod/default/api-gateway-7d9f8c5b6d-2xq9d"} {
@@ -72,7 +74,7 @@ func TestEnglishPages(t *testing.T) {
 func TestTolerationLabels(t *testing.T) {
 	defer i18n.Set(i18n.Default)
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.openPage("/pod/kube-system/coredns-7d9f8-abc12")
 	tt := ui.NewTester(a.view, 1180, 760)
 	for _, tc := range []struct{ code, label, seconds string }{
@@ -80,6 +82,7 @@ func TestTolerationLabels(t *testing.T) {
 		{"en", "Tolerations", " (for 300 s)"},
 	} {
 		i18n.Set(tc.code)
+		a.invalidate()
 		tt.Frame()
 		if !tt.HasText(tc.label) || !tt.HasText("node.kubernetes.io/not-ready=*:NoExecute"+tc.seconds) {
 			t.Fatal(tt.Texts())

@@ -10,7 +10,7 @@
   改代码自动重建并重启窗口；日志在 stdout。已有 dev 进程在跑时不要重复启动，先停旧的。
 - **构建：** `go build ./...`
 - **测试：** `go test ./...`
-  跑单个用 `go test . -run 'TestName' -count=1`。`TestScreenshot` 输出各页面深浅色 PNG 到 `/tmp/kks-*.png`，供人工查看。
+  跑单个用 `go test ./internal/deck -run 'TestName' -count=1`。`TestScreenshot` 输出各页面深浅色 PNG 到 `/tmp/kks-*.png`，供人工查看。
 - **格式化：** `gofmt -l .`（无输出即通过；改完代码跑 `gofmt -w`）
 - **静态检查：** `go vet ./...`
 - **打包：** `go run github.com/egoist/mygo/cmd/mygo build -platform darwin/arm64`
@@ -28,9 +28,9 @@
 
 ## 技术栈硬约束
 
-- **mygo 当前用 v0.11.1**（2026-12-05 从 v0.7.4 升级，升级后 `go tool mygo migrate-ui .` 无改动、测试全绿）。UI 参考项目 bowel 用的是 v0.9.2，API 同代可照抄。再升级时先跑 `go tool mygo migrate-ui .`（预览）加 `go tool mygo vet .`，并看 `docs/ui/migration.md` 的行为变更清单。
+- **mygo 当前用 v1.0.0-beta.16**，UI 使用保留模式和信号绑定，样式来自 `github.com/egoist/mygo/style`。再升级时先跑 `go tool mygo migrate-ui .`（预览）加 `go tool mygo vet .`，并看 `docs/ui/migration.md` 的行为变更清单。
 - 纯 Go，无 cgo：任一平台都能在 macOS 上交叉编译打包。
-- mygo 源码（只读参考）在 `~/go/pkg/mod/github.com/egoist/mygo@v0.11.1/`。
+- mygo 源码（只读参考）在 `~/go/pkg/mod/github.com/egoist/mygo@v1.0.0-beta.16/`。
 
 ## UI 约定
 
@@ -48,10 +48,10 @@
 
 ## 布局陷阱（都踩过，测试全绿也照样歪）
 
-- 元素只建一次：`h := ui.Row(c); if cond { h = ui.ButtonBase(c) }` 会在树里留下空元素占 Gap。条件分支各建各的。
-- Row 子项默认不拉伸，要撑满父行必须 `AlignItems(ui.Stretch)`。
-- 占满剩余空间用 `Grow(1)`，不要 `Fill()`：Fill 是 height:100%，弹性布局里会把同列可收缩的段压扁，切页签整页跳动。
-- 一个 `ListState` 只能交给一个渲染器；测试里改状态后用 `tt.Frame()` 复用同一个 tester。
+- 元素只建一次：`h := ui.Row(); if cond { h = ui.ButtonBase() }` 会在树里留下空元素占 Gap。条件分支各建各的。
+- Row 子项默认不拉伸，要撑满父行必须 `Style(style.Align(style.Stretch))`。
+- 占满剩余空间用 `style.Grow(1)`，不要 `style.Height(style.Fill)`：后者是 height:100%，弹性布局里会把同列可收缩的段压扁，切页签整页跳动。
+- 每个列表独占 `ui.ScrollState`。测试直接修改普通字段后用 `a.invalidate()` 通知主视图，再用 `tt.Frame()` 验证。
 - 对齐/跳动问题用 `tt.Find("文字")` 拿 Rect 写成断言，不要靠看截图猜。
 
 ## 其它

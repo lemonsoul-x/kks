@@ -15,7 +15,7 @@ import (
 //  3. 动画后段（200ms 后）单步不超过 3pt——尾部瞬跳曾达 6.2pt，会被它抓住。
 func TestSidebarCollapseNoDrift(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	tt := ui.NewTester(a.view, 1180, 760)
 	a.router = ui.NewRouter("/overview")
 
@@ -25,8 +25,7 @@ func TestSidebarCollapseNoDrift(t *testing.T) {
 		cur, _ := tt.Find("自定义资源")
 		for i := 0; i < 10; i++ {
 			prev := cur.Y
-			tt.Advance(50 * time.Millisecond)
-			tt.Frame()
+			tt.Advance(34 * time.Millisecond)
 			cur, _ = tt.Find("自定义资源")
 			moved := float64(cur.Y - prev)
 			if moved*dir < -1e-6 {
@@ -43,8 +42,7 @@ func TestSidebarCollapseNoDrift(t *testing.T) {
 		cur, _ := tt.Find("自定义资源")
 		for i := 0; i < 15; i++ {
 			prev := cur.Y
-			tt.Advance(20 * time.Millisecond)
-			tt.Frame()
+			tt.Advance(4 * time.Millisecond)
 			cur, _ := tt.Find("自定义资源")
 			if d := absF(float64(cur.Y - prev)); d > 3 {
 				t.Errorf("尾部瞬跳 %.1fpt（Y %.1f→%.1f）：标题槽占位应随展开度归零", d, prev, cur.Y)
@@ -71,4 +69,47 @@ func absF(v float64) float64 {
 		return -v
 	}
 	return v
+}
+
+// 在图标左侧的留白取样，逐帧检查选中底色与按钮的上下边缘。
+func TestSidebarSelectionTracksResize(t *testing.T) {
+	a := newApp()
+	a.openPage("/settings")
+	tt := ui.NewTester(a.view, 1180, 1000)
+	defer tt.Close()
+	tt.SetScale(1)
+	tt.SetDark(false)
+	tt.Advance(time.Second)
+	check := func(frame int) {
+		t.Helper()
+		r, ok := tt.Find("设置")
+		if !ok || r.X >= 205 || r.H != 32 {
+			t.Fatalf("找不到设置导航按钮：%+v", r)
+		}
+		img := tt.Image()
+		x := int(r.X) + 8
+		top, bottom := -1, -1
+		col := lightPal.active
+		for y := 54; y < img.Bounds().Dy()-32; y++ {
+			pix := img.RGBAAt(x, y)
+			if pix.R == col.R && pix.G == col.G && pix.B == col.B {
+				if top < 0 {
+					top = y
+				}
+				bottom = y + 1
+			}
+		}
+		if absF(float64(top)-float64(r.Y)) > 1 || absF(float64(bottom)-float64(r.Y+r.H)) > 1 {
+			t.Errorf("第 %d 帧，收起=%v，选中底色 [%d, %d)，按钮 [%.1f, %.1f)", frame, a.sidebarCollapsed, top, bottom, r.Y, r.Y+r.H)
+		}
+	}
+	check(0)
+	// 完整收放一次，再在收起途中反向展开。
+	for _, frames := range []int{24, 24, 7, 24} {
+		tt.Key(ui.Cmd, ui.KeyBackslash)
+		for frame := 1; frame <= frames; frame++ {
+			check(frame)
+			tt.Frame()
+		}
+	}
 }

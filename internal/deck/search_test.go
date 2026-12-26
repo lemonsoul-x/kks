@@ -2,10 +2,11 @@ package deck
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
-	corev1 "k8s.io/api/core/v1"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+	corev1 "k8s.io/api/core/v1"
 )
 
 func TestSearchGroups(t *testing.T) {
@@ -50,7 +51,7 @@ func TestSearchGroups(t *testing.T) {
 
 func TestSearchExpand(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.showSearch()
 	s := &a.palette
 	s.query = "node"

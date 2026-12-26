@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kks/internal/i18n"
@@ -17,12 +18,12 @@ const globalSearchHeight = 42
 // 标题栏入口与浮层共享几何动画，起点随窗口宽度和标题栏布局变化。
 type searchTransitionKey struct{}
 
-func searchTransition(duration time.Duration) ui.ElementTransition {
-	return ui.ElementTransition{Match: searchTransitionKey{}, Fly: true, Duration: duration, Ease: ui.CubicBezier(.28, .52, .22, 1)}
+func searchTransition(duration time.Duration) style.Attr {
+	return ui.Animate(&ui.Transition{Match: searchTransitionKey{}, Fly: true, Animation: ui.Animation{Duration: duration, Ease: ui.CubicBezier(.28, .52, .22, 1)}})
 }
 
-func searchRadius(c *ui.Context, height float32) float32 {
-	if workspaceMaterial(c) == mygo.VibrancyGlass {
+func searchRadius(height float32) float32 {
+	if workspaceMaterial() == mygo.VibrancyGlass {
 		return height / 2
 	}
 	return 7
@@ -34,12 +35,11 @@ type searchResult struct {
 	header, page bool
 	expand       string
 }
-
 type searchPalette struct {
 	open      bool
 	query     string
 	index     int
-	list      ui.ListState
+	list      listState
 	rows      []searchResult
 	expanded  map[string]bool
 	expanding string
@@ -49,13 +49,17 @@ type searchPalette struct {
 
 func (a *app) showSearch() {
 	a.palette = searchPalette{open: true, dirty: true}
+	if v := a.mainView; v != nil {
+		v.chrome.Update(func(s *chromeState) { s.Searching = true })
+		bump(v.dialogs)
+	}
 }
 
 func (s *searchPalette) reset() {
 	s.dirty = true
 	s.expanded = nil
 	s.index = 1
-	s.list.ScrollTo(0, ui.Start)
+	s.list.ScrollTo(0, style.Start)
 }
 
 // 只在输入、展开或集群快照更新时匹配。普通分组只保留前三项，精确匹配优先。
@@ -194,11 +198,11 @@ func (a *app) chooseSearch(r searchResult) {
 		route = "/pods"
 		a.search, a.resourceSearch = strings.TrimSpace(s.query), strings.TrimSpace(s.query)
 		a.namespace, a.status = "", ""
-		a.podState.ScrollTo(0, ui.Start)
+		a.podState.ScrollTo(0, style.Start)
 	case "/nodes":
 		for i := range a.nodes {
 			if a.nodes[i].Name == r.title {
-				a.nodeState.ScrollTo(i, ui.Center)
+				a.nodeState.ScrollTo(i, style.Center)
 				a.searchTarget = r
 				break
 			}
@@ -206,7 +210,7 @@ func (a *app) chooseSearch(r searchResult) {
 	case "/namespaces":
 		for i := range a.namespaces {
 			if a.namespaces[i].Name == r.title {
-				a.nsState.ScrollTo(i, ui.Center)
+				a.nsState.ScrollTo(i, style.Center)
 				a.searchTarget = r
 				break
 			}
@@ -223,7 +227,7 @@ func (a *app) chooseSearch(r searchResult) {
 					continue
 				}
 				if d.Name == r.title && d.Namespace == r.detail {
-					a.deploymentState.ScrollTo(row, ui.Center)
+					a.deploymentState.ScrollTo(row, style.Center)
 					a.searchTarget = r
 					break
 				}
@@ -236,86 +240,89 @@ func (a *app) chooseSearch(r searchResult) {
 
 func (a *app) searchRow(row ui.Element, p *pal, route, name, ns string) ui.Element {
 	if a.searchTarget == (searchResult{route: route, title: name, detail: ns}) {
-		row.Jump("搜索定位", 1)
 		a.searchTarget = searchResult{}
-	}
-	if v := row.AnimateTo("搜索定位", 0, ui.Animation{Duration: 1800 * time.Millisecond, Ease: ui.EaseInOut}); v > 0 {
-		row.Background(p.active.Alpha(v))
+		flash := ui.NewAnimated(1, ui.Animation{Duration: 1800 * time.Millisecond, Ease: ui.EaseInOut})
+		flash.Set(0)
+		row.Style(style.Background(func() style.Color { return p.active.Alpha(flash.Get()) }))
 	}
 	return row
 }
 
-func (a *app) searchDialog(c *ui.Context, p, chrome *pal) {
+func (a *app) searchDialog(p, chrome *pal) {
+	c := ui.Current()
 	s := &a.palette
 	if !s.open {
 		s.rows = nil
 		return
 	}
-	ui.DialogBase(c, &s.open, func(back, panel ui.Element) {
-		_, h := c.Size()
+	ui.DialogBase(bindValue(&s.open), func(back, panel ui.Element) {
+		size := c.Size()
 		dim := float32(.24)
-		if workspaceMaterial(c) == mygo.VibrancyGlass {
+		if workspaceMaterial() == mygo.VibrancyGlass {
 			// 浮层需要采样窗口内的页面，系统原生玻璃只能采样窗口表面下方。
-			panel.Material(glass.Glass{Tint: p.card.Alpha(.68)}).Radius(21).
-				Border(1, p.card.Alpha(.28)).Shadow(0, 8, 36, 0, ui.RGBA(0, 0, 0, .15))
+			panel.Material(glass.Glass{Tint: p.card.Alpha(.68)}).Style(style.Radius(21), style.BorderWidth(1), style.BorderColor(p.card.Alpha(.28)), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 36, Spread: 0, Color: style.RGBA(0, 0, 0, .15)}))
 			dim = .07
 		} else {
-			panel.Background(p.sheet).Border(1, p.hair2).Radius(17).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, .22))
+			panel.Style(style.Background(p.sheet), style.BorderWidth(1), style.BorderColor(p.hair2), style.Radius(17), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: style.RGBA(0, 0, 0, .22)}))
 		}
-		back.Background(ui.RGBA(0, 0, 0, dim)).Justify(ui.Start).Padding(h*.13, 16, 16, 16).
-			Transition(ui.ElementTransition{Duration: 190 * time.Millisecond, ExitDuration: 140 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
-		panel.Width(480).MaxWidthPercent(100).MaxHeightPercent(100).Padding(8).Gap(8).
-			Label(i18n.T("搜索资源")).
-			Clip().Transition(searchTransition(380 * time.Millisecond))
-		var field ui.Element
-		ui.Row(c).Height(globalSearchHeight).Shrink(0).Radius(searchRadius(c, globalSearchHeight)).Padding(0, 12).Gap(9).AlignItems(ui.Center).Background(p.ink.Alpha(.065)).Children(func() {
-			figSearch.draw(c, p, 18)
-			field = ui.TextInputBase(c, &s.query).Grow(1).MinWidth(0).Height(38).FontSize(14).TextColor(p.ink).
-				Label(i18n.T("搜索资源、命名空间或页面")).Placeholder(i18n.T("搜索资源、命名空间或页面")).
-				OnChange(s.reset)
+		back.Style(style.Background(style.RGBA(0, 0, 0, dim)), style.Justify(style.Start), style.Dynamic(func() style.Attr { return style.Padding(size.Get().Height*.13, 16, 16, 16) })).
+			Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 190 * time.Millisecond}, ExitDuration: 140 * time.Millisecond, Opacity: true}))
+		panel.Style(style.Width(480), style.MaxWidth(style.Percent(100)), style.MaxHeight(style.Percent(100)), style.Padding(8), style.Gap(8)).
+			Label(i18n.T("搜索资源")).Style(style.Overflow(style.Clip), searchTransition(380*time.Millisecond))
+		query := ui.NewSignal(s.query)
+		selection := ui.NewSignal(0)
+		var field *ui.TextInputElement
+		ui.Row().Style(style.Height(globalSearchHeight), style.NoShrink(true), style.Radius(searchRadius(globalSearchHeight)), style.Padding(0, 12), style.Gap(9), style.Align(style.Center), style.Background(p.ink.Alpha(.065))).Children(func() {
+			figSearch.draw(p, 18)
+			field = ui.TextInputBase(query)
+			field.
+				Placeholder(i18n.T("搜索资源、命名空间或页面")).
+				OnChange(func() { s.query = query.Peek(); s.reset(); selection.Set(selection.Peek() + 1) }).Style(style.Grow(1), style.MinWidth(0), style.Height(38), style.FontSize(14), style.TextColor(p.ink)).
+				Label(i18n.T("搜索资源、命名空间或页面"))
 		})
-		a.searchResults()
-		if field.Shortcut(0, ui.KeyDown) {
-			s.move(1)
-		} else if field.Shortcut(0, ui.KeyUp) {
-			s.move(-1)
-		}
-		if field.Submitted() && s.open && s.index < len(s.rows) {
-			a.chooseSearch(s.rows[s.index])
-		}
-		const rowHeight = 36
-		height := panel.AnimateTo("结果高度", float32(min(11, len(s.rows))*rowHeight), ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut})
-		ui.List(c, &s.list, len(s.rows), func(i int) {
-			r := s.rows[i]
-			if r.header {
-				ui.Row(c).FillWidth().Height(rowHeight).AlignItems(ui.Center).Padding(0, 12).Gap(7).Children(func() {
-					ui.Text(c, r.title).FontSize(12).FontWeight(600).TextColor(p.mute)
-					ui.Text(c, r.detail).FontSize(11).TextColor(p.mute)
+		field.OnShortcut(0, ui.KeyDown, func() { s.move(1); selection.Set(selection.Peek() + 1) }).OnShortcut(0, ui.KeyUp, func() { s.move(-1); selection.Set(selection.Peek() + 1) }).AutoFocus()
+		field.OnSubmit(func() {
+			defer refreshView()
+			if s.open && s.index < len(s.rows) {
+				a.chooseSearch(s.rows[s.index])
+			}
+		})
+		ui.Dynamic(func() {
+			selection.Get()
+			a.searchResults()
+			const rowHeight = 36
+			height := float32(min(11, len(s.rows)) * rowHeight)
+			renderList(&s.list, len(s.rows), func(i int) {
+				r := s.rows[i]
+				if r.header {
+					ui.Row().Style(style.Width(style.Fill), style.Height(rowHeight), style.Align(style.Center), style.Padding(0, 12), style.Gap(7)).Children(func() {
+						ui.Text(r.title).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.mute))
+						ui.Text(r.detail).Style(style.FontSize(11), style.TextColor(p.mute))
+					})
+					return
+				}
+				title, detail := r.title, r.detail
+				row := ui.Row().Style(style.Width(style.Fill), style.Height(rowHeight), style.Align(style.Center), style.Gap(12), style.Padding(0, 12), style.Radius(9), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut}, Colors: true})).KeepFocus().Role(ui.RoleOption).AccessSelected(i == s.index).Label(title).OnClick(func() { defer refreshView(); a.chooseSearch(r) })
+
+				ink, sub := p.ink, p.mute
+				if i == s.index {
+					row.Style(style.Background(chrome.active))
+					ink, sub = chrome.accent, chrome.accent
+				} else {
+					row.Style(style.Hover(style.Background(p.hover)))
+				}
+				row.Children(func() {
+					ui.Text(title).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.TextColor(ink), style.FontSize(13))
+					ui.Text(detail).Style(style.MaxWidth(style.Percent(40)), style.SingleLine(true), style.TextColor(sub), style.FontSize(12))
 				})
-				return
+			}).Style(style.Height(height), style.MinHeight(0), style.Shrink(1), ui.Animate(&ui.Transition{Height: true, Animation: ui.Animation{Duration: 160 * time.Millisecond}}))
+			if len(s.rows) == 0 {
+				ui.Text(i18n.T("未找到匹配的资源或页面")).Style(style.TextColor(p.mute), style.Padding(10))
 			}
-			title, detail := r.title, r.detail
-			row := ui.Row(c).FillWidth().Height(rowHeight).AlignItems(ui.Center).Gap(12).Padding(0, 12).Radius(9).
-				KeepFocus().Role(ui.RoleOption).AccessSelected(i == s.index).Label(title).OnClick(func() { a.chooseSearch(r) }).
-				Transition(ui.ElementTransition{Colors: true, Duration: 110 * time.Millisecond})
-			ink, sub := p.ink, p.mute
-			if i == s.index {
-				row.Background(chrome.active)
-				ink, sub = chrome.accent, chrome.accent
-			} else if row.Hovered() {
-				row.Background(p.hover)
-			}
-			row.Children(func() {
-				ui.Text(c, title).Grow(1).MinWidth(0).SingleLine().TextColor(ink).FontSize(13)
-				ui.Text(c, detail).MaxWidthPercent(40).SingleLine().TextColor(sub).FontSize(12)
-			})
-		}).Height(height).MinHeight(0).Shrink(1)
-		if len(s.rows) == 0 {
-			ui.Text(c, i18n.T("未找到匹配的资源或页面")).TextColor(p.mute).Padding(10)
-		}
-		ui.Box(c).Height(1).Background(p.hair2)
-		ui.Row(c).Justify(ui.End).Padding(1, 8, 3, 8).Children(func() {
-			ui.Text(c, i18n.T("↑ ↓ 选择     ↵ 打开     Esc 关闭")).FontSize(11).TextColor(p.mute)
+		})
+		ui.Box().Style(style.Height(1), style.Background(p.hair2))
+		ui.Row().Style(style.Justify(style.End), style.Padding(1, 8, 3, 8)).Children(func() {
+			ui.Text(i18n.T("↑ ↓ 选择     ↵ 打开     Esc 关闭")).Style(style.FontSize(11), style.TextColor(p.mute))
 		})
 	})
 }

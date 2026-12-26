@@ -20,6 +20,7 @@ func (a *app) checkNotificationPermission(test bool) {
 		style := settings.Send(objc.RegisterName("alertStyle"))
 		hint := macPermissionHint(name, int(status), int(alerts), int(style))
 		a.win.Update(func() {
+			defer refreshView()
 			previous := a.notifications.permission
 			a.notifications.permission = hint
 			if hint != "" && (test || previous != hint && a.notifications.mode != notifyOff) {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	corev1 "k8s.io/api/core/v1"
@@ -33,9 +34,11 @@ func (f *fakeApplyClient) Close()                           {}
 func (f *fakeApplyClient) PodLogs(context.Context, string, string, k8s.PodLogsOptions) (io.ReadCloser, error) {
 	return io.NopCloser(strings.NewReader("")), nil
 }
+
 func (f *fakeApplyClient) PodYAML(ctx context.Context, ns, name string) (string, error) {
 	return k8s.PodYAML(ctx, f, ns, name)
 }
+
 func (f *fakeApplyClient) ApplyPodYAML(_ context.Context, _ string, rawYAML string, dryRun bool) (string, error) {
 	if dryRun {
 		f.dryRuns = append(f.dryRuns, rawYAML)
@@ -56,6 +59,7 @@ func (f *fakeApplyClient) ApplyPodYAML(_ context.Context, _ string, rawYAML stri
 	}
 	return "pod/web configured", nil
 }
+
 func (f *fakeApplyClient) KubectlApplyCommand(ns string) string {
 	return "kubectl --context " + f.cfg.Name + " -n " + ns + " apply -f -"
 }
@@ -88,10 +92,11 @@ func newYAMLTestApp(t *testing.T) (*app, *fakeApplyClient, *ui.Tester) {
 	a := newWindowApp()
 	a.mgr = k8s.NewMockManager()
 	a.setClient(fc, nil)
-	a.ensurePods(nil)
+	a.ensurePods()
 	a.router = ui.NewRouter("/pod/default/web")
 	a.detailTab = 1
 	tt := ui.NewTester(a.view, 1200, 800)
+	waitForYAML(t, tt, "编辑")
 	return a, fc, tt
 }
 
@@ -121,6 +126,7 @@ func TestPodYAMLEditValidateAndConfirmApply(t *testing.T) {
 
 	// 2. 改为不规范 YAML（未知字段 + 错误 kind），点击「应用」应先被本地校验拦下，不弹窗也不调用 kubectl。
 	a.yamlEdit.draft = "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\n  namespace: default\n"
+	a.invalidate()
 	tt.Frame()
 	if err := tt.Click("应用"); err != nil {
 		t.Fatalf("点击应用失败：%v", err)
@@ -205,6 +211,7 @@ func TestPodYAMLEditApplyFailurePreservesDraft(t *testing.T) {
 	tt.Frame()
 	edited := strings.Replace(a.yamlEdit.draft, "nginx:1.27", "nginx:1.29", 1)
 	a.yamlEdit.draft = edited
+	a.invalidate()
 	tt.Frame()
 
 	if err := tt.Click("应用"); err != nil {
@@ -230,7 +237,7 @@ func TestPodYAMLEditApplyFailurePreservesDraft(t *testing.T) {
 // TestPodYAMLEditDemoModeAllowsLocalCheckOnly 验证演示模式下可编辑并做本地规范检查，但不能触发集群 apply。
 func TestPodYAMLEditDemoModeAllowsLocalCheckOnly(t *testing.T) {
 	a := newApp()
-	a.ensurePods(nil)
+	a.ensurePods()
 	pod := a.pods[0]
 	a.router = ui.NewRouter("/pod/" + pod.Namespace + "/" + pod.Name)
 	a.detailTab = 1
@@ -290,15 +297,148 @@ func TestPodYAMLEditLayoutAndTyping(t *testing.T) {
 		t.Fatalf("键入后应更新草稿并标记已修改，draftChanged=%v texts=%v", a.yamlEdit.draft != before, tt.Texts())
 	}
 
+	tt.Type("# second")
+	if !strings.Contains(a.yamlEdit.draft, "# note\n# second") {
+		t.Fatal("连续输入应保留编辑器光标位置")
+	}
 	// 切换到其它 Pod 时应自动退出编辑态，不把当前草稿带过去。
 	a.router.Push("/pod/default/other")
 	tt.Frame()
 	if a.yamlEdit.active && a.yamlEdit.key == "default/web" {
 		// 切回 YAML 面板触发不同 Pod 时的自动清理。
 		a.pods = append(a.pods, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "default"}})
+		a.invalidate()
 		tt.Frame()
 		if a.yamlEdit.active {
 			t.Fatal("切换到其他 Pod 后应重置旧 Pod 的 YAML 编辑态")
 		}
+	}
+}
+
+func TestYAMLDraftRefreshAndConflict(t *testing.T) {
+	a, fc, tt := newYAMLTestApp(t)
+	defer tt.Close()
+	if err := tt.Click("编辑"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("# draft\n")
+	draft := a.yamlEdit.draft
+	if draft == a.yamlEdit.original {
+		t.Fatal("草稿未变更")
+	}
+	if err := tt.Click("刷新全部数据"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.yamlEdit.active || a.yamlEdit.draft != draft {
+		t.Fatal("刷新丢失未保存的草稿")
+	}
+	if err := tt.Click("应用"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.yamlEdit.confirm {
+		t.Fatal("未生成确认计划")
+	}
+	pod := a.pods[0]
+	pod.ResourceVersion = "changed"
+	a.applyChanges(k8s.ResourceChanges{Pods: []corev1.Pod{pod}})
+	tt.Frame()
+	if a.yamlEdit.confirm || a.yamlEdit.plan.Run != nil || !tt.HasText("集群版本已变化") || a.yamlEdit.draft != draft {
+		t.Fatal("版本变化应保留草稿、提示冲突并取消旧确认")
+	}
+	tt.Key(ui.Cmd, ui.KeyS)
+	if a.yamlEdit.confirm || len(fc.applies) != 0 || len(fc.dryRuns) != 1 {
+		t.Fatal("不能提交过期草稿")
+	}
+}
+
+func waitForYAML(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !tt.HasText(label) && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+		tt.Frame()
+	}
+	if !tt.HasText(label) {
+		t.Fatalf("等待 YAML 面板超时，缺少 %q", label)
+	}
+}
+
+// 请求由测试控制，验证界面能在服务端返回之前继续响应，并丢弃已取消的结果。
+type delayedYAMLClient struct {
+	k8s.ClusterClient
+	started chan context.Context
+	reply   chan error
+}
+
+func (c *delayedYAMLClient) PodYAML(ctx context.Context, ns, name string) (string, error) {
+	c.started <- ctx
+	select {
+	case <-ctx.Done():
+		return "stale", nil
+	case err := <-c.reply:
+		if err != nil {
+			return "", err
+		}
+		return c.ClusterClient.PodYAML(ctx, ns, name)
+	}
+}
+func TestYAMLAsyncCancelRetry(t *testing.T) {
+	a := newApp()
+	a.ensurePods()
+	client := &delayedYAMLClient{a.client, make(chan context.Context, 5), make(chan error, 1)}
+	a.client = client
+	a.openPage("/pod/" + podKey(&a.pods[0]))
+	a.detailTab = 1
+	tt := ui.NewTester(a.view, 1180, 760)
+	defer tt.Close()
+	next := func() context.Context {
+		t.Helper()
+		select {
+		case ctx := <-client.started:
+			return ctx
+		case <-time.After(2 * time.Second):
+			t.Fatal("没有收到 YAML 请求")
+			return nil
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending := next()
+	if !tt.HasText("正在读取 YAML") || pending.Err() != nil {
+		t.Fatal("首次渲染应在请求完成前显示加载状态")
+	}
+	tt.Resize(1181, 760)
+	tt.Frame()
+	if pending.Err() != nil {
+		t.Fatal("缩放窗口不应取消读取")
+	}
+	click("审计")
+	select {
+	case <-pending.Done():
+	case <-time.After(time.Second):
+		t.Fatal("切换页签没有取消旧请求")
+	}
+	tt.Frame()
+	if a.yamlCache.key != "" {
+		t.Fatal("旧请求覆盖了缓存")
+	}
+	click("YAML")
+	next()
+	client.reply <- errors.New("offline")
+	waitForYAML(t, tt, "重试")
+	if !tt.HasText("offline") {
+		t.Fatal("未显示接口错误")
+	}
+	click("重试")
+	next()
+	client.reply <- nil
+	waitForYAML(t, tt, "编辑")
+	if tt.HasText("offline") || a.yamlCache.text == "stale" || a.yamlCache.err != nil {
+		t.Fatal("重试未正确替换旧结果")
 	}
 }

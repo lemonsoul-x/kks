@@ -72,7 +72,6 @@ func TestSidebarMotion(t *testing.T) {
 	if y := position(); y < int(nodes.Y)-1 || y > int(nodes.Y)+1 {
 		t.Fatalf("连续切换后未停在节点：%d，预期 %v", y, nodes)
 	}
-
 }
 
 func TestMixedSampleIntervals(t *testing.T) {
@@ -111,12 +110,12 @@ func TestCollapsedSidebarTip(t *testing.T) {
 		return n
 	}
 	before := count()
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if count() != before+1 {
 		t.Fatalf("悬停后应立即显示提示，原有 %d，现有 %d", before, count())
 	}
-	tt.Move(400, 40)
+	tt.MoveTo(ui.Point{X: 400, Y: 40})
 	tt.Frame()
 	if count() != before {
 		t.Fatal("移出后提示应消失")

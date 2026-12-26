@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
@@ -134,7 +135,7 @@ type resourceBrowser struct {
 	route, namespace, query string
 	kind                    k8s.ResourceType
 	rows                    []resourceRow
-	list                    ui.ListState
+	list                    listState
 	err                     error
 	cancel                  context.CancelFunc
 	selected                *resourceRow
@@ -149,8 +150,12 @@ func (a *app) closeBrowser() {
 }
 
 func (a *app) loadBrowser(route string, kind k8s.ResourceType, ns, query string) {
+	previous := a.browser
 	a.closeBrowser()
 	b := &resourceBrowser{route: route, kind: kind, namespace: ns, query: query}
+	if previous != nil && previous.route == route && previous.kind == kind && previous.namespace == ns && previous.query == query {
+		b.list.scroll = previous.list.scroll
+	}
 	a.browser = b
 	if a.client == nil {
 		b.err = fmt.Errorf("%s", i18n.T("请先连接集群"))
@@ -178,7 +183,7 @@ func (a *app) loadBrowser(route string, kind k8s.ResourceType, ns, query string)
 		if a.win == nil {
 			done()
 		} else {
-			a.win.Update(done)
+			a.win.Update(change(done))
 		}
 	}
 	if a.win == nil {
@@ -192,25 +197,30 @@ var resourceCols = []column{
 	{title: "名称", grow: 3, min: 180}, {title: "命名空间", grow: 1.5, min: 98}, {title: "摘要", grow: 3, min: 164}, {title: "创建", w: 76},
 }
 
-func (a *app) catalog(c *ui.Context, p *pal, route string) {
+func (a *app) catalog(p *pal, route string) {
+	c := ui.Current()
 	page := catalogPages[route]
 	if a.browser == nil || a.browser.route != route {
 		a.loadBrowser(route, page.kinds[0], "", "")
 	}
 	b := a.browser
-	ui.Column(c).Fill().Children(func() {
-		if b.selected != nil && c.Shortcut(0, ui.KeyEscape) {
-			b.selected = nil
-			b.manifest = ""
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		if b.selected != nil {
+			ui.Shortcut(0, ui.KeyEscape, func() {
+				defer refreshView()
+				b.selected = nil
+				b.manifest = ""
+			})
 		}
 		if b.selected != nil {
-			ui.Row(c).AlignItems(ui.Center).Padding(14, 20).Gap(10).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-					kicker(c, p, i18n.T(page.title)+" · "+b.kind.Name)
-					clip(ui.Text(c, b.selected.name).FontSize(22).FontWeight(700).TextColor(p.ink)).Tooltip(b.selected.name)
+			ui.Row().Style(s.Align(s.Center), s.Padding(14, 20), s.Gap(10)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+					kicker(p, i18n.T(page.title)+" · "+b.kind.Name)
+					clip(ui.Text(b.selected.name).Style(s.FontSize(22), s.FontWeight(700), s.TextColor(p.ink))).Tooltip(b.selected.name)
 				})
 				if b.kind == page.kinds[0] && route == "/custom" {
-					btn(c, p, i18n.T("查看实例")).OnClick(func() {
+					btn(p, i18n.T("查看实例")).OnClick(func() {
+						defer refreshView()
 						kind, err := k8s.CustomType(b.selected.obj)
 						if err != nil {
 							a.notice = err.Error()
@@ -219,13 +229,14 @@ func (a *app) catalog(c *ui.Context, p *pal, route string) {
 						a.loadBrowser(route, kind, "", "")
 					})
 				}
-				if btn(c, p, i18n.T("复制 YAML")).Clicked() {
+				btn(p, i18n.T("复制 YAML")).OnClick(func() {
+					defer refreshView()
 					c.WriteClipboard(b.manifest)
 					a.notice = i18n.T("YAML 已复制")
-				}
-				btn(c, p, i18n.T("返回列表")).OnClick(func() { b.selected = nil; b.manifest = "" })
+				})
+				btn(p, i18n.T("返回列表")).OnClick(func() { defer refreshView(); b.selected = nil; b.manifest = "" })
 			})
-			ui.Column(c).Grow(1).MinHeight(0).Margin(0, 20, 12, 20).Padding(12, 0).Radius(11).Background(p.card).Clip().Children(func() { a.yamlView(c, p, b.manifest, "") })
+			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Margin(0, 20, 12, 20), s.Padding(12, 0), s.Radius(11), s.Background(p.card), s.Overflow(s.Clip)).Children(func() { a.yamlView(p, b.manifest, "") })
 			return
 		}
 		rows := b.rows
@@ -245,26 +256,27 @@ func (a *app) catalog(c *ui.Context, p *pal, route string) {
 		if route == "/helm" || route == "/custom" {
 			group = i18n.T("扩展")
 		}
-		pageHead(c, p, group, i18n.T(page.title), sub, nil)
-		ui.Row(c).Padding(6, 20, 12, 20).Gap(12).AlignItems(ui.Center).Children(func() {
-			searchField(c, p, &b.query, i18n.T("搜索名称、命名空间或摘要"), i18n.T("搜索")+i18n.T(page.title))
+		pageHead(p, group, i18n.T(page.title), sub, nil)
+		ui.Row().Style(s.Padding(6, 20, 12, 20), s.Gap(12), s.Align(s.Center)).Children(func() {
+			searchField(p, &b.query, i18n.T("搜索名称、命名空间或摘要"), i18n.T("搜索")+i18n.T(page.title))
 			if len(page.kinds) > 1 {
 				names := make([]string, len(page.kinds))
 				for i, k := range page.kinds {
 					names[i] = k.Name
 				}
 				name := b.kind.Name
-				if dropDown(c, p, &name, names, i18n.T("资源类型")).Changed() {
+				dropDown(p, &name, names, i18n.T("资源类型")).OnChange(func() {
+					defer refreshView()
 					for _, k := range page.kinds {
 						if k.Name == name {
 							a.loadBrowser(route, k, "", "")
 							break
 						}
 					}
-				}
+				})
 			} else if b.kind != page.kinds[0] {
-				btn(c, p, i18n.T("返回定义")).OnClick(func() { a.loadBrowser(route, page.kinds[0], "", "") })
-				clip(ui.Text(c, b.kind.Name).FontSize(13).TextColor(p.ink2)).MinWidth(0).Shrink(1)
+				btn(p, i18n.T("返回定义")).OnClick(func() { defer refreshView(); a.loadBrowser(route, page.kinds[0], "", "") })
+				clip(ui.Text(b.kind.Name).Style(s.FontSize(13), s.TextColor(p.ink2))).Style(s.MinWidth(0), s.Shrink(1))
 			}
 			if !b.kind.Global {
 				namespaces := []string{allNamespaces}
@@ -275,42 +287,45 @@ func (a *app) catalog(c *ui.Context, p *pal, route string) {
 				if sel == "" {
 					sel = allNamespaces
 				}
-				if dropDown(c, p, &sel, namespaces, i18n.T("筛选命名空间")).Changed() {
+				dropDown(p, &sel, namespaces, i18n.T("筛选命名空间")).OnChange(func() {
+					defer refreshView()
 					if sel == allNamespaces {
 						sel = ""
 					}
 					a.loadBrowser(route, b.kind, sel, b.query)
-				}
+				})
 			}
 		})
 		if b.cancel != nil {
-			panelNote(c, p, i18n.T("正在加载…"), p.mute)
+			panelNote(p, i18n.T("正在加载…"), p.mute)
 			return
 		}
 		if b.err != nil {
-			ui.Column(c).Margin(0, 20).Padding(18).Gap(12).Radius(11).Background(p.card).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, i18n.T("无法读取 ")+b.kind.Name).FontSize(14).FontWeight(600).TextColor(p.signal)
-				ui.Text(c, b.err.Error()).FontSize(12).TextColor(p.ink2).FillWidth().MaxLines(4).Ellipsis("…").Tooltip(b.err.Error())
-				btn(c, p, i18n.T("重试")).OnClick(func() { a.loadBrowser(route, b.kind, b.namespace, b.query) })
+			ui.Column().Style(s.Margin(0, 20), s.Padding(18), s.Gap(12), s.Radius(11), s.Background(p.card), s.Align(s.Start)).Children(func() {
+				ui.Text(i18n.T("无法读取 ")+b.kind.Name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.signal))
+				ui.Text(b.err.Error()).Style(s.FontSize(12), s.TextColor(p.ink2), s.Width(s.Fill), s.MaxLines(4), s.Ellipsis("…")).Tooltip(b.err.Error())
+				btn(p, i18n.T("重试")).OnClick(func() { defer refreshView(); a.loadBrowser(route, b.kind, b.namespace, b.query) })
 			})
 			return
 		}
 		b.list.Key = func(i int) any { return rows[i].obj.GetNamespace() + "/" + rows[i].obj.GetName() }
-		table(c, p, &b.list, resourceCols, len(rows), func(i int) {
+		table(p, &b.list, resourceCols, len(rows), func(i int) {
 			r := rows[i]
-			tableRow(c, p).Label(i18n.T("查看 ") + r.obj.GetNamespace() + "/" + r.obj.GetName()).OnClick(func() {
+			tableRow(p).Label(i18n.T("查看 ") + r.obj.GetNamespace() + "/" + r.obj.GetName()).OnClick(func() {
+				defer refreshView()
 				data, err := yaml.Marshal(r.obj.Object)
 				if err != nil {
 					a.notice = err.Error()
 					return
 				}
+				delete(a.mainView.scrolls, "catalog/yaml")
 				b.selected = &r
 				b.manifest = string(data)
 			}).Children(func() {
-				tableCell(c, resourceCols, 0, r.name, p.ink).FontWeight(600)
-				tableCell(c, resourceCols, 1, orDash(r.obj.GetNamespace()), p.ink2)
-				tableCell(c, resourceCols, 2, orDash(r.summary), p.ink2)
-				tableCell(c, resourceCols, 3, humanAge(r.obj.GetCreationTimestamp().Time), p.mute)
+				tableCell(resourceCols, 0, r.name, p.ink).Style(s.FontWeight(600))
+				tableCell(resourceCols, 1, orDash(r.obj.GetNamespace()), p.ink2)
+				tableCell(resourceCols, 2, orDash(r.summary), p.ink2)
+				tableCell(resourceCols, 3, humanAge(r.obj.GetCreationTimestamp().Time), p.mute)
 			})
 		}, i18n.T("没有符合条件的资源"))
 	})

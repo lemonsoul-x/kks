@@ -94,7 +94,9 @@ func (a *app) applyChanges(b k8s.ResourceChanges) {
 			failed = append(failed, name)
 		}
 	}
+	before := a.resources
 	a.updateHealth(next, failed, false)
+	a.resourcesChanged(before, b)
 }
 
 // 同名重建后不能复用上一个 Pod 的日志、编辑状态和批量操作选区。
@@ -112,10 +114,16 @@ func (a *app) invalidatePodDetails(pods []corev1.Pod) {
 		key := podKey(old)
 		p := current[key]
 		replaced := p == nil || old.UID != p.UID
+		if !replaced && a.yamlEdit.active && key == a.yamlEdit.key && old.ResourceVersion != p.ResourceVersion {
+			a.yamlEdit.versionChanged()
+		}
 		if key == a.yamlCache.key && (replaced || old.ResourceVersion != p.ResourceVersion) {
 			a.yamlCache = podDetailCache{}
 		}
 		if replaced {
+			if a.mainView != nil {
+				delete(a.mainView.podStatus, key)
+			}
 			delete(a.podSel, key)
 			delete(a.podUsage, key)
 			delete(a.trends, key)
@@ -153,7 +161,9 @@ func (a *app) monitorHealth(ctx context.Context) {
 							return
 						}
 						a.mergeWatched(&next, before)
+						previous := a.resources
 						a.updateHealth(next, failed, false)
+						a.resourcesChanged(previous, k8s.ResourceChanges{Pods: next.pods, Nodes: next.nodes, Events: next.events})
 					})
 				}()
 			})
