@@ -47,13 +47,15 @@ const (
 )
 
 type notificationState struct {
-	permission  string
-	mode        string
-	ctx         context.Context
-	cancel      context.CancelFunc
-	revision    uint64
-	failed      string
-	initialized bool
+	podChecked   time.Time
+	deltaChecked map[[2]string]time.Time
+	permission   string
+	mode         string
+	ctx          context.Context
+	cancel       context.CancelFunc
+	revision     uint64
+	failed       string
+	initialized  bool
 }
 
 func (a *app) notificationHint() string {
@@ -234,12 +236,12 @@ func eventAlertLevel(e corev1.Event) alertLevel {
 }
 
 func healthChanges(old, next resources) (string, alertLevel, string) {
-	return healthChangesFor(old, next, levelInfo)
+	return healthChangesFor(old, next, levelInfo, nil)
 }
 
 // healthChangesFor 计算两帧之间的健康变化，并只汇总达到 minLevel 的告警项；
 // Pod 从警告升级为严重（如 Pending → CrashLoopBackOff）也会触发严重告警。
-func healthChangesFor(old, next resources, minLevel alertLevel) (string, alertLevel, string) {
+func healthChangesFor(old, next resources, minLevel alertLevel, checked map[[2]string]time.Time) (string, alertLevel, string) {
 	pods, nodes, events, recovered := 0, 0, 0, 0
 	highest := levelNone
 	oldPodLevel := make(map[[2]string]alertLevel, len(old.pods))
@@ -247,7 +249,12 @@ func healthChangesFor(old, next resources, minLevel alertLevel) (string, alertLe
 		if p.DeletionTimestamp != nil {
 			continue
 		}
-		oldPodLevel[[2]string{p.Namespace, p.Name}] = podAlertAt(p, old.observedAt)
+		key := [2]string{p.Namespace, p.Name}
+		at := checked[key]
+		if at.IsZero() {
+			at = old.observedAt
+		}
+		oldPodLevel[key] = podAlertAt(p, at)
 	}
 	for _, p := range next.pods {
 		if p.DeletionTimestamp != nil {
@@ -339,6 +346,8 @@ func healthFailures(failed []string) string {
 
 func (a *app) connected(data resources, failed []string) {
 	data.observedAt = time.Now()
+	a.notifications.podChecked = data.observedAt
+	a.notifications.deltaChecked = nil
 	a.resources = data
 	defer a.updateMenu()
 	if a.notifications.initialized && a.notifications.failed == healthFailures(failed) {
@@ -353,23 +362,75 @@ func (a *app) connected(data resources, failed []string) {
 	}
 }
 
+// Watch 快照只读，未变化的资源会沿用原切片。
+func sameBatch[T any](old, next []T) bool {
+	return len(old) == len(next) && (len(old) == 0 || &old[0] == &next[0])
+}
+
 func (a *app) updateHealth(next resources, failed []string, manual bool) {
+	a.updateHealthDiff(next, failed, manual, nil)
+}
+
+func (a *app) updateHealthDiff(next resources, failed []string, manual bool, diff *podDiff) {
 	next.observedAt = time.Now()
 	s := &a.notifications
-	if len(a.pods) > 0 && (len(next.pods) == 0 || &a.pods[0] != &next.pods[0]) {
-		a.invalidatePodDetails(next.pods)
+	podsChanged := !sameBatch(a.pods, next.pods)
+	if diff != nil {
+		a.invalidatePodDetails(diff.before, diff.after)
+	} else if podsChanged {
+		a.watchPods = podIndex{}
+		a.invalidatePodDetails(a.pods, next.pods)
 	}
 	if a.podsLoaded && s.mode != notifyOff {
-		old := a.resources
-		if strings.Contains(s.failed, "事件") {
-			old.events = next.events
+		old, current := a.resources, next
+		// 不让无关事件推进 Pod 的告警基准时间，避免错过启动宽限期后的告警。
+		if !s.podChecked.IsZero() {
+			old.observedAt = s.podChecked
 		}
-		if msg, level, route := healthChangesFor(old, next, s.minLevel()); msg != "" {
+		if diff != nil {
+			old.pods, current.pods = diff.before, diff.after
+		} else if !podsChanged {
+			old.pods, current.pods = nil, nil
+		}
+		if sameBatch(old.nodes, next.nodes) {
+			old.nodes, current.nodes = nil, nil
+		}
+		if sameBatch(old.events, next.events) || strings.Contains(s.failed, "事件") {
+			old.events, current.events = nil, nil
+		}
+		if msg, level, route := healthChangesFor(old, current, s.minLevel(), s.deltaChecked); msg != "" {
 			a.desktop(route, msg, level)
 			if a.notice == "" {
 				a.notice = msg
 			}
 		}
+	}
+	// 增量只推进本批 Pod 的检查时间。全量校准后，所有 Pod 重新共用同一基准。
+	if (diff == nil && podsChanged) || s.mode == notifyOff {
+		s.podChecked = next.observedAt
+		s.deltaChecked = nil
+	} else if diff != nil {
+		for i := range diff.before {
+			p := &diff.before[i]
+			delete(s.deltaChecked, [2]string{p.Namespace, p.Name})
+		}
+		for i := range diff.after {
+			p := &diff.after[i]
+			// 只有在上次全量检查时尚未过宽限期的 Pod 才需要额外的时间记录。
+			if !p.CreationTimestamp.Time.Add(podStartupGrace).After(s.podChecked) {
+				continue
+			}
+			if s.deltaChecked == nil {
+				s.deltaChecked = make(map[[2]string]time.Time)
+			}
+			s.deltaChecked[[2]string{p.Namespace, p.Name}] = next.observedAt
+		}
+	}
+	if podsChanged || diff != nil {
+		a.topology.updatePods(next, diff)
+	}
+	if next.deployments != a.deployments {
+		a.topology.updateDeployments(next)
 	}
 	a.resources = next
 	defer a.updateMenu()

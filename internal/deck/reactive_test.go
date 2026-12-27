@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -42,6 +45,34 @@ func BenchmarkPodWatch(b *testing.B) {
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(tt.Stats().Made-before.Made)/float64(b.N), "nodes/op")
+}
+
+// 两批分别更新不同行。第一行仍在屏幕上，但不应阻止第一批数组被回收。
+func TestWatchReleasesPreviousPodBatch(t *testing.T) {
+	a := newApp()
+	a.openPage("/pods")
+	tt := ui.NewTester(a.view, 1440, 900)
+	defer tt.Close()
+	update := func(index int, node string) weak.Pointer[core.Pod] {
+		t.Helper()
+		pods := slices.Clone(a.pods)
+		pods[index].ResourceVersion = node
+		pods[index].Spec.NodeName = node
+		a.applyChanges(k8s.ResourceChanges{Pods: pods})
+		tt.Frame()
+		return weak.Make(&pods[0])
+	}
+	previous := update(0, "node-first")
+	update(1, "node-second")
+	runtime.GC()
+	runtime.GC()
+	if !tt.HasText("node-first") || !tt.HasText("node-second") {
+		t.Fatal("两次更新后的行都应可见")
+	}
+	if previous.Value() != nil {
+		t.Fatal("未变化的行仍在引用上一批 Pod 数组")
+	}
+	runtime.KeepAlive(tt)
 }
 
 func TestWatchRetainsPodList(t *testing.T) {
@@ -143,66 +174,85 @@ func TestLogRowsIncremental(t *testing.T) {
 }
 
 func TestAsyncLogLifecycle(t *testing.T) {
-	requests := make(chan context.Context, 5)
-	replies := make(chan logResult, 5)
-	var accepted int
+	type request struct {
+		ctx  context.Context
+		opts k8s.PodLogsOptions
+	}
+	requests := make(chan request, 4)
+	replies := make(chan logResult, 4)
 	visible := ui.NewSignal(true)
+	var state *ui.Signal[logSnapshot]
 	tt := ui.NewTester(func() {
 		ui.Show(visible, func() {
-			source := observeLogs(logSnapshot{}, time.Second, func(ctx context.Context) (string, error) {
-				requests <- ctx
+			state = streamLogs(logSnapshot{}, func(ctx context.Context, _ string, opts k8s.PodLogsOptions) (io.ReadCloser, error) {
+				requests <- request{ctx, opts}
 				select {
-				case r := <-replies:
-					return r.text, r.err
+				case res := <-replies:
+					if res.err != nil {
+						return nil, res.err
+					}
+					return io.NopCloser(strings.NewReader(res.text)), nil
 				case <-ctx.Done():
-					return "", ctx.Err()
+					return nil, ctx.Err()
 				}
-			}, func(logResult) { accepted++ })
-			ui.Text(func() string { return source.Get().text })
-			ui.Text(func() string { return source.Get().message })
+			}, []string{"web"}, false, func(logResult) {})
+			ui.Text(func() string { return state.Get().text })
+			ui.Text(func() string { return state.Get().message })
 		})
 	}, 500, 300)
 	defer tt.Close()
-	next := func() context.Context {
+	next := func() request {
 		t.Helper()
 		select {
-		case ctx := <-requests:
-			return ctx
-		case <-time.After(2 * time.Second):
-			t.Fatal("未收到刷新请求")
-			return nil
+		case r := <-requests:
+			return r
+		case <-time.After(5 * time.Second):
+			t.Fatal("没有收到订阅请求")
+			return request{}
 		}
 	}
-	for i, r := range []logResult{{text: "first"}, {err: errors.New("offline")}, {text: "recovered"}} {
-		next()
-		replies <- r
+	wait := func(label string) {
+		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
-		for accepted <= i && time.Now().Before(deadline) {
+		for !tt.HasText(label) && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
 			tt.Frame()
-			time.Sleep(time.Millisecond)
 		}
-		if accepted != i+1 {
-			t.Fatal("日志刷新未完成")
+		if !tt.HasText(label) {
+			t.Fatal(label, tt.Texts())
 		}
-		if i == 1 && (!tt.HasText("first") || !tt.HasText("offline")) {
-			t.Fatal("失败应保留原有日志和错误提示")
-		}
-		if i == 2 && (!tt.HasText("recovered") || tt.HasText("offline")) {
-			t.Fatal("恢复后应清除错误")
-		}
-		tt.Advance(time.Second)
+	}
+	first := next()
+	if !first.opts.Follow || !first.opts.Timestamps || first.opts.TailLines == nil || *first.opts.TailLines != 500 {
+		t.Fatal(first.opts)
+	}
+	const line = "2026-01-01T01:02:03.123Z first\n"
+	replies <- logResult{text: line + line}
+	wait("first")
+	if next().opts.SinceTime == nil {
+		t.Fatal("重连应传递时间游标")
+	}
+	replies <- logResult{err: errors.New("offline")}
+	wait("offline")
+	if !tt.HasText("first") {
+		t.Fatal("断线时未保留原有日志")
+	}
+	next()
+	replies <- logResult{text: line + line + line + "2026-01-01T01:02:04Z recovered\n"}
+	wait("recovered")
+	if strings.Count(state.Peek().text, "first") != 3 || state.Peek().message != "" {
+		t.Fatal(state.Peek())
 	}
 	pending := next()
 	visible.Set(false)
 	tt.Frame()
 	select {
-	case <-pending.Done():
+	case <-pending.ctx.Done():
 	case <-time.After(time.Second):
-		t.Fatal("离开页签后未取消进行中的请求")
+		t.Fatal("切页未取消订阅")
 	}
-	tt.Advance(2 * time.Second)
-	if len(requests) != 0 || accepted != 3 {
-		t.Fatal("卸载后收到过期数据或继续轮询")
+	if len(requests) != 0 {
+		t.Fatal("卸载后继续重连")
 	}
 }
 

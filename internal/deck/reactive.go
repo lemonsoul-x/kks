@@ -13,6 +13,7 @@ import (
 
 // 每个窗口独占状态。资源快照、筛选器、采样、弹窗分别通知订阅自己的组件。
 type windowView struct {
+	visiblePods        map[string]*ui.Signal[int]
 	scrolls            map[string]*ui.ScrollState
 	detailKey          string
 	events, yamlStatus *ui.Signal[int]
@@ -49,10 +50,11 @@ func mountView(a *app, render func()) {
 		shell, chrome = a.shellState(), a.chromeState()
 	}
 	v := &windowView{
-		scrolls:    map[string]*ui.ScrollState{},
-		events:     ui.NewSignal(0),
-		yamlStatus: ui.NewSignal(0),
-		ctx:        c, app: a,
+		visiblePods: map[string]*ui.Signal[int]{},
+		scrolls:     map[string]*ui.ScrollState{},
+		events:      ui.NewSignal(0),
+		yamlStatus:  ui.NewSignal(0),
+		ctx:         c, app: a,
 		page:      ui.NewSignal(0),
 		data:      ui.NewSignal(0),
 		metrics:   ui.NewSignal(0),
@@ -192,7 +194,8 @@ func (a *app) resourcesChanged(before resources, changed k8s.ResourceChanges) {
 		return
 	}
 	pods, nodes, events := changed.Pods != nil, changed.Nodes != nil, changed.Events != nil
-	if pods || nodes {
+	localRows := a.router.Path() == "/pods" && changed.Delta.Pods != nil && a.canPatchRows(before, changed.Delta.Pods)
+	if nodes || pods && !localRows {
 		v.chrome.Set(a.chromeState())
 	}
 	if a.notice != "" || a.palette.open || a.yamlEdit.conflict {
@@ -215,7 +218,13 @@ func (a *app) resourcesChanged(before resources, changed k8s.ResourceChanges) {
 		if changed.Namespaces != nil || v.batch != (len(a.podSel) > 0) {
 			bump(v.filters)
 		}
-		if pods {
+		if localRows {
+			for key := range changed.Delta.Pods {
+				if row := v.visiblePods[key]; row != nil {
+					bump(row)
+				}
+			}
+		} else if pods {
 			bump(v.data)
 		}
 	case "/nodes":
@@ -225,7 +234,7 @@ func (a *app) resourcesChanged(before resources, changed k8s.ResourceChanges) {
 	case "/events":
 		redraw = events
 	case "/map":
-		redraw = nodes || pods || changed.Namespaces != nil || changed.Deployments != nil
+		redraw = nodes || pods && a.topology.podDisplayChanged || changed.Namespaces != nil || changed.Deployments != nil
 	case "/deployments":
 		redraw = changed.Deployments != nil || changed.Namespaces != nil || pods
 	case "/attention":
@@ -237,7 +246,15 @@ func (a *app) resourcesChanged(before resources, changed k8s.ResourceChanges) {
 			return
 		}
 		key := strings.TrimPrefix(path, "/pod/")
+		if changed.Delta.Pods != nil {
+			if _, affected := changed.Delta.Pods[key]; !affected && a.detailTab != 4 {
+				pods = false
+			}
+		}
 		old, next := before.podByKey(key), a.resources.podByKey(key)
+		if !pods {
+			old = next
+		}
 		if old == nil || next == nil || old.UID != next.UID {
 			redraw = pods
 			break

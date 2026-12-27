@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -19,14 +20,17 @@ import (
 
 type mapRef = k8s.ObjectRef
 type mapState struct {
-	data             *k8s.Topology
-	loaded, observed time.Time
-	loading          bool
-	graph            *resourceGraph
+	data    *k8s.Topology
+	loaded  time.Time
+	loading bool
+	graph   *resourceGraph
 	mapFilter
-	list         listState
-	cachedFilter mapFilter
-	lines        []mapLine
+	list              listState
+	cachedFilter      mapFilter
+	lines             []mapLine
+	dirtyNS           map[string]bool
+	podDisplayChanged bool
+	groupedAt         time.Time
 
 	folded, expanded map[string]bool
 	opening          map[string]*ui.Animated
@@ -74,46 +78,149 @@ func buildGraph(r resources, t *k8s.Topology) *resourceGraph {
 		}
 	}
 	for i := range r.pods {
-		p := &r.pods[i]
-		id := mapRef{Kind: "Pod", Namespace: p.Namespace, Name: p.Name}
-		g.pods[id] = p
-		g.link(t.Workload(p), id)
-		for _, s := range t.Selectors[p.Namespace] {
-			if s.Selector.Matches(labels.Set(p.Labels)) {
-				g.link(s.ObjectRef, id)
-			}
+		g.addPod(t, detachedPod(&r.pods[i]))
+	}
+	return g
+}
+
+func (g *resourceGraph) addPod(t *k8s.Topology, p *core.Pod) {
+	id := mapRef{Kind: "Pod", Namespace: p.Namespace, Name: p.Name}
+	g.pods[id] = p
+	g.link(t.Workload(p), id)
+	for _, s := range t.Selectors[p.Namespace] {
+		if s.Selector.Matches(labels.Set(p.Labels)) {
+			g.link(s.ObjectRef, id)
 		}
-		use := func(kind, name string) { g.link(id, mapRef{Kind: kind, Namespace: p.Namespace, Name: name}) }
-		g.link(id, mapRef{Kind: "Node", Name: p.Spec.NodeName})
-		use("ServiceAccount", p.Spec.ServiceAccountName)
-		for _, s := range p.Spec.ImagePullSecrets {
-			use("Secret", s.Name)
-		}
-		for _, s := range envRefs(*p) {
-			kind, name, _ := strings.Cut(s, " ")
-			use(kind, name)
-		}
-		for _, v := range p.Spec.Volumes {
-			switch {
-			case v.ConfigMap != nil:
-				use("ConfigMap", v.ConfigMap.Name)
-			case v.Secret != nil:
-				use("Secret", v.Secret.SecretName)
-			case v.PersistentVolumeClaim != nil:
-				use("PersistentVolumeClaim", v.PersistentVolumeClaim.ClaimName)
-			case v.Projected != nil:
-				for _, src := range v.Projected.Sources {
-					if src.ConfigMap != nil {
-						use("ConfigMap", src.ConfigMap.Name)
-					}
-					if src.Secret != nil {
-						use("Secret", src.Secret.Name)
-					}
+	}
+	use := func(kind, name string) { g.link(id, mapRef{Kind: kind, Namespace: p.Namespace, Name: name}) }
+	g.link(id, mapRef{Kind: "Node", Name: p.Spec.NodeName})
+	use("ServiceAccount", p.Spec.ServiceAccountName)
+	for _, s := range p.Spec.ImagePullSecrets {
+		use("Secret", s.Name)
+	}
+	for _, s := range envRefs(*p) {
+		kind, name, _ := strings.Cut(s, " ")
+		use(kind, name)
+	}
+	for _, v := range p.Spec.Volumes {
+		switch {
+		case v.ConfigMap != nil:
+			use("ConfigMap", v.ConfigMap.Name)
+		case v.Secret != nil:
+			use("Secret", v.Secret.SecretName)
+		case v.PersistentVolumeClaim != nil:
+			use("PersistentVolumeClaim", v.PersistentVolumeClaim.ClaimName)
+		case v.Projected != nil:
+			for _, src := range v.Projected.Sources {
+				if src.ConfigMap != nil {
+					use("ConfigMap", src.ConfigMap.Name)
+				}
+				if src.Secret != nil {
+					use("Secret", src.Secret.Name)
 				}
 			}
 		}
 	}
-	return g
+}
+
+// 移除一个 Pod 的双向边，保留其它 Pod 和共享的 Service、工作负载关系。
+func (g *resourceGraph) removePod(id mapRef) {
+	remove := func(index map[mapRef][]mapRef, key mapRef) {
+		links := slices.DeleteFunc(index[key], func(other mapRef) bool { return other == id })
+		if len(links) == 0 {
+			delete(index, key)
+		} else {
+			index[key] = links
+		}
+	}
+	for _, src := range g.to[id] {
+		delete(g.links, [2]mapRef{src, id})
+		remove(g.from, src)
+	}
+	for _, dst := range g.from[id] {
+		delete(g.links, [2]mapRef{id, dst})
+		remove(g.to, dst)
+	}
+	delete(g.to, id)
+	delete(g.from, id)
+	delete(g.pods, id)
+}
+
+func (m *mapState) dirtyNamespace(ns string) {
+	m.podDisplayChanged = true
+	if m.dirtyNS == nil {
+		m.dirtyNS = map[string]bool{}
+	}
+	m.dirtyNS[ns] = true
+}
+
+// 状态变化只替换展示数据；标签、归属、调度和挂载变化才重新匹配该 Pod 的边。
+func (m *mapState) updatePods(next resources, diff *podDiff) {
+	g := m.graph
+	m.podDisplayChanged = g == nil
+	if g == nil {
+		return
+	}
+	update := func(p *core.Pod) {
+		id := mapRef{Kind: "Pod", Namespace: p.Namespace, Name: p.Name}
+		old := g.pods[id]
+		if old != nil {
+			if old.UID == p.UID && p.ResourceVersion != "" && old.ResourceVersion == p.ResourceVersion {
+				return
+			}
+			if old.UID == p.UID && reflect.DeepEqual(old.Labels, p.Labels) && reflect.DeepEqual(old.OwnerReferences, p.OwnerReferences) && reflect.DeepEqual(old.Spec, p.Spec) {
+				if podRank(old) != podRank(p) || podProblemAt(*old, m.groupedAt) != podProblem(*p) {
+					m.dirtyNamespace(id.Namespace)
+				} else if podStatusText(*old) != podStatusText(*p) {
+					m.podDisplayChanged = true
+				}
+				g.pods[id] = detachedPod(p)
+				return
+			}
+			g.removePod(id)
+		}
+		m.dirtyNamespace(id.Namespace)
+		g.addPod(m.data, detachedPod(p))
+	}
+	if diff != nil {
+		for i := range diff.before {
+			old := &diff.before[i]
+			if diff.changes[podKey(old)] == nil {
+				m.dirtyNamespace(old.Namespace)
+				g.removePod(mapRef{Kind: "Pod", Namespace: old.Namespace, Name: old.Name})
+			}
+		}
+		for i := range diff.after {
+			update(&diff.after[i])
+		}
+		return
+	}
+	seen := make(map[mapRef]bool, len(next.pods))
+	for i := range next.pods {
+		pod := &next.pods[i]
+		update(pod)
+		seen[mapRef{Kind: "Pod", Name: pod.Name, Namespace: pod.Namespace}] = true
+	}
+	for id := range g.pods {
+		if !seen[id] {
+			m.dirtyNamespace(id.Namespace)
+			g.removePod(id)
+		}
+	}
+}
+
+func (m *mapState) updateDeployments(next resources) {
+	if m.graph == nil {
+		return
+	}
+	m.lines = nil
+	m.graph.objects = slices.Clone(m.data.Objects)
+	if next.deployments != nil {
+		for i := range next.deployments.Items {
+			d := &next.deployments.Items[i]
+			m.graph.objects = append(m.graph.objects, mapRef{Kind: "Deployment", Namespace: d.Namespace, Name: d.Name})
+		}
+	}
 }
 
 // 仅在地图可见时补充未被主窗口监听的资源，刷新时继续显示上一份快照。
@@ -135,10 +242,13 @@ func (a *app) mapGraph() *resourceGraph {
 			data := k8s.ReadTopology(ctx, client)
 			a.runAfter(func() {
 				if a.client == client && m.data == prev {
-					m.data = data
+					if !reflect.DeepEqual(m.data, data) {
+						m.data = data
+						m.graph = nil
+						m.lines = nil
+					}
 					m.loaded = time.Now()
 					m.loading = false
-					m.graph = nil
 				}
 			})
 		}
@@ -151,10 +261,10 @@ func (a *app) mapGraph() *resourceGraph {
 	if !m.loading && a.client != nil {
 		ui.OnCleanup(c.After(time.Until(m.loaded.Add(interval)), refreshView))
 	}
-	if m.graph == nil || m.observed != a.observedAt {
+	if m.graph == nil {
 		m.lines = nil
 		m.graph = buildGraph(a.resources, m.data)
-		m.observed = a.observedAt
+
 	}
 	return m.graph
 }
@@ -553,14 +663,55 @@ func (a *app) drawMap(p *pal, g *resourceGraph, cards []mapCard, wires []mapWire
 
 // 按稳定的资源键保留滚动位置，只有筛选、折叠或快照变化时重排。
 func (m *mapState) mapLines(g *resourceGraph) []mapLine {
-	if m.lines != nil && m.mapFilter == m.cachedFilter {
-		return m.lines
-	}
-	if m.mapFilter != m.cachedFilter {
+	sameFilter := m.mapFilter == m.cachedFilter
+	if !sameFilter {
 		m.list.ScrollTo(0, style.Start)
 	}
+	if m.lines != nil && sameFilter && len(m.dirtyNS) == 0 {
+		return m.lines
+	}
+	var lines []mapLine
+	// 按命名空间分组时，各组之间不共享行。节点和应用分组可能跨命名空间。
+	if sameFilter && m.lines != nil && m.group == 0 && len(m.dirtyNS) == 1 {
+		for ns := range m.dirtyNS {
+			if m.namespace != "" && m.namespace != allNamespaces && m.namespace != ns {
+				lines = m.lines
+				break
+			}
+			filter := m.mapFilter
+			filter.namespace = ns
+			replacement := m.flatten(g.bands(&filter))
+			start := 0
+			for start < len(m.lines) {
+				header := m.lines[start]
+				if header.band >= ns {
+					break
+				}
+				start++
+				for start < len(m.lines) && m.lines[start].row != nil {
+					start++
+				}
+			}
+			end := start
+			if start < len(m.lines) && m.lines[start].band == ns {
+				end++
+				for end < len(m.lines) && m.lines[end].row != nil {
+					end++
+				}
+			}
+			lines = slices.Replace(slices.Clone(m.lines), start, end, replacement...)
+		}
+	} else {
+		lines = m.flatten(g.bands(&m.mapFilter))
+	}
+	clear(m.dirtyNS)
 	m.cachedFilter = m.mapFilter
-	bands := g.bands(&m.mapFilter)
+	m.groupedAt = time.Now()
+	m.lines = lines
+	return lines
+}
+
+func (m *mapState) flatten(bands map[string]map[string]*mapRow) []mapLine {
 	lines := []mapLine{}
 	for _, band := range sortedKeys(bands) {
 		rows := bands[band]
@@ -572,14 +723,15 @@ func (m *mapState) mapLines(g *resourceGraph) []mapLine {
 			}
 		}
 	}
-	m.lines = lines
 	return lines
 }
 
 // 动画挂在地图面板上，分组标题滚出可见区后仍能完成收放。
 func (m *mapState) groupMotions(g *resourceGraph, layout *ui.Signal[int]) map[string]*ui.Animated {
+	if len(m.opening) > 0 {
+		m.lines = nil
+	}
 	m.opening = map[string]*ui.Animated{}
-	m.lines = nil
 	motions := map[string]*ui.Animated{}
 	for _, line := range m.mapLines(g) {
 		if line.row != nil {

@@ -23,19 +23,19 @@ type podSnapshot struct {
 
 type podRows struct {
 	keys    []string
-	byKey   map[string]podSnapshot
+	byKey   map[string]*core.Pod
 	summary string
 }
 
 // Watch 返回整批快照。列表只订阅顺序，已挂载的行再独立比较资源版本与状态历史。
 func (a *app) collectPodRows(query string) podRows {
 	pods := a.sortedPodMatches(query)
-	rows := podRows{keys: make([]string, 0, len(pods)), byKey: make(map[string]podSnapshot, len(pods))}
+	rows := podRows{keys: make([]string, 0, len(pods)), byKey: make(map[string]*core.Pod, len(pods))}
 	problems := 0
 	for _, pod := range pods {
 		key := podKey(pod)
 		rows.keys = append(rows.keys, key)
-		rows.byKey[key] = podSnapshot{pod, a.podStatusHint(pod)}
+		rows.byKey[key] = pod
 		if podProblem(*pod) {
 			problems++
 		}
@@ -45,6 +45,23 @@ func (a *app) collectPodRows(query string) podRows {
 		rows.summary += fmt.Sprintf(i18n.T(" · %d 个需要关注"), problems)
 	}
 	return rows
+}
+
+// 组件会跨批次保留比较值和事件回调。只为已挂载的行复制 Pod 结构体，
+// 避免一个元素的指针留住整批数组。嵌套数据沿用 Watch 的只读快照。
+func detachedPod(pod *core.Pod) *core.Pod {
+	if pod == nil {
+		return nil
+	}
+	row := *pod
+	return &row
+}
+
+func (a *app) snapshotPod(pod *core.Pod) podSnapshot {
+	if pod == nil {
+		return podSnapshot{}
+	}
+	return podSnapshot{pod: detachedPod(pod), hint: a.podStatusHint(pod)}
 }
 
 func samePod(left, right podSnapshot) bool {

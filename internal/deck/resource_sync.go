@@ -1,8 +1,9 @@
 package deck
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +39,40 @@ func (a *app) stopResourceWatch() {
 }
 
 func sortEvents(events []corev1.Event) {
-	sort.SliceStable(events, func(i, j int) bool { return eventTime(events[i]).After(eventTime(events[j])) })
+	if len(events) < 2 {
+		return
+	}
+	// 比较时只搬动时间与下标。同一时间按输入顺序排列。
+	type eventIndex struct {
+		at     time.Time
+		source int
+	}
+	order := make([]eventIndex, len(events))
+	for i := range events {
+		order[i] = eventIndex{eventTime(events[i]), i}
+	}
+	slices.SortFunc(order, func(x, y eventIndex) int {
+		if n := y.at.Compare(x.at); n != 0 {
+			return n
+		}
+		return cmp.Compare(x.source, y.source)
+	})
+	// 按置换环原地移动事件。完成一个位置后将其来源改为自身，避免重复处理。
+	for i := range order {
+		if order[i].source == i {
+			continue
+		}
+		saved := events[i]
+		dest := i
+		for order[dest].source != i {
+			src := order[dest].source
+			events[dest] = events[src]
+			order[dest].source = dest
+			dest = src
+		}
+		events[dest] = saved
+		order[dest].source = dest
+	}
 }
 
 // 手动刷新还会等待指标采样，期间已收到更新的资源沿用最新快照。
@@ -65,6 +99,7 @@ func (a *app) mergeWatched(data *resources, before resourceVersions) {
 }
 
 func (a *app) applyChanges(b k8s.ResourceChanges) {
+	diff := a.mergeDelta(&b)
 	next := a.resources
 	if b.Pods != nil {
 		next.pods = b.Pods
@@ -95,12 +130,18 @@ func (a *app) applyChanges(b k8s.ResourceChanges) {
 		}
 	}
 	before := a.resources
-	a.updateHealth(next, failed, false)
+	a.updateHealthDiff(next, failed, false, diff)
+	if diff != nil && sameBatch(before.pods, b.Pods) {
+		before.pods = diff.before
+	} else if diff != nil {
+		// 数组更换后重新绑定所有行，不能保留上一数组的指针。
+		b.Delta.Pods = nil
+	}
 	a.resourcesChanged(before, b)
 }
 
 // 同名重建后不能复用上一个 Pod 的日志、编辑状态和批量操作选区。
-func (a *app) invalidatePodDetails(pods []corev1.Pod) {
+func (a *app) invalidatePodDetails(previous, pods []corev1.Pod) {
 	logKey, _, _ := strings.Cut(a.logCache.key, "#")
 	if logKey == "" && a.yamlCache.key == "" && !a.yamlEdit.active && len(a.podSel) == 0 && len(a.podUsage) == 0 {
 		return
@@ -109,8 +150,8 @@ func (a *app) invalidatePodDetails(pods []corev1.Pod) {
 	for i := range pods {
 		current[podKey(&pods[i])] = &pods[i]
 	}
-	for i := range a.pods {
-		old := &a.pods[i]
+	for i := range previous {
+		old := &previous[i]
 		key := podKey(old)
 		p := current[key]
 		replaced := p == nil || old.UID != p.UID
@@ -155,7 +196,7 @@ func (a *app) monitorHealth(ctx context.Context) {
 				go func() {
 					poll, cancel := context.WithTimeout(ctx, 5*time.Second)
 					defer cancel()
-					failed := next.loadHealth(poll, client)
+					failed := next.loadLists(poll, client, false)
 					a.win.Update(func() {
 						if ctx.Err() != nil || revision != a.notifications.revision {
 							return

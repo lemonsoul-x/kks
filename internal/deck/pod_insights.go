@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	core "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	"kks/internal/i18n"
 )
@@ -20,7 +19,7 @@ type podInsights struct {
 	podMetricErr    error
 	network         *networkSamples
 	shell           podShell
-	trends          map[string][]podPoint
+	trends          map[string]*podTrend
 	period          int
 	audit           []auditEntry
 }
@@ -130,53 +129,6 @@ func (a *app) containerCards(p *pal, pod *core.Pod) {
 	})
 }
 
-type containerPoint struct {
-	name                  string
-	cpu, memory, restarts int64
-}
-
-type podPoint struct {
-	containers            []containerPoint
-	at                    time.Time
-	uid                   types.UID
-	cpu, memory, restarts int64
-}
-
-// 复用全局采样，不因打开页签额外请求集群。重建同名 Pod 时隔离旧实例的曲线。
-func (a *app) capturePodMetrics(now time.Time) {
-	next := make(map[string][]podPoint)
-	for i := range a.pods {
-		pod := &a.pods[i]
-		key := podKey(pod)
-		u, ok := a.podUsage[key]
-		if !ok {
-			continue
-		}
-		pts := a.trends[key]
-		if len(pts) > 0 && pts[0].uid != pod.UID {
-			pts = nil
-		}
-		for len(pts) > 0 && now.Sub(pts[0].at) > time.Hour {
-			pts = pts[1:]
-		}
-		point := podPoint{at: now, uid: pod.UID, cpu: int64(u.Cores*1000 + .5), memory: u.MemBytes, restarts: int64(podRestarts(*pod))}
-		if len(pod.Spec.Containers) > 1 || len(pod.Spec.InitContainers) > 0 {
-			for _, group := range [][]core.ContainerStatus{pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses} {
-				for _, ct := range group {
-					if v, found := u.Containers[ct.Name]; found {
-						point.containers = append(point.containers, containerPoint{ct.Name, int64(v.Cores*1000 + .5), v.MemBytes, int64(ct.RestartCount)})
-					}
-				}
-			}
-		}
-		if len(pts) > 0 && now.Sub(pts[len(pts)-1].at) < minSampleInterval/2 {
-			pts = pts[:len(pts)-1]
-		}
-		next[key] = append(pts, point)
-	}
-	a.trends = next
-}
-
 func (a *app) podMetricsPanel(p *pal, pod *core.Pod) {
 	options := []string{i18n.T("整个 Pod")}
 	for _, ct := range podContainers(*pod) {
@@ -191,16 +143,13 @@ func (a *app) podMetricsPanel(p *pal, pod *core.Pod) {
 			dropDown(p, &a.metricContainer, options, i18n.T("指标容器"))
 		}
 		a.withMetrics(func() {
-			pts := a.trends[podKey(pod)]
-			if len(pts) > 0 && pts[0].uid != pod.UID {
-				pts = nil
-			}
+			trend := a.trendFor(pod)
 			note := i18n.T("当前连接期间采集")
 			if a.demoMetrics() {
 				note = i18n.T("演示数据")
 			}
-			if len(pts) > 0 {
-				note += i18n.T(" · 最后采样 ") + pts[len(pts)-1].at.Format("15:04:05")
+			if trend != nil && trend.total.size > 0 {
+				note += i18n.T(" · 最后采样 ") + trend.total.last().time().Format("15:04:05")
 			}
 			if a.podMetricErr != nil {
 				ui.Text(i18n.T("采样中断 · ")+note).Style(style.FontSize(12), style.TextColor(p.warn), style.SingleLine(true), style.Shrink(1)).Tooltip(a.podMetricErr.Error())
@@ -215,16 +164,22 @@ func (a *app) podMetricsPanel(p *pal, pod *core.Pod) {
 }
 
 func (a *app) metricCharts(p *pal, pod *core.Pod, all string) {
-	pts := a.trends[podKey(pod)]
-	if len(pts) > 0 && pts[0].uid != pod.UID {
-		pts = nil
+	span := []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour}[a.period]
+	now := time.Now()
+	var pts []podPoint
+	if trend := a.trendFor(pod); trend != nil {
+		series := &trend.total
+		if a.metricContainer != all {
+			series = trend.containers[a.metricContainer]
+		}
+		pts = series.window(now.Add(-span))
 	}
 	if a.demoMetrics() && len(pts) == 1 {
 		last := pts[0]
 		pts = nil
 		for i, y := range genSeries(61, .55, 1) {
 			pt := last
-			pt.at = last.at.Add(time.Duration(i-60) * time.Minute)
+			pt.at = last.at + int64(time.Duration(i-60)*time.Minute)
 			if i < 60 {
 				pt.cpu = int64(float64(last.cpu) * y)
 				pt.memory = int64(float64(last.memory) * (.6 + .4*y))
@@ -232,25 +187,9 @@ func (a *app) metricCharts(p *pal, pod *core.Pod, all string) {
 			pts = append(pts, pt)
 		}
 	}
-	span := []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour}[a.period]
-	now := time.Now()
-	for len(pts) > 0 && now.Sub(pts[0].at) > span {
+	for len(pts) > 0 && now.Sub(pts[0].time()) > span {
 		pts = pts[1:]
 	}
-	if a.metricContainer != all {
-		var selected []podPoint
-		for _, pt := range pts {
-			for _, ct := range pt.containers {
-				if ct.name == a.metricContainer {
-					pt.cpu, pt.memory, pt.restarts = ct.cpu, ct.memory, ct.restarts
-					selected = append(selected, pt)
-					break
-				}
-			}
-		}
-		pts = selected
-	}
-
 	if a.metricContainer == all {
 		cardRow(func() { a.podResources(p, pod) })
 	}
@@ -273,7 +212,7 @@ func (a *app) metricCharts(p *pal, pod *core.Pod, all string) {
 				v := [3]int64{s.cpu, s.memory, s.restarts}[i]
 				peak = max(peak, v)
 				ys[j] = float32(v)
-				xs[j] = 1 - float32(now.Sub(s.at))/float32(span)
+				xs[j] = 1 - float32(now.Sub(s.time()))/float32(span)
 			}
 			for j := range ys {
 				ys[j] /= float32(max(peak, 1))

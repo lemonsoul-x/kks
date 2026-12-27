@@ -455,31 +455,24 @@ func yamlTextRanges(text string, p *pal) []ui.TextRange {
 		return []ui.TextRange{}
 	}
 	tree := yamlTree(text)
-	rawLines := strings.Split(text, "\n")
-	ranges := make([]ui.TextRange, 0, len(rawLines)*2)
-	pos := 0
-	for i, rawLine := range rawLines {
-		line := strings.TrimSuffix(rawLine, "\r")
-		var spans []ui.Span
-		if i < len(tree) && tree[i].verbatim {
-			spans = []ui.Span{{Text: line, Style: style.TextColor(p.good)}}
+	ranges := make([]ui.TextRange, 0, len(tree)*2)
+	cursor := 0
+	emit := func(text string, col style.Color, weight style.Weight) {
+		end := cursor + utf8.RuneCountInString(text)
+		if end > cursor && (col.A > 0 || weight != 0) {
+			ranges = append(ranges, ui.TextRange{Start: cursor, End: end, Color: col, Weight: weight})
+		}
+		cursor = end
+	}
+	for _, ln := range tree {
+		line := strings.TrimSuffix(ln.text, "\r")
+		if ln.verbatim {
+			emit(line, p.good, 0)
 		} else {
-			spans = yamlSpans(line, p)
+			yamlTokens(line, p, emit)
 		}
-		cursor := pos
-		for _, s := range spans {
-			n := utf8.RuneCountInString(s.Text)
-			if n > 0 && (style.Resolve(s.Style).TextColor().A > 0 || style.Resolve(s.Style).FontWeight() != 0) {
-				ranges = append(ranges, ui.TextRange{
-					Start:  cursor,
-					End:    cursor + n,
-					Color:  style.Resolve(s.Style).TextColor(),
-					Weight: style.Resolve(s.Style).FontWeight(),
-				})
-			}
-			cursor += n
-		}
-		pos += utf8.RuneCountInString(rawLine) + 1
+		// 编辑器位置以字符计数，换行符和 CRLF 中的回车也占位置。
+		cursor += 1 + len(ln.text) - len(line)
 	}
 	return ranges
 }

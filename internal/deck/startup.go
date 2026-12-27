@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -107,39 +108,102 @@ func (a *app) returnToWelcome() {
 }
 
 func (a *app) connectConfig(path string) {
-	startup := a.mgr == nil
-	if err := a.openConfig(path); err != nil {
-		a.desktop("/clusters", i18n.T("加载集群配置失败"), levelCritical)
-		go mygo.Dialog.Error(i18n.T("加载失败"), err.Error())
+	if a.win == nil {
+		if err := a.openConfig(path); err != nil {
+			a.startupError = err.Error()
+			return
+		}
+		a.saveConfigPath(path)
 		return
 	}
-	if startup && a.win != nil {
-		a.connecting = true
-		client := a.client
-		go func() {
-			var data resources
-			failed := data.load(client)
-			a.win.Update(func() {
-				defer refreshView()
-				a.connecting = false
-				if len(failed) == 5 {
-					a.mgr, a.client = nil, nil
+	a.loadCluster(k8s.NewManager(path), path, "")
+}
+
+func (a *app) stopConnecting() {
+	if a.cancelConnect != nil {
+		a.cancelConnect()
+		a.cancelConnect = nil
+	}
+	a.connecting = false
+}
+
+// 新连接读取完成后再替换当前集群，取消或过期的结果不得覆盖后一次选择。
+func (a *app) loadCluster(mgr clusterManager, path, name string) {
+	a.stopConnecting()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancelConnect = cancel
+	a.connecting = true
+	a.startupError = ""
+	win := a.win
+	var post func(func())
+	if win != nil {
+		post = win.Update
+	} else {
+		post = a.mainView.ctx.Post
+	}
+	go func() {
+		clusters, err := mgr.ListClusters()
+		if err == nil && len(clusters) == 0 {
+			err = fmt.Errorf("%s", i18n.T("配置文件中没有可用的上下文"))
+		}
+		var client k8s.ClusterClient
+		var data resources
+		var failed []string
+		if err == nil {
+			client, err = mgr.Load()
+		}
+		if err == nil {
+			failed = data.loadContext(ctx, client)
+			if len(failed) == 5 {
+				err = fmt.Errorf("%s", i18n.T("无法读取集群资源，请检查连接和权限后重试。"))
+			}
+		}
+		if ctx.Err() != nil {
+			if client != nil {
+				client.Close()
+			}
+			return
+		}
+		post(func() {
+			if ctx.Err() != nil {
+				if client != nil {
+					client.Close()
+				}
+				return
+			}
+			defer refreshView()
+			a.stopConnecting()
+			if err != nil {
+				if client != nil {
+					client.Close()
+				}
+				if a.mgr == nil || !a.podsLoaded {
+					a.mgr = nil
+					a.setClient(nil, nil)
 					a.clusters, a.clustersLoaded = nil, false
-					a.resetData()
-					a.startupError = "无法读取集群资源，请检查连接和权限后重试。"
-					a.desktop("/clusters", i18n.T(a.startupError), levelCritical)
-					return
+					a.startupError = err.Error()
+				} else {
+					a.notice = i18n.T("切换集群失败") + " · " + err.Error()
 				}
+				a.desktop("/clusters", i18n.T("加载集群配置失败"), levelCritical)
+				return
+			}
+			a.mgr = mgr
+			a.clusters, a.clustersLoaded = clusters, true
+			a.setClient(client, nil)
+			a.connected(data, failed)
+			if name != "" {
+				a.notice = i18n.T("已切换到 ") + name
+				a.desktop("/clusters", a.notice, levelInfo)
+			}
+			if path != "" {
 				a.saveConfigPath(path)
-				a.connected(data, failed)
-				if len(failed) > 0 {
-					a.notice = i18n.T("部分集群资源无法读取，请检查连接和权限")
-				}
-			})
-		}()
-		return
-	}
-	a.saveConfigPath(path)
+			}
+			if len(failed) > 0 {
+				a.notice = i18n.T("部分集群资源无法读取，请检查连接和权限")
+			}
+		})
+	}()
 }
 
 func (a *app) saveConfigPath(path string) {

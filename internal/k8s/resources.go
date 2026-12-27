@@ -132,6 +132,8 @@ type PodLogsOptions struct {
 	TailLines *int64
 	// Follow 为 true 时持续跟踪日志（需由调用方管理生命周期）。
 	Follow bool
+	// SinceTime 用于日志断线续传，服务端可能按秒向下取整。
+	SinceTime *metav1.Time
 	// Timestamps 为 true 时由服务端在每行前附加 RFC3339Nano 时间戳，用于多容器日志按时间合并。
 	Timestamps bool
 }
@@ -143,6 +145,7 @@ func PodLogs(ctx context.Context, c ClusterClient, ns, pod string, opts PodLogsO
 		Container:  opts.Container,
 		TailLines:  opts.TailLines,
 		Follow:     opts.Follow,
+		SinceTime:  opts.SinceTime,
 		Timestamps: opts.Timestamps,
 	})
 	return req.Stream(ctx)

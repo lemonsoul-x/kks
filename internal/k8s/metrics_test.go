@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"k8s.io/client-go/kubernetes"
@@ -97,5 +98,49 @@ func TestPodMetrics(t *testing.T) {
 	status = 403
 	if _, err = c.PodMetrics(context.Background()); err == nil {
 		t.Fatal("无权限时不应返回用量")
+	}
+}
+
+func TestSampleMetricsSharesSummary(t *testing.T) {
+	var lists, summaries atomic.Int32
+	var denied atomic.Bool
+	api, err := kubernetes.NewForConfig(&rest.Config{Host: "https://test.invalid", QPS: 1000, Burst: 100, Transport: metricsTransport(func(r *http.Request) (*http.Response, error) {
+		status := 200
+		var body string
+		switch r.URL.Path {
+		case "/apis/metrics.k8s.io/v1beta1/nodes", "/apis/metrics.k8s.io/v1beta1/pods":
+			status = 404
+			if denied.Load() {
+				status = 403
+			}
+		case "/api/v1/nodes":
+			lists.Add(1)
+			body = `{"kind":"NodeList","apiVersion":"v1","items":[{"metadata":{"name":"n1"}},{"metadata":{"name":"n2"}}]}`
+		case "/api/v1/nodes/n1/proxy/stats/summary", "/api/v1/nodes/n2/proxy/stats/summary":
+			summaries.Add(1)
+			body = strings.ReplaceAll(`{"node":{"cpu":{"usageNanoCores":1},"memory":{"workingSetBytes":1024}},"pods":[{"podRef":{"name":"NAME","namespace":"ns"},"cpu":{"usageNanoCores":1},"memory":{"workingSetBytes":1024}}]}`, "NAME", strings.Split(r.URL.Path, "/")[4])
+		default:
+			t.Errorf("未知请求：%s", r.URL.Path)
+			status = 500
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &clusterClient{client: api}
+	for i := int32(1); i <= 2; i++ {
+		result := SampleMetrics(t.Context(), c)
+		if result.NodeErr != nil || result.PodErr != nil || result.Cluster.MemBytes != 2048 || len(result.Pods) != 2 {
+			t.Fatal(result)
+		}
+		if lists.Load() != i || summaries.Load() != 2*i {
+			t.Fatalf("第 %d 轮重复读取摘要或复用过期结果", i)
+		}
+	}
+	denied.Store(true)
+	r := SampleMetrics(t.Context(), c)
+	if r.NodeErr == nil || r.PodErr == nil || summaries.Load() != 4 || lists.Load() != 2 {
+		t.Fatal("无权限时不应降级")
 	}
 }

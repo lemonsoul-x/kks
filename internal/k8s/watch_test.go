@@ -55,10 +55,10 @@ func TestWatchResources(t *testing.T) {
 		}
 	}
 	b := next()
-	if len(b.Pods) != 2 || b.Pods[0].Name != "a" || b.Nodes != nil {
-		t.Fatal("新增事件未合并或排序异常")
+	if len(b.Delta.Pods) != 2 || b.Delta.Pods["default/a"] == nil || b.Delta.Pods["default/b"] == nil || b.Nodes != nil || b.Pods != nil {
+		t.Fatal("新增事件应仅发布两个变更键")
 	}
-	p := b.Pods[0].DeepCopy()
+	p := b.Delta.Pods["default/a"].DeepCopy()
 	for _, status := range []corev1.PodStatus{
 		{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}}}}},
 		{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Ready: false}}},
@@ -72,7 +72,7 @@ func TestWatchResources(t *testing.T) {
 		p = updated.DeepCopy()
 	}
 	latest := next()
-	if len(latest.Pods) != 2 || PodStatusText(&latest.Pods[0]) != "Running" {
+	if len(latest.Delta.Pods) != 1 || latest.Delta.Pods["default/a"] == nil || PodStatusText(latest.Delta.Pods["default/a"]) != "Running" {
 		t.Fatal("状态未同步")
 	}
 	if steps := latest.PodHistory[p.UID]; !slices.Equal(steps, []string{"Pending", "PodInitializing", "Not ready", "Running"}) {
@@ -83,7 +83,7 @@ func TestWatchResources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := next().Pods; got == nil || len(got) != 0 {
+	if got := next().Delta.Pods; len(got) != 2 || got["default/a"] != nil || got["default/b"] != nil {
 		t.Fatal("删除最后一个 Pod 未清空列表")
 	}
 	cancel()
@@ -103,6 +103,9 @@ func TestWatchForbiddenRelists(t *testing.T) {
 	defer cancel()
 	updates := make(chan []corev1.Pod, 4)
 	go WatchResources(ctx, &Mock{client: c}, func(b ResourceChanges) {
+		if p := b.Delta.Pods["default/new"]; p != nil {
+			b.Pods = []corev1.Pod{*p}
+		}
 		if b.Pods != nil {
 			select {
 			case updates <- b.Pods:

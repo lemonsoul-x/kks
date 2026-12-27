@@ -3,13 +3,18 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 )
 
 // coerceToRuntime 将对象列表转换为 runtime.Object 切片，供 fake client 使用。
@@ -108,4 +113,24 @@ func TestPodYAML(t *testing.T) {
 	if !strings.Contains(y, "name: web") {
 		t.Errorf("YAML 应包含 pod 名，实际: %q", y)
 	}
+}
+
+func TestStreamLogOptions(t *testing.T) {
+	api, err := kubernetes.NewForConfig(&rest.Config{Host: "https://test.invalid", Transport: metricsTransport(func(r *http.Request) (*http.Response, error) {
+		q := r.URL.Query()
+		if q.Get("container") != "app" || q.Get("follow") != "true" || q.Get("timestamps") != "true" || q.Get("tailLines") != "500" || q.Get("sinceTime") != "2026-01-01T00:00:00Z" {
+			t.Errorf("流参数错误 %v", q)
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("line"))}, nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	tail := int64(500)
+	rc, err := PodLogs(t.Context(), &clusterClient{client: api}, "ns", "p", PodLogsOptions{Container: "app", Follow: true, Timestamps: true, TailLines: &tail, SinceTime: &since})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.Close()
 }

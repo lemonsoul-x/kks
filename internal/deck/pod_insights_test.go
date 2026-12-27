@@ -71,17 +71,17 @@ func TestPodTrendIdentity(t *testing.T) {
 	for i := range a.pods {
 		pod := &a.pods[i]
 		key := podKey(pod)
-		if len(a.trends[key]) == 0 {
+		if a.trends[key] == nil || a.trends[key].total.size == 0 {
 			continue
 		}
 		now := time.Now()
 		a.capturePodMetrics(now.Add(time.Minute))
-		if len(a.trends[key]) != 2 {
+		if a.trends[key].total.size != 2 {
 			t.Fatal(a.trends[key])
 		}
 		pod.UID = "replaced"
 		a.capturePodMetrics(now.Add(2 * time.Minute))
-		if len(a.trends[key]) != 1 {
+		if a.trends[key].total.size != 1 {
 			t.Fatal("同名重建不应沿用历史")
 		}
 		return

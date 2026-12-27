@@ -203,6 +203,7 @@ type resources struct {
 
 // app 保存窗口展示的业务数据，窗口线程通过信号通知视图更新。
 type app struct {
+	watchPods             podIndex
 	mainView              *windowView
 	panel                 menuPanel
 	forwards              forwarding
@@ -212,6 +213,7 @@ type app struct {
 	startupError          string
 	localConfigs          []localConfig
 	detecting, connecting bool
+	cancelConnect         context.CancelFunc
 
 	// client 是当前集群的访问抽象：真实 kubeconfig 或 mock。
 	client k8s.ClusterClient
@@ -284,8 +286,8 @@ type app struct {
 	logState, eventState listState
 
 	// logs/yaml 缓存详情页日志与 YAML（key = ns/name），避免重建视图时重复拉取。
-	logCache  podDetailCache
-	logNext   time.Time
+	logCache podDetailCache
+
 	yamlCache podDetailCache
 
 	samples        []usageSample
@@ -359,6 +361,7 @@ func (a *app) connectCurrent() {
 }
 
 func (a *app) setClient(c k8s.ClusterClient, err error) {
+	a.stopConnecting()
 	a.notifications.reset()
 	a.notifications.failed = ""
 	a.notifications.initialized = false
@@ -400,6 +403,7 @@ func (a *app) resetData() {
 	a.shell.close()
 	a.podInsights = podInsights{}
 	a.metricsErr = ""
+	a.watchPods = podIndex{}
 	a.resources = resources{}
 	a.palette = searchPalette{}
 	a.searchTarget = searchResult{}
@@ -497,17 +501,14 @@ func (a *app) startMetricsSampler(ms k8s.MetricsSource) {
 		defer tick.Stop()
 		for {
 			sctx, scancel := context.WithTimeout(ctx, 10*time.Second)
-			u, err := ms.NodeMetrics(sctx)
-			scancel()
-			sctx, scancel = context.WithTimeout(ctx, 10*time.Second)
-			pods, podErr := ms.PodMetrics(sctx)
+			sample := k8s.SampleMetrics(sctx, ms)
 			scancel()
 			a.win.Update(func() {
 				if ctx.Err() != nil {
 					return // 已切走集群，丢弃过期结果。
 				}
-				a.recordMetrics(u, err, false)
-				a.recordPodUsage(pods, podErr)
+				a.recordMetrics(sample.Cluster, sample.NodeErr, false)
+				a.recordPodUsage(sample.Pods, sample.PodErr)
 				a.metricsChanged()
 			})
 			select {
@@ -579,65 +580,88 @@ func (a *app) ensurePods() {
 	}
 }
 
-func (a *resources) load(client k8s.ClusterClient) (failed []string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (a *resources) load(client k8s.ClusterClient) []string {
+	return a.loadContext(context.Background(), client)
+}
+func (a *resources) loadContext(parent context.Context, client k8s.ClusterClient) []string {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
-
-	failed = a.loadHealth(ctx, client)
-	if ns, err := k8s.ListNamespaces(ctx, client); err == nil {
-		for i := range ns.Items {
-			ns.Items[i].ManagedFields = nil
-		}
-		a.namespaces = ns.Items
-	} else {
-		failed = append(failed, "命名空间")
-	}
-
-	if deployments, err := k8s.ListDeploymentDetails(ctx, client, ""); err == nil {
-		for i := range deployments.Items {
-			deployments.Items[i].ManagedFields = nil
-		}
-		a.deployments = deployments
-	} else {
-		failed = append(failed, "部署")
-	}
+	failed := a.loadLists(ctx, client, true)
 	a.podsLoaded = true
 	return failed
 }
 
-func (a *resources) loadHealth(ctx context.Context, client k8s.ClusterClient) (failed []string) {
-	if pods, err := k8s.ListPods(ctx, client, ""); err != nil {
-		log.Printf(i18n.T("列出 Pod 失败: %v"), err)
-		failed = append(failed, "Pod")
-	} else {
-		// 列表不展示字段管理历史，Pod YAML 由详情页另行获取完整对象。
+// 五种资源最多各发起一个分页任务，共用本轮超时。每个任务只写自己的字段，失败时保留旧数据。
+func (a *resources) loadLists(ctx context.Context, client k8s.ClusterClient, full bool) []string {
+	var wg sync.WaitGroup
+	var failures [5]string
+	wg.Go(func() {
+		pods, err := k8s.ListPods(ctx, client, "")
+		if err != nil {
+			log.Printf(i18n.T("列出 Pod 失败: %v"), err)
+			failures[0] = "Pod"
+			return
+		}
 		for i := range pods.Items {
 			pods.Items[i].ManagedFields = nil
 		}
 		a.pods = pods.Items
-	}
-
-	if nd, err := k8s.ListNodes(ctx, client); err == nil {
+	})
+	wg.Go(func() {
+		nd, err := k8s.ListNodes(ctx, client)
+		if err != nil {
+			failures[1] = "节点"
+			return
+		}
 		for i := range nd.Items {
 			nd.Items[i].ManagedFields = nil
 			nd.Items[i].Status.Images = nil
 		}
 		a.nodes = nd.Items
-	} else {
-		failed = append(failed, "节点")
-	}
-
-	if ev, err := k8s.ListEvents(ctx, client, ""); err == nil {
+	})
+	wg.Go(func() {
+		ev, err := k8s.ListEvents(ctx, client, "")
+		if err != nil {
+			failures[2] = "事件"
+			return
+		}
 		for i := range ev.Items {
 			ev.Items[i].ManagedFields = nil
 		}
-		// 同一批事件只排序一次，概览、事件页和菜单栏复用。
 		sortEvents(ev.Items)
 		a.events = ev.Items
-	} else {
-		failed = append(failed, "事件")
+	})
+	if full {
+		wg.Go(func() {
+			ns, err := k8s.ListNamespaces(ctx, client)
+			if err != nil {
+				failures[3] = "命名空间"
+				return
+			}
+			for i := range ns.Items {
+				ns.Items[i].ManagedFields = nil
+			}
+			a.namespaces = ns.Items
+		})
+		wg.Go(func() {
+			deployments, err := k8s.ListDeploymentDetails(ctx, client, "")
+			if err != nil {
+				failures[4] = "部署"
+				return
+			}
+			for i := range deployments.Items {
+				deployments.Items[i].ManagedFields = nil
+			}
+			a.deployments = deployments
+		})
 	}
-
+	wg.Wait()
+	var failed []string
+	for _, name := range failures {
+		if name != "" {
+			failed = append(failed, name)
+		}
+	}
 	return failed
 }
 
@@ -680,6 +704,14 @@ func (a *app) sortedPods() []*corev1.Pod {
 
 func (a *app) sortedPodMatches(query string) []*corev1.Pod {
 	pods, s := a.matchPods(query, a.namespace, a.status), a.podSort
+	switch s.Column {
+	case "cpu":
+		sortPodUsage(pods, s.Descending, func(p *corev1.Pod) float64 { return a.podUsageOf(p).Cores })
+		return pods
+	case "mem":
+		sortPodUsage(pods, s.Descending, func(p *corev1.Pod) int64 { return a.podUsageOf(p).MemBytes })
+		return pods
+	}
 	// 默认按创建时间倒序，同秒创建时固定按命名空间和名称排序。就绪变化不移动行。
 	slices.SortFunc(pods, func(x, y *corev1.Pod) int {
 		var order int
@@ -692,28 +724,44 @@ func (a *app) sortedPodMatches(query string) []*corev1.Pod {
 			order = strings.Compare(x.Name, y.Name)
 		case "restarts":
 			order = cmp.Compare(podRestarts(*x), podRestarts(*y))
-		case "cpu":
-			order = cmp.Compare(a.podUsageOf(x).Cores, a.podUsageOf(y).Cores)
-		case "mem":
-			order = cmp.Compare(a.podUsageOf(x).MemBytes, a.podUsageOf(y).MemBytes)
 		case "age":
 			order = x.CreationTimestamp.Time.Compare(y.CreationTimestamp.Time)
 		}
-		if order != 0 {
-			if s.Descending {
-				return -order
-			}
-			return order
-		}
-		if n := y.CreationTimestamp.Time.Compare(x.CreationTimestamp.Time); n != 0 {
-			return n
-		}
-		if n := strings.Compare(x.Namespace, y.Namespace); n != 0 {
-			return n
-		}
-		return strings.Compare(x.Name, y.Name)
+		return podOrder(x, y, order, s.Descending)
 	})
 	return pods
+}
+
+// 每个 Pod 只查一次指标。内存用量保留 int64 精度。
+func sortPodUsage[T cmp.Ordered](pods []*corev1.Pod, descending bool, value func(*corev1.Pod) T) {
+	type item struct {
+		pod   *corev1.Pod
+		usage T
+	}
+	items := make([]item, len(pods))
+	for i, pod := range pods {
+		items[i] = item{pod, value(pod)}
+	}
+	slices.SortFunc(items, func(x, y item) int { return podOrder(x.pod, y.pod, cmp.Compare(x.usage, y.usage), descending) })
+	for i, item := range items {
+		pods[i] = item.pod
+	}
+}
+
+func podOrder(x, y *corev1.Pod, order int, descending bool) int {
+	if order != 0 {
+		if descending {
+			return -order
+		}
+		return order
+	}
+	if n := y.CreationTimestamp.Time.Compare(x.CreationTimestamp.Time); n != 0 {
+		return n
+	}
+	if n := strings.Compare(x.Namespace, y.Namespace); n != 0 {
+		return n
+	}
+	return strings.Compare(x.Name, y.Name)
 }
 
 // podStatusOptions 是状态筛选的选项：Kubernetes 定义的 Pod 阶段（status.phase）。
@@ -812,6 +860,8 @@ func podProblem(p corev1.Pod) bool {
 	return podProblemAt(p, time.Now())
 }
 
+const podStartupGrace = 30 * time.Second
+
 // 给正常启动留出短暂时间，镜像拉取失败、调度失败等明确故障立即提示。
 func podProblemAt(p corev1.Pod, now time.Time) bool {
 	if p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodSucceeded {
@@ -823,7 +873,7 @@ func podProblemAt(p corev1.Pod, now time.Time) bool {
 	}
 	switch st {
 	case "Pending", "Not ready", "ContainerCreating", "PodInitializing":
-		if !p.CreationTimestamp.IsZero() && now.Sub(p.CreationTimestamp.Time) < 30*time.Second && podRestarts(p) == 0 {
+		if !p.CreationTimestamp.IsZero() && now.Sub(p.CreationTimestamp.Time) < podStartupGrace && podRestarts(p) == 0 {
 			return false
 		}
 	}
@@ -1162,26 +1212,25 @@ func displayDropDown(p *pal, sel *string, options []string, label string, displa
 	})
 	s.Popup(func(panel ui.Element) {
 		panel.Style(style.Margin(4, 0, 0, 0), style.Padding(4), style.Radius(11), style.Background(p.sheet), style.BorderWidth(1), style.BorderColor(p.hair), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: style.RGBA(0, 0, 0, .12)}), style.MinWidth(120))
-		ui.ScrollView().Style(style.MaxHeight(320)).Children(func() {
-			ui.For(options, func(o string) string { return o }, func(o string) {
-				item := s.Item(o).Style(style.Padding(5, 10), style.Radius(6))
-				col := p.ink
-				if accented {
-					if o == *sel {
-						item.Style(style.Background(p.active))
-						col = p.accent
-					} else {
-						item.Style(style.Hover(style.Background(p.accent.Alpha(.09))))
-					}
+		panel.Style(style.MaxHeight(320))
+		s.Items(options, func(o string, item ui.Element) {
+			item.Style(style.Padding(5, 10), style.Radius(6))
+			col := p.ink
+			if accented {
+				if o == *sel {
+					item.Style(style.Background(p.active))
+					col = p.accent
 				} else {
-					item.Style(style.Hover(style.Background(p.ink), style.TextColor(p.paper)))
+					item.Style(style.Hover(style.Background(p.accent.Alpha(.09))))
 				}
-				item.Style(style.TextColor(col))
-				item.Children(func() {
-					ui.Text(display(o)).Style(style.FontSize(12), style.NoWrap(true))
-				})
+			} else {
+				item.Style(style.Hover(style.Background(p.ink), style.TextColor(p.paper)))
+			}
+			item.Style(style.TextColor(col))
+			item.Children(func() {
+				ui.Text(display(o)).Style(style.FontSize(12), style.NoWrap(true))
 			})
-		})
+		}).ItemLabel(display)
 	})
 	return s.Trigger
 }
@@ -1364,12 +1413,14 @@ func (a *app) render(path string) {
 		ui.Dynamic(func() { status.Get(); a.statusBar(chrome) })
 	})
 	a.noticeViewport(p)
-	ui.Dynamic(func() {
-		a.mainView.dialogs.Get()
+	ui.Watch(a.mainView.dialogs.Get, func(_, _ int) {
 		if a.notice != "" {
 			c.Toast(a.notice)
 			a.notice = ""
 		}
+	})
+	ui.Dynamic(func() {
+		a.mainView.dialogs.Get()
 		a.confirmPodAction()
 		a.confirmPodYAMLApply()
 		a.searchDialog(p, chrome)
@@ -1504,6 +1555,12 @@ func (a *app) switchCluster(name string) {
 	if a.mgr.Context() == name {
 		return
 	}
+	if mgr, ok := a.mgr.(*k8s.Manager); ok {
+		next := k8s.NewManager(mgr.Path())
+		next.SetContext(name)
+		a.loadCluster(next, "", name)
+		return
+	}
 	a.mgr.SetContext(name)
 	a.connectCurrent()
 	if a.loadErr != "" {
@@ -1567,16 +1624,10 @@ func (a *app) refreshResources(manual bool) {
 			failed = append(failed, "集群列表")
 		}
 		ms, hasMetrics := client.(k8s.MetricsSource)
-		var usage k8s.ClusterUsage
-		var metricsErr error
-		var podUsage map[string]k8s.PodUsage
-		var podErr error
+		var sample k8s.MetricsSample
 		if hasMetrics {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			usage, metricsErr = ms.NodeMetrics(ctx)
-			cancel()
-			ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
-			podUsage, podErr = ms.PodMetrics(ctx)
+			sample = k8s.SampleMetrics(ctx, ms)
 			cancel()
 		}
 		return func() {
@@ -1594,8 +1645,8 @@ func (a *app) refreshResources(manual bool) {
 			}
 			a.logCache, a.yamlCache = podDetailCache{}, podDetailCache{}
 			if hasMetrics {
-				a.recordMetrics(usage, metricsErr, manual)
-				a.recordPodUsage(podUsage, podErr)
+				a.recordMetrics(sample.Cluster, sample.NodeErr, manual)
+				a.recordPodUsage(sample.Pods, sample.PodErr)
 			}
 			message, level := refreshResult(failed, hasMetrics && a.metricsErr != "")
 			if manual || level >= levelWarning {
@@ -1879,9 +1930,16 @@ func (a *app) podList(p *pal) {
 			head := tableHead(p, podCols, &a.podSort)
 			list := ui.List(keys, func(key string) string { return key }, func(key string, r ui.ListRow) {
 				ui.Column().Children(func() {
-					ui.DynamicOnFunc(func() podSnapshot { return rows.Get().byKey[key] }, func(s podSnapshot) {
+					change := ui.NewSignal(0)
+					v.visiblePods[key] = change
+					ui.OnCleanup(func() {
+						if v.visiblePods[key] == change {
+							delete(v.visiblePods, key)
+						}
+					})
+					ui.DynamicOnFunc(func() podSnapshot { change.Get(); return a.snapshotPod(rows.Get().byKey[key]) }, func(s podSnapshot) {
 						if s.pod != nil {
-							a.podRow(p, s.pod)
+							a.podRow(p, s)
 						}
 					}, samePod)
 					ui.Show(func() bool { return r.Index() < len(keys.Get())-1 }, func() { tableDivider(p) })
@@ -1900,7 +1958,8 @@ func (a *app) podList(p *pal) {
 }
 
 // podRow 是 Pod 表的一行：点开是这个 Pod 的详情。
-func (a *app) podRow(p *pal, pod *corev1.Pod) {
+func (a *app) podRow(p *pal, snapshot podSnapshot) {
+	pod := snapshot.pod
 	ready, total := podReadyCount(*pod)
 	restarts := podRestarts(*pod)
 	color := podStatusColor(p, *pod)
@@ -1954,7 +2013,7 @@ func (a *app) podRow(p *pal, pod *corev1.Pod) {
 			tableCell(podCols, 1, pod.Name, p.ink).Style(style.FontWeight(600))
 			tableCell(podCols, 2, pod.Namespace, p.ink2)
 			tableCell(podCols, 3, orDash(pod.Spec.NodeName), p.ink2)
-			colCell(ui.Row().Style(style.Align(style.Center), style.Overflow(style.ClipX)), podCols, 4).Children(func() { tag(p, status, color).Tooltip(a.podStatusHint(pod)) })
+			colCell(ui.Row().Style(style.Align(style.Center), style.Overflow(style.ClipX)), podCols, 4).Children(func() { tag(p, status, color).Tooltip(snapshot.hint) })
 			tableCell(podCols, 5, fmt.Sprintf("%d/%d", ready, total), readyCol)
 			tableCell(podCols, 6, fmt.Sprint(restarts), restartCol)
 			ui.DynamicOn(func() usageCells {
@@ -2161,7 +2220,7 @@ func (a *app) namespaceList(p *pal) {
 func (a *app) podDetail(p *pal, r *ui.Route) {
 	name := r.Param("name")
 	key := r.Param("namespace") + "/" + name
-	pod := a.resources.podByKey(key)
+	pod := detachedPod(a.resources.podByKey(key))
 	if pod != nil {
 		a.selectDetail(key + "/" + string(pod.UID))
 	}
@@ -2176,11 +2235,7 @@ func (a *app) podDetail(p *pal, r *ui.Route) {
 		}
 		ui.DynamicOnFunc(func() podSnapshot {
 			a.mainView.data.Get()
-			current := a.resources.podByKey(key)
-			if current == nil {
-				return podSnapshot{}
-			}
-			return podSnapshot{current, a.podStatusHint(current)}
+			return a.snapshotPod(a.resources.podByKey(key))
 		}, func(snapshot podSnapshot) {
 			pod := snapshot.pod
 			if pod == nil {
@@ -2192,7 +2247,7 @@ func (a *app) podDetail(p *pal, r *ui.Route) {
 					kicker(p, "Pod · "+pod.Namespace)
 					ui.Row().Style(style.Gap(10), style.Align(style.Baseline)).Children(func() {
 						ui.Text(pod.Name).Style(style.FontSize(22), style.FontWeight(700), style.TextColor(p.ink), style.SingleLine(true), style.Shrink(1)).Tooltip(pod.Name)
-						tag(p, podStatusText(*pod), podStatusColor(p, *pod)).Tooltip(a.podStatusHint(pod))
+						tag(p, podStatusText(*pod), podStatusColor(p, *pod)).Tooltip(snapshot.hint)
 					})
 				})
 				a.podActions(p, pod)
@@ -3431,9 +3486,24 @@ func podAllLogs(ctx context.Context, client k8s.ClusterClient, ns, name string, 
 // 注释淡掉；其余是正文的颜色。
 func yamlSpans(line string, p *pal) []ui.Span {
 	spans := make([]ui.Span, 0, 4)
+	yamlTokens(line, p, func(text string, col style.Color, weight style.Weight) {
+		span := ui.Span{Text: text}
+		if col.A != 0 {
+			span.Style = style.TextColor(col)
+		}
+		if weight != 0 {
+			span.Style = style.Of(span.Style, style.FontWeight(weight))
+		}
+		spans = append(spans, span)
+	})
+	return spans
+}
+
+// 只读视图和编辑器共享分词，编辑器直接使用颜色和字重，省去样式构建与反向解析。
+func yamlTokens(line string, p *pal, emit func(string, style.Color, style.Weight)) {
 	lead := len(line) - len(strings.TrimLeft(line, " \t"))
 	if lead > 0 {
-		spans = append(spans, ui.Span{Text: line[:lead]})
+		emit(line[:lead], style.Color{}, 0)
 	}
 	body, tail := line[lead:], ""
 	if ci := yamlCommentAt(body); ci >= 0 {
@@ -3441,31 +3511,30 @@ func yamlSpans(line string, p *pal) []ui.Span {
 	}
 	// 行尾空格并入尾部的注释，值里不留空格。
 	if n := len(body) - len(strings.TrimRight(body, " \t")); n > 0 {
-		tail, body = body[len(body)-n:]+tail, body[:len(body)-n]
+		tail, body = line[lead+len(body)-n:], body[:len(body)-n]
 	}
 	// 列表项「- 」：空格跟着横线走。
 	if d := yamlDash(body); d > 0 {
-		spans = append(spans, ui.Span{Text: body[:d], Style: style.TextColor(p.mute)})
+		emit(body[:d], p.mute, 0)
 		body = body[d:]
 	}
 	// 键值：第一个引号外的「键:」之前为键；冒号和它后面的空格淡化，不染色到值。
 	if colon := yamlColon(body); colon >= 0 {
-		rest, val := body[colon+1:], strings.TrimLeft(body[colon+1:], " ")
+		val := strings.TrimLeft(body[colon+1:], " ")
 		weight := 500
 		if val == "" || isYAMLBlock(val) {
 			weight = 600 // 值空着：内容块跟在下面
 		}
-		spans = append(spans, ui.Span{Text: body[:colon], Style: style.Of(style.TextColor(p.key), style.FontWeight(style.Weight(weight)))},
-			ui.Span{Text: ":" + rest[:len(rest)-len(val)], Style: style.TextColor(p.mute)})
+		emit(body[:colon], p.key, style.Weight(weight))
+		emit(body[colon:len(body)-len(val)], p.mute, 0)
 		body = val
 	}
 	if body != "" {
-		spans = append(spans, yamlValueSpan(body, p))
+		emit(body, yamlValueColor(body, p), 0)
 	}
 	if tail != "" {
-		spans = append(spans, ui.Span{Text: tail, Style: style.TextColor(p.mute)})
+		emit(tail, p.mute, 0)
 	}
-	return spans
 }
 
 // yamlCommentAt 返回注释起点：引号外、行首或空白后面的 #；没有返回 -1。
@@ -3512,21 +3581,20 @@ func yamlDash(s string) int {
 	return len(s) - len(strings.TrimLeft(s[1:], " \t"))
 }
 
-// yamlValueSpan 给一个标量值着色：引号字符串绿，数字和 k8s 用量橙，布尔和空值红，
+// yamlValueColor 给一个标量值着色：引号字符串绿，数字和 k8s 用量橙，布尔和空值红，
 // 块标量记号（| >）淡化，其余不着。
-func yamlValueSpan(v string, p *pal) ui.Span {
-	s := ui.Span{Text: v}
+func yamlValueColor(v string, p *pal) style.Color {
 	switch {
 	case yamlQuoted(v):
-		s.Style = style.TextColor(p.good)
+		return p.good
 	case strings.EqualFold(v, "true"), strings.EqualFold(v, "false"), strings.EqualFold(v, "null"), v == "~":
-		s.Style = style.TextColor(p.signal)
+		return p.signal
 	case isYAMLNumber(v):
-		s.Style = style.TextColor(p.warn)
+		return p.warn
 	case isYAMLBlock(v):
-		s.Style = style.TextColor(p.mute)
+		return p.mute
 	}
-	return s
+	return style.Color{}
 }
 
 func yamlQuoted(v string) bool {
@@ -4032,6 +4100,7 @@ func Run() {
 	a := newWindowApp()
 	a.restoreConfig(os.UserCacheDir())
 	a.detecting = a.mgr == nil
+	a.connecting = a.mgr != nil
 	mygo.App.WhenReady(func() {
 		opts := mygo.WindowOptions{
 			Title:     "KKS",
@@ -4049,6 +4118,9 @@ func Run() {
 			Content:              ui.View(a.view),
 		}
 		a.win = mygo.NewWindow(opts)
+		if a.connecting {
+			a.loadCluster(a.mgr, "", "")
+		}
 		if runtime.GOOS == "darwin" && !a.panel.hidden {
 			a.panel.hidden = !a.installMenuBar()
 		}
@@ -4073,6 +4145,7 @@ func Run() {
 			})
 		}
 		a.win.OnClosed(func() {
+			a.stopConnecting()
 			a.removeMenuBar()
 			a.stopResourceWatch()
 			a.notifications.reset()

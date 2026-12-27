@@ -2,11 +2,9 @@ package k8s
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -18,9 +16,10 @@ import (
 	"k8s.io/client-go/tools/cache"
 )
 
-// ResourceChanges 只包含发生变化的资源类型。nil 表示没变化，空切片表示已全部删除。
+// ResourceChanges 每种资源的首批是完整列表，随后使用 Delta。空列表表示清空。
 // 切片独立，嵌套字段与 Informer 共享，只能读取。
 type ResourceChanges struct {
+	Delta       ResourceDelta
 	Pods        []corev1.Pod
 	PodHistory  map[types.UID][]string
 	Nodes       []corev1.Node
@@ -46,93 +45,181 @@ func snapshot[T any](inf cache.SharedIndexInformer) []T {
 	return out
 }
 
-// WatchResources 为当前集群的每种资源建立一个独立的监听。
-// client-go 负责版本续传和过期重建。Watch 被拒绝时，反射器退避后重新 List 并重试 Watch。
+// Changes 中 nil 值表示删除。对象来自 Informer，只读，不能修改其嵌套字段。
+type Changes[T any] map[string]*T
+type ResourceDelta struct {
+	Pods        Changes[corev1.Pod]
+	Nodes       Changes[corev1.Node]
+	Events      Changes[corev1.Event]
+	Namespaces  Changes[corev1.Namespace]
+	Deployments Changes[appsv1.Deployment]
+}
+
+func (d ResourceDelta) empty() bool {
+	return len(d.Pods)+len(d.Nodes)+len(d.Events)+len(d.Namespaces)+len(d.Deployments) == 0
+}
+
+type watchQueue struct {
+	wake    chan struct{}
+	collect []func(*ResourceChanges)
+}
+
+// 每个监听器独立记录脏键。消费时从当前缓存重新取值，处理同一窗口内的删除重建和墓碑。
+func watchType[T any](ctx context.Context, q *watchQueue, inf cache.SharedIndexInformer, fields func(*ResourceChanges) (*[]T, *Changes[T])) {
+	var mu sync.Mutex
+	pending := make(map[string]struct{})
+	full := true
+	dirty := false
+	var history map[types.UID][]string
+	if _, pods := any((*T)(nil)).(*corev1.Pod); pods {
+		history = make(map[types.UID][]string)
+	}
+	signal := func() {
+		if dirty {
+			return
+		}
+		dirty = true
+		select {
+		case q.wake <- struct{}{}:
+		default:
+		}
+	}
+	mark := func(old, obj any, deleted bool) {
+		key, err := cache.DeletionHandlingMetaNamespaceKeyFunc(obj)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			full = true
+			signal()
+			return
+		}
+		if deleted {
+			if tomb, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+				obj = tomb.Obj
+			}
+			if p, ok := obj.(*corev1.Pod); ok {
+				delete(history, p.UID)
+			}
+		} else if prev, ok := old.(*corev1.Pod); ok {
+			pod := obj.(*corev1.Pod)
+			if prev.UID != pod.UID {
+				delete(history, prev.UID)
+			} else if pod.UID != "" {
+				from, to := PodStatusText(prev), PodStatusText(pod)
+				if from != to {
+					steps := history[pod.UID]
+					if len(steps) == 0 {
+						steps = []string{from}
+					}
+					steps = append(steps, to)
+					history[pod.UID] = steps[max(0, len(steps)-6):]
+				}
+			}
+		}
+		if !full {
+			pending[key] = struct{}{}
+		}
+		signal()
+	}
+	inf.SetTransform(func(obj any) (any, error) {
+		if meta, ok := obj.(metav1.Object); ok {
+			meta.SetManagedFields(nil)
+		}
+		if node, ok := obj.(*corev1.Node); ok {
+			node.Status.Images = nil
+		}
+		return obj, nil
+	})
+	inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc: func(obj any) { mark(nil, obj, false) },
+		UpdateFunc: func(old, next any) {
+			a, b := old.(metav1.Object), next.(metav1.Object)
+			if b.GetResourceVersion() == "" || a.GetResourceVersion() != b.GetResourceVersion() || a.GetUID() != b.GetUID() {
+				mark(old, next, false)
+			}
+		},
+		DeleteFunc: func(obj any) { mark(nil, obj, true) },
+	})
+	q.collect = append(q.collect, func(batch *ResourceChanges) {
+		mu.Lock()
+		if !dirty || !inf.HasSynced() {
+			dirty = false
+			mu.Unlock()
+			return
+		}
+		keys, reset := pending, full
+		pending = make(map[string]struct{})
+		dirty, full = false, false
+		mu.Unlock()
+		list, delta := fields(batch)
+		if !reset {
+			edits := make(Changes[T], len(keys))
+			for key := range keys {
+				obj, ok, err := inf.GetStore().GetByKey(key)
+				if err != nil {
+					reset = true
+					break
+				}
+				if ok {
+					edits[key] = obj.(*T)
+				} else {
+					edits[key] = nil
+				}
+			}
+			if !reset && len(edits) > 0 {
+				*delta = edits
+			}
+		}
+		if reset {
+			*list = snapshot[T](inf)
+		}
+		if history == nil || (batch.Pods == nil && batch.Delta.Pods == nil) {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		batch.PodHistory = make(map[types.UID][]string)
+		add := func(p *corev1.Pod) {
+			if p != nil && len(history[p.UID]) > 0 {
+				batch.PodHistory[p.UID] = slices.Clone(history[p.UID])
+			}
+		}
+		for i := range batch.Pods {
+			add(&batch.Pods[i])
+		}
+		for _, p := range batch.Delta.Pods {
+			add(p)
+		}
+	})
+	go inf.RunWithContext(ctx)
+	go func() {
+		if cache.WaitForCacheSync(ctx.Done(), inf.HasSynced) {
+			mu.Lock()
+			signal()
+			mu.Unlock()
+		}
+	}()
+}
+
+// WatchResources 由 client-go 处理断线续传和重新列举。首次空列表也会发布。
 func WatchResources(ctx context.Context, client ClusterClient, publish func(ResourceChanges)) {
 	c := client.Kubernetes()
-	wake := make(chan struct{}, 1)
-	var collect []func(*ResourceChanges)
-	// 先记录每次实际观察到的变化，再合并绘制，避免丢失同一窗口内的中间状态。
-	var historyMu sync.Mutex
-	history := make(map[types.UID][]string)
-	start := func(inf cache.SharedIndexInformer, read func(*ResourceChanges, cache.SharedIndexInformer)) {
-		var dirty atomic.Bool
-		mark := func() {
-			if dirty.Swap(true) {
-				return
-			}
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-		}
-		collect = append(collect, func(batch *ResourceChanges) {
-			if dirty.Swap(false) && inf.HasSynced() {
-				read(batch, inf)
-			}
-		})
-		inf.SetTransform(func(obj any) (any, error) {
-			if meta, ok := obj.(metav1.Object); ok {
-				meta.SetManagedFields(nil)
-			}
-			if node, ok := obj.(*corev1.Node); ok {
-				node.Status.Images = nil
-			}
-			return obj, nil
-		})
-		inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
-			AddFunc: func(any) { mark() },
-			UpdateFunc: func(old, next any) {
-				if pod, ok := next.(*corev1.Pod); ok && pod.UID != "" && old.(*corev1.Pod).UID == pod.UID {
-					from, to := PodStatusText(old.(*corev1.Pod)), PodStatusText(pod)
-					if from != to {
-						historyMu.Lock()
-						steps := history[pod.UID]
-						if len(steps) == 0 {
-							steps = []string{from}
-						}
-						steps = append(steps, to)
-						history[pod.UID] = steps[max(0, len(steps)-6):]
-						historyMu.Unlock()
-					}
-				}
-				rv := next.(metav1.Object).GetResourceVersion()
-				if rv == "" || rv != old.(metav1.Object).GetResourceVersion() {
-					mark()
-				}
-			},
-			DeleteFunc: func(any) { mark() },
-		})
-		go inf.RunWithContext(ctx)
-		// 首次同步的结果可能为空，此时不会收到任何新增事件。
-		go func() {
-			if cache.WaitForCacheSync(ctx.Done(), inf.HasSynced) {
-				mark()
-			}
-		}()
-	}
-	start(core.NewPodInformer(c, "", 0, nil), func(b *ResourceChanges, i cache.SharedIndexInformer) {
-		historyMu.Lock()
-		defer historyMu.Unlock()
-		b.Pods = snapshot[corev1.Pod](i)
-		b.PodHistory = make(map[types.UID][]string, len(history))
-		for j := range b.Pods {
-			uid := b.Pods[j].UID
-			if steps := history[uid]; len(steps) > 0 {
-				b.PodHistory[uid] = steps
-			}
-		}
-		history = maps.Clone(b.PodHistory)
+	q := &watchQueue{wake: make(chan struct{}, 1)}
+	watchType(ctx, q, core.NewPodInformer(c, "", 0, nil), func(b *ResourceChanges) (*[]corev1.Pod, *Changes[corev1.Pod]) { return &b.Pods, &b.Delta.Pods })
+	watchType(ctx, q, core.NewNodeInformer(c, 0, nil), func(b *ResourceChanges) (*[]corev1.Node, *Changes[corev1.Node]) { return &b.Nodes, &b.Delta.Nodes })
+	watchType(ctx, q, core.NewEventInformer(c, "", 0, nil), func(b *ResourceChanges) (*[]corev1.Event, *Changes[corev1.Event]) { return &b.Events, &b.Delta.Events })
+	watchType(ctx, q, core.NewNamespaceInformer(c, 0, nil), func(b *ResourceChanges) (*[]corev1.Namespace, *Changes[corev1.Namespace]) {
+		return &b.Namespaces, &b.Delta.Namespaces
 	})
-	start(core.NewNodeInformer(c, 0, nil), func(b *ResourceChanges, i cache.SharedIndexInformer) { b.Nodes = snapshot[corev1.Node](i) })
-	start(core.NewEventInformer(c, "", 0, nil), func(b *ResourceChanges, i cache.SharedIndexInformer) { b.Events = snapshot[corev1.Event](i) })
-	start(core.NewNamespaceInformer(c, 0, nil), func(b *ResourceChanges, i cache.SharedIndexInformer) { b.Namespaces = snapshot[corev1.Namespace](i) })
-	start(apps.NewDeploymentInformer(c, "", 0, nil), func(b *ResourceChanges, i cache.SharedIndexInformer) { b.Deployments = snapshot[appsv1.Deployment](i) })
+	watchType(ctx, q, apps.NewDeploymentInformer(c, "", 0, nil), func(b *ResourceChanges) (*[]appsv1.Deployment, *Changes[appsv1.Deployment]) {
+		return &b.Deployments, &b.Delta.Deployments
+	})
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-wake:
+		case <-q.wake:
 		}
 		// 固定时间窗口，持续扩缩容也不会无限延后发布。
 		select {
@@ -141,10 +228,10 @@ func WatchResources(ctx context.Context, client ClusterClient, publish func(Reso
 		case <-time.After(250 * time.Millisecond):
 		}
 		var batch ResourceChanges
-		for _, f := range collect {
+		for _, f := range q.collect {
 			f(&batch)
 		}
-		if batch.Pods != nil || batch.Nodes != nil || batch.Events != nil || batch.Namespaces != nil || batch.Deployments != nil {
+		if !batch.Delta.empty() || batch.Pods != nil || batch.Nodes != nil || batch.Events != nil || batch.Namespaces != nil || batch.Deployments != nil {
 			publish(batch)
 		}
 	}

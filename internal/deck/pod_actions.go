@@ -46,22 +46,20 @@ func (a *app) setPodSel(pod *corev1.Pod, on bool) {
 
 // selectedPods 返回仍然存在的选中 Pod，并顺手清掉已消失的键。
 func (a *app) selectedPods() []*corev1.Pod {
-	var out []*corev1.Pod
+	if len(a.podSel) == 0 {
+		return nil
+	}
+	out := make([]*corev1.Pod, 0, len(a.podSel))
 	for i := range a.pods {
-		if _, ok := a.podSel[podKey(&a.pods[i])]; ok {
+		if a.podSelected(&a.pods[i]) {
 			out = append(out, &a.pods[i])
 		}
 	}
-	for k := range a.podSel {
-		found := false
-		for i := range a.pods {
-			if podKey(&a.pods[i]) == k {
-				found = true
-				break
-			}
-		}
-		if !found {
-			delete(a.podSel, k)
+	// 集群内的命名空间和名称组合唯一，命中数不足时才需要清理失效键。
+	if len(out) != len(a.podSel) {
+		clear(a.podSel)
+		for _, pod := range out {
+			a.podSel[podKey(pod)] = struct{}{}
 		}
 	}
 	return out
@@ -159,6 +157,7 @@ func (a *app) podActions(p *pal, pod *corev1.Pod) {
 }
 
 func (a *app) preparePodAction(pod *corev1.Pod, action string) {
+	pod = detachedPod(pod)
 	client, path := a.client, a.router.Path()
 	show := func(plan k8s.PodAction, err error) {
 		if a.client != client {
@@ -193,6 +192,10 @@ func (a *app) preparePodAction(pod *corev1.Pod, action string) {
 
 // preparePodBatch 打开批量操作的确认：一次确认，随后逐个执行。
 func (a *app) preparePodBatch(action string, pods []*corev1.Pod) {
+	batch := make([]*corev1.Pod, len(pods))
+	for i, pod := range pods {
+		batch[i] = detachedPod(pod)
+	}
 	hint := map[string]string{
 		k8s.RestartPod: i18n.T("将驱逐这些 Pod，由控制器补建实例。服务可能短暂中断，未持久化的数据会丢失。"),
 		k8s.StopPod:    i18n.T("将把这些 Pod 所属的单副本工作负载缩容到 0，整个工作负载停止。恢复时需重新扩容。"),
@@ -207,7 +210,7 @@ func (a *app) preparePodBatch(action string, pods []*corev1.Pod) {
 		names = append(names, pod.Namespace+"/"+pod.Name)
 	}
 	a.podAction = podActionState{
-		confirm: true, action: action, batch: pods,
+		confirm: true, action: action, batch: batch,
 		title: fmt.Sprintf(i18n.T("%s %d 个 Pod · %s"), i18n.T(action), len(pods), a.client.Config().Name),
 		plan:  k8s.PodAction{Message: strings.Join(names, "\n") + "\n\n" + hint},
 	}
