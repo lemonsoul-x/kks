@@ -210,7 +210,7 @@ func (a *app) updateModal(c *ui.Context, p *kit.Palette) {
 	ui.DialogBase(c, &st.modalOpen, func(back, panel ui.Element) {
 		kit.StyleModalDialog(p, back, panel, 560)
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Image(c, kit.Mascot).Size(36, 36).Shrink(0)
+			ui.Image(c, kit.Mascot.SVG(p)).Size(36, 36).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Text(c, i18n.T("发现新版本")).FontSize(16).FontWeight(700).TextColor(p.Ink)

@@ -611,7 +611,7 @@ func (a *app) clusterPill(c *ui.Context, p *kit.Palette, open float32) {
 		b.Background(p.Hover)
 	}
 	b.Children(func() {
-		ui.Image(c, kit.Mascot).Size(38, 38).Shrink(0).Label(i18n.T("集群徽标"))
+		ui.Image(c, kit.Mascot.SVG(p)).Size(38, 38).Shrink(0).Label(i18n.T("集群徽标"))
 		if open > 0 {
 			ui.Row(c).Gap(9).AlignItems(ui.Center).Grow(1).MinWidth(0).Opacity(open).Children(func() {
 				ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {

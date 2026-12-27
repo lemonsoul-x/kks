@@ -43,7 +43,7 @@ func RenderWelcome(c *ui.Context, p *kit.Palette, props WelcomeProps) {
 	}
 	show := body.AnimateTo("发现配置", target, kit.PageMotion)
 	body.Children(func() {
-		ui.Image(c, kit.Mascot).Size(94, 94).Shrink(0).Label(i18n.T("集群核心"))
+		ui.Image(c, kit.Mascot.SVG(p)).Size(94, 94).Shrink(0).Label(i18n.T("集群核心"))
 		ui.Column(c).AlignItems(ui.Center).Gap(9).Children(func() {
 			ui.Text(c, i18n.T("连接你的集群")).FontSize(30).FontWeight(700).TextColor(p.Ink)
 			hint := i18n.T("选择可信的 kubeconfig 文件，查看集群资源与运行状态。")
