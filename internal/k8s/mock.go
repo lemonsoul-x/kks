@@ -10,6 +10,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	netv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,22 +50,106 @@ func NewMockCluster(name string) *Mock {
 		ns("payments", corev1.NamespaceActive),
 		ns("web", corev1.NamespaceTerminating),
 
-		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"}, Spec: corev1.ServiceSpec{Selector: map[string]string{"app": "api-gateway"}, Ports: []corev1.ServicePort{{Port: 80}}}},
+		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"}, Spec: corev1.ServiceSpec{Selector: map[string]string{"app": "api-gateway"}, Ports: []corev1.ServicePort{{Name: "http", Port: 80, TargetPort: intstr.FromInt32(8080)}}}},
+		&discoveryv1.EndpointSlice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "api-gateway-demo",
+				Namespace: "default",
+				Labels:    map[string]string{"kubernetes.io/service-name": "api-gateway"},
+			},
+			AddressType: discoveryv1.AddressTypeIPv4,
+			Ports:       []discoveryv1.EndpointPort{{Name: &[]string{"http"}[0], Port: &[]int32{8080}[0], Protocol: &[]corev1.Protocol{corev1.ProtocolTCP}[0]}},
+			Endpoints: []discoveryv1.Endpoint{
+				{Addresses: []string{"10.42.1.12"}, Conditions: discoveryv1.EndpointConditions{Ready: &[]bool{true}[0]}, NodeName: &[]string{"node-01"}[0], TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-4xh2q"}},
+				{Addresses: []string{"10.42.2.18"}, Conditions: discoveryv1.EndpointConditions{Ready: &[]bool{true}[0]}, NodeName: &[]string{"node-02"}[0], TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-8kt3w"}},
+				{Addresses: []string{"10.42.3.25"}, Conditions: discoveryv1.EndpointConditions{Ready: &[]bool{false}[0]}, NodeName: &[]string{"node-03"}[0], TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-2xq9d"}},
+			},
+		},
 		&netv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"}, Spec: netv1.IngressSpec{DefaultBackend: &netv1.IngressBackend{Service: &netv1.IngressServiceBackend{Name: "api-gateway", Port: netv1.ServiceBackendPort{Number: 80}}}}},
-		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway-7d9f8c5b6d", Namespace: "default", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "api-gateway", APIVersion: "apps/v1"}}}},
-		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "orders-worker-3b2c8f", Namespace: "orders", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "orders-worker", APIVersion: "apps/v1"}}}},
-		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "web-frontend-5k1qx", Namespace: "web", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "web-frontend", APIVersion: "apps/v1"}}}},
+		&appsv1.ReplicaSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:              "api-gateway-7d9f8c5b6d",
+				Namespace:         "default",
+				CreationTimestamp: metav1.NewTime(now.Add(-3 * time.Hour)),
+				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "2", "kubernetes.io/change-cause": "upgrade gateway to v1.4.2"},
+				OwnerReferences:   []metav1.OwnerReference{{Kind: "Deployment", Name: "api-gateway", APIVersion: "apps/v1", Controller: &[]bool{true}[0]}},
+			},
+			Spec: appsv1.ReplicaSetSpec{
+				Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/api-gateway:v1.4.2"}}}},
+			},
+			Status: appsv1.ReplicaSetStatus{Replicas: 3, ReadyReplicas: 2},
+		},
+		&appsv1.ReplicaSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:              "api-gateway-5a8b7c4d3e",
+				Namespace:         "default",
+				CreationTimestamp: metav1.NewTime(now.Add(-26 * time.Hour)),
+				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "1", "kubernetes.io/change-cause": "initial deploy v1.4.0"},
+				OwnerReferences:   []metav1.OwnerReference{{Kind: "Deployment", Name: "api-gateway", APIVersion: "apps/v1", Controller: &[]bool{true}[0]}},
+			},
+			Spec: appsv1.ReplicaSetSpec{
+				Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/api-gateway:v1.4.0"}}}},
+			},
+			Status: appsv1.ReplicaSetStatus{Replicas: 0, ReadyReplicas: 0},
+		},
+		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "orders-worker-3b2c8f", Namespace: "orders", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "orders-worker", APIVersion: "apps/v1", Controller: &[]bool{true}[0]}}}},
+		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "web-frontend-5k1qx", Namespace: "web", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "web-frontend", APIVersion: "apps/v1", Controller: &[]bool{true}[0]}}}},
 		&appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"},
-			Status:     appsv1.DeploymentStatus{Replicas: 3, AvailableReplicas: 2},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:              "api-gateway",
+				Namespace:         "default",
+				CreationTimestamp: metav1.NewTime(now.Add(-26 * time.Hour)),
+				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "2"},
+				Labels:            map[string]string{"app": "api-gateway"},
+			},
+			Spec: appsv1.DeploymentSpec{
+				Replicas: &[]int32{3}[0],
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "api-gateway"}},
+				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType},
+				Template: corev1.PodTemplateSpec{
+					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "api-gateway"}},
+					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/api-gateway:v1.4.2"}}},
+				},
+			},
+			Status: appsv1.DeploymentStatus{Replicas: 3, UpdatedReplicas: 3, ReadyReplicas: 2, AvailableReplicas: 2},
 		},
 		&appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{Name: "orders-worker", Namespace: "orders"},
-			Status:     appsv1.DeploymentStatus{Replicas: 2, AvailableReplicas: 2},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:              "orders-worker",
+				Namespace:         "orders",
+				CreationTimestamp: metav1.NewTime(now.Add(-12 * time.Hour)),
+				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "1"},
+				Labels:            map[string]string{"app": "orders-worker"},
+			},
+			Spec: appsv1.DeploymentSpec{
+				Replicas: &[]int32{2}[0],
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "orders-worker"}},
+				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType},
+				Template: corev1.PodTemplateSpec{
+					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "orders-worker"}},
+					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/orders-worker:v2.1.0"}}},
+				},
+			},
+			Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 2, ReadyReplicas: 2, AvailableReplicas: 2},
 		},
 		&appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{Name: "web-frontend", Namespace: "web"},
-			Status:     appsv1.DeploymentStatus{Replicas: 2, AvailableReplicas: 1},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:              "web-frontend",
+				Namespace:         "web",
+				CreationTimestamp: metav1.NewTime(now.Add(-8 * time.Hour)),
+				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "1"},
+				Labels:            map[string]string{"app": "web-frontend"},
+			},
+			Spec: appsv1.DeploymentSpec{
+				Replicas: &[]int32{2}[0],
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "web-frontend"}},
+				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType},
+				Template: corev1.PodTemplateSpec{
+					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "web-frontend"}},
+					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/web-frontend:v3.0.1"}}},
+				},
+			},
+			Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 2, ReadyReplicas: 1, AvailableReplicas: 1},
 		},
 
 		node("node-01", "control-plane", true, 1),
@@ -497,6 +582,15 @@ func (m *Mock) Close()                           {}
 
 // PodLogs 返回一段模拟日志，模拟一个崩溃循环的网关容器。
 func (m *Mock) PodLogs(ctx context.Context, ns, name string, opts PodLogsOptions) (io.ReadCloser, error) {
+	if opts.Previous {
+		prev := []string{
+			"[16:15:10.102] INFO  starting gateway server (previous instance)",
+			"[16:15:11.420] WARN  upstream auth TLS handshake timeout after 1000ms",
+			"[16:15:12.885] ERROR panic: nil pointer dereference in auth.VerifyToken",
+			"[16:15:12.886] FATAL process exiting with code 1",
+		}
+		return io.NopCloser(strings.NewReader(strings.Join(prev, "\n") + "\n")), nil
+	}
 	lines := []string{
 		"[16:20:01.541] WARN  upstream auth service unhealthy, retrying...",
 		"[16:20:01.650] INFO  loading config from /etc/gateway/config.yaml",

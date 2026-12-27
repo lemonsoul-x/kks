@@ -326,8 +326,15 @@ func (c *clusterClient) kubectlArgs(ns string, dryRun bool) []string {
 	return args
 }
 
-// KubectlApplyCommand 实现 PodYAMLApplier：返回人类可读的 kubectl apply 命令。
+// KubectlApplyCommand 实现 PodYAMLApplier：返回人类可读的确认说明。
+// 真实连接优先通过内置 Kubernetes Server-Side Apply 执行（无需本机安装 kubectl）。
 func (c *clusterClient) KubectlApplyCommand(ns string) string {
+	if c.restConfig != nil {
+		if ns != "" {
+			return fmt.Sprintf("Server-Side Apply (%s · -n %s)", c.cfg.Name, ns)
+		}
+		return fmt.Sprintf("Server-Side Apply (%s)", c.cfg.Name)
+	}
 	parts := append([]string{"kubectl"}, c.kubectlArgs(ns, false)...)
 	for i, part := range parts {
 		if strings.ContainsAny(part, " \t") {
@@ -337,8 +344,24 @@ func (c *clusterClient) KubectlApplyCommand(ns string) string {
 	return strings.Join(parts, " ")
 }
 
-// ApplyPodYAML 实现 PodYAMLApplier：调用本机 kubectl 对编辑后的 YAML 执行 apply。
+// ApplyPodYAML 实现 PodYAMLApplier：真实连接直接走内置 Server-Side Apply（无需本机 kubectl），
+// 无 restConfig 时回退至 kubectlRunner 以兼容测试。
 func (c *clusterClient) ApplyPodYAML(ctx context.Context, ns, rawYAML string, dryRun bool) (string, error) {
+	if c.restConfig != nil {
+		items, err := c.ApplyManifest(ctx, ns, rawYAML, dryRun)
+		if err != nil {
+			return "", err
+		}
+		var parts []string
+		for _, it := range items {
+			s := strings.ToLower(it.Kind) + "/" + it.Name + " " + it.Action
+			if dryRun {
+				s += " (server dry run)"
+			}
+			parts = append(parts, s)
+		}
+		return strings.Join(parts, "\n"), nil
+	}
 	return kubectlRunner(ctx, c.kubectlArgs(ns, dryRun), rawYAML)
 }
 

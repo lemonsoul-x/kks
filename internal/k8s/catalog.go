@@ -21,20 +21,55 @@ type ResourceType struct {
 func (r ResourceType) Helm() bool         { return r.Name == "Helm · Secret" || r.Name == "Helm · ConfigMap" }
 func (r ResourceType) MetadataOnly() bool { return r.Resource == "secrets" || r.Helm() }
 
+// APIVersion 根据 REST 前缀推导出标准的 apiVersion（如 v1、apps/v1）。
+func (r ResourceType) APIVersion() string {
+	if r.API == "/api/v1" {
+		return "v1"
+	}
+	if len(r.API) > len("/apis/") && r.API[:len("/apis/")] == "/apis/" {
+		return r.API[len("/apis/"):]
+	}
+	return ""
+}
+
+// ensureTypeMeta 补齐列表项或单对象缺失的 apiVersion 与 kind，保证序列化后的 YAML 可直接编辑并 Apply。
+func (r ResourceType) ensureTypeMeta(obj *unstructured.Unstructured) {
+	if obj.GetAPIVersion() == "" {
+		if v := r.APIVersion(); v != "" {
+			obj.SetAPIVersion(v)
+		}
+	}
+	if obj.GetKind() == "" && !r.Helm() && r.Name != "" {
+		obj.SetKind(r.Name)
+	}
+}
+
+func (r ResourceType) resourcePath(ns, name string) (string, error) {
+	path := r.API
+	if !r.Global && ns != "" {
+		if len(validation.IsDNS1123Label(ns)) > 0 {
+			return "", fmt.Errorf("%s", i18n.T("命名空间名称无效"))
+		}
+		path += "/namespaces/" + ns
+	}
+	path += "/" + r.Resource
+	if name != "" {
+		path += "/" + name
+	}
+	return path, nil
+}
+
 func (r ResourceType) List(ctx context.Context, client ClusterClient, ns string) ([]unstructured.Unstructured, error) {
 	var items []unstructured.Unstructured
 	if _, ok := client.(*Mock); ok {
 		items = demoResources(r)
 	} else {
-		path := r.API
-		if !r.Global && ns != "" {
-			if len(validation.IsDNS1123Label(ns)) > 0 {
-				return nil, fmt.Errorf("%s", i18n.T("命名空间名称无效"))
-			}
-			path += "/namespaces/" + ns
+		path, err := r.resourcePath(ns, "")
+		if err != nil {
+			return nil, err
 		}
 		for token := ""; ; {
-			req := client.Kubernetes().CoreV1().RESTClient().Get().AbsPath(path+"/"+r.Resource).Param("limit", "500")
+			req := client.Kubernetes().CoreV1().RESTClient().Get().AbsPath(path).Param("limit", "500")
 			if token != "" {
 				req.Param("continue", token)
 			}
@@ -86,6 +121,7 @@ func (r ResourceType) List(ctx context.Context, client ClusterClient, ns string)
 			obj = meta
 		} else {
 			obj.SetManagedFields(nil)
+			r.ensureTypeMeta(&obj)
 		}
 		out = append(out, obj)
 	}
@@ -123,4 +159,52 @@ func CustomType(crd unstructured.Unstructured) (ResourceType, error) {
 		return ResourceType{}, fmt.Errorf("%s", i18n.T("该定义没有有效的服务版本或资源路径"))
 	}
 	return ResourceType{kind, "/apis/" + group + "/" + version, plural, scope == "Cluster"}, nil
+}
+
+// Get 按需拉取单个资源的完整内容（用于 Secret 解密查看与非 Pod 资源编辑前的最新快照）。
+func (r ResourceType) Get(ctx context.Context, client ClusterClient, ns, name string) (*unstructured.Unstructured, error) {
+	if _, ok := client.(*Mock); ok {
+		for _, item := range demoResources(r) {
+			if item.GetName() == name && (r.Global || ns == "" || item.GetNamespace() == ns) {
+				cp := item.DeepCopy()
+				r.ensureTypeMeta(cp)
+				return cp, nil
+			}
+		}
+		return nil, fmt.Errorf(i18n.T("未找到资源 %s/%s"), ns, name)
+	}
+	path, err := r.resourcePath(ns, name)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := client.Kubernetes().CoreV1().RESTClient().Get().
+		AbsPath(path).
+		SetHeader("Accept", "application/json").
+		DoRaw(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var obj unstructured.Unstructured
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, fmt.Errorf(i18n.T("解析资源失败：%w"), err)
+	}
+	obj.SetManagedFields(nil)
+	r.ensureTypeMeta(&obj)
+	return &obj, nil
+}
+
+// Delete 删除指定资源对象。
+func (r ResourceType) Delete(ctx context.Context, client ClusterClient, ns, name string) error {
+	if _, ok := client.(*Mock); ok {
+		return fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
+	}
+	path, err := r.resourcePath(ns, name)
+	if err != nil {
+		return err
+	}
+	_, err = client.Kubernetes().CoreV1().RESTClient().Delete().
+		AbsPath(path).
+		SetHeader("Accept", "application/json").
+		DoRaw(ctx)
+	return err
 }

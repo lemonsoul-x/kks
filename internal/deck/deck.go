@@ -265,9 +265,16 @@ type app struct {
 	topology  mapState
 	podAction podActionState
 	// logSearch 是日志过滤关键词；logLevel 0 是全部，1 是仅警告/错误；logChronological 控制正序/倒序。
-	logSearch        string
-	logLevel         int
-	logChronological bool
+	logSearch         string
+	logLevel          int
+	logChronological  bool
+	logPrevious       bool
+	logFollow         bool
+	logTail           int64
+	logSince          int64
+	logShowTimestamps bool
+	logWrap           bool
+	logStream         logStreamState
 	// logContainer 是详情页当前查看的容器日志。
 	logContainer string
 	// yamlSearch 是 YAML 面板的过滤关键词；yamlFindOpen 为 true 时右上角显示查找框。
@@ -305,6 +312,15 @@ type app struct {
 	// localTerminal 是应用内的本地终端，会在退出应用时关闭。
 	localTerminal *myterminal.Terminal
 	terminalErr   string
+
+	// P0 新增：通用资源编辑、全局 Apply 弹窗、扩缩容/危险操作确认、命名空间创建、Deployment/Node 详情状态。
+	resEdit        resourceYAMLEditState
+	applyModal     applyYAMLModalState
+	scaleModal     scaleModalState
+	genericConfirm genericConfirmState
+	createNSModal  createNSModalState
+	depDetail      deploymentDetailState
+	nodeDet        nodeDetailState
 }
 
 // clusterManager 抽象「列举集群 + 按 context 加载」，mock 与真实实现都满足它。
@@ -327,6 +343,9 @@ func newWindowApp() *app {
 		metricPeriod:   "最近 1 小时",
 		sampleInterval: time.Minute,
 		yamlFold:       map[string]*bool{},
+		logFollow:      true,
+		logTail:        500,
+		logWrap:        true,
 	}
 	// 页签之间切换用更柔和的淡入淡出；向下钻取（Pod 详情）也沿用同一曲线滑动。
 	a.router.Animation = &pageMotion
@@ -381,6 +400,7 @@ func (a *app) setClient(c k8s.ClusterClient, err error) {
 func (a *app) resetData() {
 	defer a.updateMenu()
 	a.stopResourceWatch()
+	a.stopLogStream()
 	a.closeBrowser()
 	// 停掉旧的采样循环并清空历史，再按新集群重建。
 	if a.metricsCancel != nil {
@@ -1183,11 +1203,15 @@ var pageShortcuts = [...]struct {
 	{ui.Key4, "/namespaces"},
 }
 
-// pageOf 是路径所在的页签：/pod/<名字> 的详情页算在 Pod 页里。
+// pageOf 是路径所在的页签：详情页归属到对应的主列表页签。
 func pageOf(path string) string {
 	switch {
 	case strings.HasPrefix(path, "/pod/"):
 		return "pods"
+	case strings.HasPrefix(path, "/deployment/"):
+		return "deployments"
+	case strings.HasPrefix(path, "/node/"):
+		return "nodes"
 	case path == "/attention":
 		return "overview"
 	}
@@ -1248,6 +1272,9 @@ func (a *app) view(c *ui.Context) {
 	if a.browser != nil && a.router.Path() != a.browser.route {
 		a.closeBrowser()
 	}
+	if a.logStream.cancel != nil && (!strings.HasPrefix(a.router.Path(), "/pod/") || a.detailTab != 2) {
+		a.stopLogStream()
+	}
 	// 右键菜单挂着的行要持续高亮：本帧是否开着菜单，由上一帧的菜单构建记录决定。
 	a.menuShown, a.menuSeen = a.menuSeen, false
 	overview := a.router.Path() == "/overview"
@@ -1284,6 +1311,15 @@ func (a *app) view(c *ui.Context) {
 			a.yamlFindOpen = false
 		default:
 			a.router.Back()
+		}
+	}
+	if !a.resEdit.active && !a.scaleModal.open && !a.genericConfirm.open && (strings.HasPrefix(a.router.Path(), "/deployment/") || strings.HasPrefix(a.router.Path(), "/node/")) && c.Shortcut(0, ui.KeyEscape) {
+		if a.router.CanGoBack() {
+			a.router.Back()
+		} else if strings.HasPrefix(a.router.Path(), "/node/") {
+			a.openPage("/nodes")
+		} else {
+			a.openPage("/deployments")
 		}
 	}
 	if !a.podAction.confirm && a.router.Path() == "/attention" && c.Shortcut(0, ui.KeyEscape) {
@@ -1353,7 +1389,12 @@ func (a *app) view(c *ui.Context) {
 		a.statusBar(c, chrome)
 	})
 	a.confirmPodAction(c)
-	a.confirmPodYAMLApply(c)
+	a.confirmPodYAMLApply(c, p)
+	a.confirmResourceYAMLApply(c, p)
+	a.applyYAMLModal(c, p)
+	a.scaleDialog(c, p)
+	a.confirmGenericAction(c)
+	a.createNSDialog(c, p)
 	a.noticeViewport(c, p)
 	a.searchDialog(c, p, chrome)
 }
@@ -1376,6 +1417,12 @@ func (a *app) workspacePage(c *ui.Context, p *pal, root ui.Element) {
 		case r.Match("/pod/{namespace}/{name}"):
 			r.Title(i18n.T("Pod 详情"))
 			a.podDetail(c, p, r)
+		case r.Match("/deployment/{namespace}/{name}"):
+			r.Title(i18n.T("部署详情"))
+			a.deploymentDetail(c, p, r)
+		case r.Match("/node/{name}"):
+			r.Title(i18n.T("节点详情"))
+			a.nodeDetail(c, p, r)
 		case r.Match("/clusters"):
 			r.Title(i18n.T("集群"))
 			a.clusterList(c, p)
@@ -2043,12 +2090,19 @@ func (a *app) nodeList(c *ui.Context, p *pal) {
 			n := a.nodes[i]
 			state, nameCol := nodeMark(n, p)
 			cpu, mem := nodeAllocatable(n)
-			a.searchRow(rowShell(c), p, "/nodes", n.Name, "").Children(func() {
+			row := tableRow(c, p).Label(i18n.T("查看 ") + n.Name).OnClick(func() {
+				a.openPage("/node/" + n.Name)
+			})
+			a.searchRow(row, p, "/nodes", n.Name, "").Children(func() {
 				colCell(ui.Row(c), nodeCols, 0).Children(func() { dot(c, state) })
 				tableCell(c, nodeCols, 1, n.Name, nameCol).FontWeight(600)
 				status := "NotReady"
 				if nodeReady(n) {
 					status = "Ready"
+				}
+				if n.Spec.Unschedulable {
+					status += " · " + i18n.T("禁调")
+					state = p.warn
 				}
 				tableBadge(c, p, nodeCols, 2, status, state)
 				tableCell(c, nodeCols, 3, orDash(nodeRoles(n)), p.ink2)
@@ -2097,14 +2151,18 @@ var nsCols = []column{
 	{title: "状态", grow: 1.5, min: 110},
 	{title: "Pod", grow: 1, min: 56},
 	{title: "创建", grow: 1, min: 76},
-	{title: "操作", w: 100},
+	{title: "操作", w: 168},
 }
 
 func (a *app) namespaceList(c *ui.Context, p *pal) {
 	podsPerNS := a.podsPerNamespace()
 	a.nsState.Key = func(i int) any { return a.namespaces[i].Name }
 	ui.Column(c).Fill().Children(func() {
-		pageHead(c, p, i18n.T("集群"), i18n.T("命名空间"), fmt.Sprintf(i18n.T("%d 个"), len(a.namespaces)), nil)
+		pageHead(c, p, i18n.T("集群"), i18n.T("命名空间"), fmt.Sprintf(i18n.T("%d 个"), len(a.namespaces)), func() {
+			btn(c, p, i18n.T("新建命名空间")).OnClick(func() {
+				a.createNSModal = createNSModalState{open: true}
+			})
+		})
 		table(c, p, &a.nsState, nsCols, len(a.namespaces), func(i int) {
 			ns := a.namespaces[i]
 			phase, col := string(ns.Status.Phase), p.good
@@ -2119,11 +2177,32 @@ func (a *app) namespaceList(c *ui.Context, p *pal) {
 				tableBadge(c, p, nsCols, 2, phase, col)
 				tableCell(c, nsCols, 3, fmt.Sprint(podsPerNS[ns.Name]), p.ink2)
 				tableCell(c, nsCols, 4, humanAge(ns.CreationTimestamp.Time), p.mute)
-				colCell(ui.Row(c), nsCols, 5).Children(func() {
+				colCell(ui.Row(c).Gap(6), nsCols, 5).Children(func() {
 					if btn(c, p, i18n.T("查看 Pod")).Clicked() {
 						a.namespace = ns.Name
 						a.router.Push("/pods")
 					}
+					sysNS := ns.Name == "default" || ns.Name == "kube-system" || ns.Name == "kube-public" || ns.Name == "kube-node-lease"
+					delBtn := btn(c, p, i18n.T("删除")).TextColor(p.signal).Disabled(a.demoMetrics() || sysNS || phase == "Terminating")
+					if sysNS {
+						delBtn.Tooltip(i18n.T("系统命名空间不允许直接删除"))
+					} else if a.demoMetrics() {
+						delBtn.Tooltip(i18n.T("演示模式不执行集群操作"))
+					}
+					delBtn.OnClick(func() {
+						nsName := ns.Name
+						a.openGenericConfirm(
+							fmt.Sprintf(i18n.T("删除命名空间 · %s"), nsName),
+							fmt.Sprintf(i18n.T("将永久删除命名空间 %s 及其下的全部资源（Pod、Service、ConfigMap、Secret 等），操作不可撤销。"), nsName),
+							i18n.T("确认删除"), true, nsName, "删除命名空间",
+							func(ctx context.Context) (string, error) {
+								if err := k8s.DeleteNamespace(ctx, a.client, nsName); err != nil {
+									return "", err
+								}
+								return fmt.Sprintf(i18n.T("已提交删除命名空间 %s"), nsName), nil
+							}, nil,
+						)
+					})
 				})
 			})
 		}, i18n.T("暂无命名空间"))
@@ -3010,14 +3089,18 @@ func panelNote(c *ui.Context, p *pal, s string, col ui.Color) {
 
 // filteredLogs 是要显示的日志行，默认最新的在前，可切换为正序（便于阅读堆栈）。
 func (a *app) filteredLogs(text string) []string {
-	q := strings.ToLower(a.logSearch)
+	return filterLogLines(text, a.logSearch, a.logLevel, a.logChronological)
+}
+
+func filterLogLines(text, search string, level int, chronological bool) []string {
+	q := strings.ToLower(search)
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	if !a.logChronological {
+	if !chronological {
 		slices.Reverse(lines)
 	}
 	out := lines[:0]
 	for _, ln := range lines {
-		if a.logLevel == 1 && !isWarnLine(ln) {
+		if level == 1 && !isWarnLine(ln) {
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(ln), q) {
@@ -3061,27 +3144,55 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 	if len(options) > 0 && !slices.Contains(options, a.logContainer) {
 		a.logContainer = options[0]
 		a.logCache = podDetailCache{}
+		a.stopLogStream()
+	}
+	if a.logTail <= 0 {
+		a.logTail = 500
 	}
 	aggregated := a.logContainer == allLogContainers && len(containers) > 1
+	opts := a.currentLogOpts(aggregated)
 	var logText string
 	var logErr error
-	if aggregated {
-		logText, logErr = a.podAllLogs(ns, podName, containers)
-	} else {
-		logText, logErr = a.podLogs(ns, podName, a.logContainer)
+	var logLoading bool
+	switch {
+	case aggregated:
+		a.stopLogStream()
+		logText, logErr = a.podAllLogsOpts(ns, podName, containers, opts)
+	case a.win != nil && !a.demoMetrics() && opts.follow && !opts.previous:
+		logText, logErr, logLoading = a.ensureLogStream(ns, podName, a.logContainer, opts)
+	default:
+		a.stopLogStream()
+		logText, logErr = a.podLogsOpts(ns, podName, a.logContainer, opts)
 	}
 	var lines []string
 	if logErr == nil && logText != "" {
 		lines = a.filteredLogs(logText)
 	}
-	ui.Row(c).Gap(10).Padding(10, diagnosticInset, 10, diagnosticInset).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).
+	toggleChip := func(label string, active, disabled bool, tip string, onClick func()) {
+		b := ui.ButtonBase(c).Padding(4, 9).Radius(6).Label(label).Disabled(disabled).Tooltip(tip).OnClick(onClick)
+		col, weight := p.ink2, 500
+		if active {
+			b.Background(p.active).Border(1, p.accent.Alpha(.45))
+			col, weight = p.accent, 600
+		} else {
+			bg := p.card
+			if b.Hovered() {
+				bg = p.hover
+			}
+			b.Background(bg).Border(1, p.hair2)
+		}
+		b.Children(func() {
+			ui.Text(c, label).FontSize(11.5).FontWeight(weight).TextColor(col).NoWrap()
+		})
+	}
+	ui.Row(c).Gap(10).Padding(10, diagnosticInset, 8, diagnosticInset).
 		AlignItems(ui.Center).Shrink(0).Children(func() {
 		if len(options) > 1 {
 			selected := a.logContainer
 			if dropDown(c, p, &selected, options, i18n.T("日志容器")).Changed() {
 				a.logContainer = selected
 				a.logCache = podDetailCache{}
+				a.stopLogStream()
 			}
 		}
 		searchField(c, p, &a.logSearch, i18n.T("搜索日志"), i18n.T("搜索日志"))
@@ -3098,11 +3209,80 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 			c.WriteClipboard(formatLogsForCopy(lines, aggregated))
 			a.notice = fmt.Sprintf(i18n.T("已复制 %d 行日志"), len(lines))
 		}
+		btn(c, p, i18n.T("导出")).Disabled(len(lines) == 0).Tooltip(i18n.T("导出当前显示的日志到文件")).OnClick(func() {
+			a.exportLogs(fmt.Sprintf("%s-%s.log", ns, podName), formatLogsForCopy(lines, aggregated))
+		})
+	})
+	ui.Row(c).Wrap().Gap(8).Padding(0, diagnosticInset, 9, diagnosticInset).
+		BorderWidth(0, 0, 1, 0).BorderColor(p.hair2).
+		AlignItems(ui.Center).Shrink(0).Children(func() {
+		toggleChip(i18n.T("上次容器"), a.logPrevious, false, i18n.T("查看容器上一次终止前的日志（--previous）"), func() {
+			a.logPrevious = !a.logPrevious
+			a.logCache = podDetailCache{}
+			a.stopLogStream()
+		})
+		followLabel := i18n.T("实时跟踪")
+		if !a.logFollow || a.logPrevious {
+			followLabel = i18n.T("已暂停")
+		}
+		toggleChip(followLabel, a.logFollow && !a.logPrevious, a.logPrevious, i18n.T("开启或暂停实时流式跟踪日志（Follow）"), func() {
+			a.logFollow = !a.logFollow
+			a.logCache = podDetailCache{}
+			a.stopLogStream()
+		})
+		tailLabel := fmt.Sprintf(i18n.T("%d 行"), a.logTail)
+		tailOpts := []string{i18n.T("200 行"), i18n.T("500 行"), i18n.T("1000 行"), i18n.T("5000 行")}
+		tailVals := []int64{200, 500, 1000, 5000}
+		if dropDown(c, p, &tailLabel, tailOpts, i18n.T("日志行数")).Changed() {
+			for i, opt := range tailOpts {
+				if opt == tailLabel {
+					a.logTail = tailVals[i]
+					a.logCache = podDetailCache{}
+					a.stopLogStream()
+					break
+				}
+			}
+		}
+		sinceOpts := []string{i18n.T("全部时间"), i18n.T("最近 15 分钟"), i18n.T("最近 1 小时"), i18n.T("最近 6 小时")}
+		sinceVals := []int64{0, 900, 3600, 21600}
+		sinceLabel := sinceOpts[0]
+		for i, v := range sinceVals {
+			if v == a.logSince {
+				sinceLabel = sinceOpts[i]
+				break
+			}
+		}
+		if dropDown(c, p, &sinceLabel, sinceOpts, i18n.T("日志时间范围")).Changed() {
+			for i, opt := range sinceOpts {
+				if opt == sinceLabel {
+					a.logSince = sinceVals[i]
+					a.logCache = podDetailCache{}
+					a.stopLogStream()
+					break
+				}
+			}
+		}
+		toggleChip(i18n.T("时间戳"), a.logShowTimestamps || aggregated, aggregated, i18n.T("显示服务端 RFC3339 时间戳"), func() {
+			a.logShowTimestamps = !a.logShowTimestamps
+			a.logCache = podDetailCache{}
+			a.stopLogStream()
+		})
+		toggleChip(i18n.T("自动换行"), a.logWrap, false, i18n.T("切换长日志自动换行"), func() {
+			a.logWrap = !a.logWrap
+		})
+		ui.Box(c).Grow(1)
+		btn(c, p, i18n.T("刷新")).Tooltip(i18n.T("重新拉取日志")).OnClick(func() {
+			a.logCache = podDetailCache{}
+			a.stopLogStream()
+		})
 	})
 
 	switch {
 	case logErr != nil:
 		panelNote(c, p, i18n.T("读取日志失败：")+logErr.Error(), p.signal)
+		return
+	case logLoading && logText == "":
+		panelNote(c, p, i18n.T("正在读取日志…"), p.mute)
 		return
 	case logText == "":
 		panelNote(c, p, i18n.T("（无日志输出）"), p.mute)
@@ -3117,7 +3297,7 @@ func (a *app) logPanel(c *ui.Context, p *pal, ns, podName string) {
 		}
 	}
 	query := strings.TrimSpace(a.logSearch)
-	ui.List(c, &a.logState, len(lines), func(i int) { logLine(c, p, lines[i], query, hasTS, aggregated) }).
+	ui.List(c, &a.logState, len(lines), func(i int) { logLineWrap(c, p, lines[i], query, hasTS, aggregated, a.logWrap) }).
 		Grow(1).MinHeight(0).Padding(4, diagnosticInset, 16, diagnosticInset).Selectable().Children(func() {
 		if len(lines) == 0 {
 			ui.Text(c, i18n.T("没有符合条件的日志")).FontSize(12.5).TextColor(p.mute).Padding(40, 0).TextAlign(ui.Center).FillWidth()
@@ -3186,8 +3366,12 @@ func isWarnLine(ln string) bool {
 	return false
 }
 
-// logLine 是一行日志：时间淡掉，级别着色，汇总模式下左侧带容器来源列，正文支持搜索高亮。
 func logLine(c *ui.Context, p *pal, ln, query string, showTS, aggregated bool) {
+	logLineWrap(c, p, ln, query, showTS, aggregated, true)
+}
+
+// logLineWrap 是一行日志：时间淡掉，级别着色，汇总模式下左侧带容器来源列，正文支持搜索高亮与换行切换。
+func logLineWrap(c *ui.Context, p *pal, ln, query string, showTS, aggregated, wrap bool) {
 	container, body := splitLogContainer(ln, aggregated)
 	ts, level, msg := parseLogLine(body)
 	tagCol := p.mute
@@ -3210,8 +3394,11 @@ func logLine(c *ui.Context, p *pal, ln, query string, showTS, aggregated bool) {
 		if level != "" {
 			ui.Text(c, level).Font(codeFont).FontSize(11.5).FontWeight(700).TextColor(tagCol).Width(52).Shrink(0)
 		}
-		ui.RichText(c, highlightSpans(msg, query, textCol, p.accent)...).
+		rt := ui.RichText(c, highlightSpans(msg, query, textCol, p.accent)...).
 			Font(codeFont).FontSize(11.5).LineHeight(1.5).TextColor(textCol).Grow(1).Shrink(1).MinWidth(0)
+		if !wrap {
+			rt.SingleLine()
+		}
 	})
 }
 
@@ -3297,14 +3484,13 @@ func (a *app) cachedDetail(cache *podDetailCache, ns, name string, fetch func() 
 	return cache.text, cache.err
 }
 
-// readContainerLogs 拉取单个容器的最近 500 行日志。
+// readContainerLogs 拉取单个容器的日志。
 func (a *app) readContainerLogs(ctx context.Context, ns, name, container string, timestamps bool) (string, error) {
-	tail := int64(500)
-	rc, err := a.client.PodLogs(ctx, ns, name, k8s.PodLogsOptions{
-		Container:  container,
-		TailLines:  &tail,
-		Timestamps: timestamps,
-	})
+	return a.readContainerLogsOpts(ctx, ns, name, container, logFetchOpts{tail: 500, timestamps: timestamps})
+}
+
+func (a *app) readContainerLogsOpts(ctx context.Context, ns, name, container string, opts logFetchOpts) (string, error) {
+	rc, err := a.client.PodLogs(ctx, ns, name, opts.k8sOptions(container, false))
 	if err != nil {
 		return "", err
 	}
@@ -3330,10 +3516,29 @@ func (a *app) podLogs(ns, name string, selected ...string) (string, error) {
 	if len(selected) > 0 {
 		container = selected[0]
 	}
-	return a.cachedDetail(&a.logCache, ns, name+"#"+container, func() (string, error) {
+	return a.podLogsOpts(ns, name, container, logFetchOpts{tail: 500})
+}
+
+func (a *app) podLogsOpts(ns, name, container string, opts logFetchOpts) (string, error) {
+	return a.cachedDetail(&a.logCache, ns, name+"#"+container+"|"+opts.cacheTag(), func() (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		return a.readContainerLogs(ctx, ns, name, container, false)
+		raw, err := a.readContainerLogsOpts(ctx, ns, name, container, opts)
+		if err != nil {
+			return "", err
+		}
+		if opts.timestamps {
+			lines := strings.Split(strings.TrimRight(raw, "\n"), "\n")
+			for i, ln := range lines {
+				if ln == "" {
+					continue
+				}
+				_, _, disp := parseMergedLogTimestamp(ln)
+				lines[i] = disp
+			}
+			return strings.Join(lines, "\n") + "\n", nil
+		}
+		return raw, nil
 	})
 }
 
@@ -3363,7 +3568,12 @@ func parseMergedLogTimestamp(line string) (t time.Time, hasTime bool, display st
 // podAllLogs 并发拉取 Pod 所有容器的日志，按时间戳合并排序并在每行附加来源容器名。
 // 若部分容器尚未启动导致读取失败，只要仍有其他容器成功就展示已拉到的日志。
 func (a *app) podAllLogs(ns, name string, containers []string) (string, error) {
-	return a.cachedDetail(&a.logCache, ns, name+"#"+allLogContainers, func() (string, error) {
+	return a.podAllLogsOpts(ns, name, containers, logFetchOpts{tail: 500, timestamps: true})
+}
+
+func (a *app) podAllLogsOpts(ns, name string, containers []string, opts logFetchOpts) (string, error) {
+	opts.timestamps = true
+	return a.cachedDetail(&a.logCache, ns, name+"#"+allLogContainers+"|"+opts.cacheTag(), func() (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		type fetchResult struct {
@@ -3377,7 +3587,7 @@ func (a *app) podAllLogs(ns, name string, containers []string) (string, error) {
 			wg.Add(1)
 			go func(idx int, container string) {
 				defer wg.Done()
-				text, err := a.readContainerLogs(ctx, ns, name, container, true)
+				text, err := a.readContainerLogsOpts(ctx, ns, name, container, opts)
 				results[idx] = fetchResult{container: container, text: text, err: err}
 			}(i, ct)
 		}
@@ -4068,6 +4278,7 @@ func Run() {
 					return
 				}
 				e.PreventDefault()
+				a.stopLogStream()
 				a.shell.close()
 				a.win.Hide()
 			})
@@ -4080,6 +4291,7 @@ func Run() {
 		a.win.OnClosed(func() {
 			a.removeMenuBar()
 			a.stopResourceWatch()
+			a.stopLogStream()
 			a.notifications.reset()
 			if a.metricsCancel != nil {
 				a.metricsCancel()

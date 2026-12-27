@@ -12,11 +12,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sync"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/yaml"
 
@@ -87,6 +90,10 @@ type clusterClient struct {
 	kubeconfigPath string
 	cfg            Config
 	client         kubernetes.Interface
+
+	applyMu    sync.Mutex
+	dynClient  dynamic.Interface
+	restMapper *restmapper.DeferredDiscoveryRESTMapper
 }
 
 // Config 实现 ClusterClient。
@@ -125,9 +132,17 @@ func PodYAML(ctx context.Context, c ClusterClient, ns, name string) (string, err
 	return string(b), nil
 }
 
+// NodeUsageSource 是可选能力：按节点名返回各节点当前实时用量。
+type NodeUsageSource interface {
+	NodeUsageMap(ctx context.Context) (map[string]ClusterUsage, error)
+}
+
 // nodeMetricsList 对应 metrics.k8s.io 的 NodeMetricsList，只声明用到的用量字段。
 type nodeMetricsList struct {
 	Items []struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
 		Usage struct {
 			CPU    *resource.Quantity `json:"cpu"`
 			Memory *resource.Quantity `json:"memory"`
@@ -135,30 +150,120 @@ type nodeMetricsList struct {
 	} `json:"items"`
 }
 
-// NodeMetrics 实现 MetricsSource：聚合 metrics.k8s.io 的节点用量。
-// 不引入 metrics 客户端依赖，复用现有 REST client 直接请求并手工解析。
-func (c *clusterClient) NodeMetrics(ctx context.Context) (ClusterUsage, error) {
+// NodeUsageMap 实现 NodeUsageSource：按节点名称返回各节点的 CPU/内存实时用量。
+func (c *clusterClient) NodeUsageMap(ctx context.Context) (map[string]ClusterUsage, error) {
+	items, err := c.fetchNodeMetricsItems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		return c.summaryNodeUsageMap(ctx, false)
+	}
+	out := make(map[string]ClusterUsage, len(items))
+	for i := range items {
+		item := &items[i]
+		if item.Metadata.Name == "" || item.Usage.CPU == nil || item.Usage.Memory == nil {
+			continue
+		}
+		out[item.Metadata.Name] = ClusterUsage{
+			Cores:    item.Usage.CPU.AsApproximateFloat64(),
+			MemBytes: item.Usage.Memory.Value(),
+		}
+	}
+	return out, nil
+}
+
+// fetchNodeMetricsItems 尝试从 metrics.k8s.io 读取节点指标；不可用或为空时返回 nil, nil 由调用方回退 kubelet summary。
+func (c *clusterClient) fetchNodeMetricsItems(ctx context.Context) ([]struct {
+	Metadata struct {
+		Name string `json:"name"`
+	} `json:"metadata"`
+	Usage struct {
+		CPU    *resource.Quantity `json:"cpu"`
+		Memory *resource.Quantity `json:"memory"`
+	} `json:"usage"`
+}, error) {
 	raw, err := c.client.CoreV1().RESTClient().Get().
 		AbsPath("/apis/metrics.k8s.io/v1beta1/nodes").SetHeader("Accept", "application/json").DoRaw(ctx)
 	if apierrors.IsNotFound(err) || apierrors.IsServiceUnavailable(err) {
-		return c.summaryMetrics(ctx)
+		return nil, nil
 	}
 	if apierrors.IsForbidden(err) {
-		return ClusterUsage{}, fmt.Errorf(i18n.T("无权读取节点指标：%w"), err)
+		return nil, fmt.Errorf(i18n.T("无权读取节点指标：%w"), err)
 	}
 	if err != nil {
-		return ClusterUsage{}, err
+		return nil, err
 	}
 	var list nodeMetricsList
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return ClusterUsage{}, fmt.Errorf(i18n.T("解析节点指标: %w"), err)
+		return nil, fmt.Errorf(i18n.T("解析节点指标: %w"), err)
 	}
 	if len(list.Items) == 0 {
+		return nil, nil
+	}
+	return list.Items, nil
+}
+
+func (c *clusterClient) summaryNodeUsageMap(ctx context.Context, strict bool) (map[string]ClusterUsage, error) {
+	nodes, err := ListNodes(ctx, c)
+	if err != nil {
+		return nil, fmt.Errorf(i18n.T("无法列出节点：%w"), err)
+	}
+	if len(nodes.Items) == 0 {
+		if strict {
+			return nil, fmt.Errorf("%s", i18n.T("暂无节点可供采样"))
+		}
+		return map[string]ClusterUsage{}, nil
+	}
+	out := make(map[string]ClusterUsage, len(nodes.Items))
+	for _, node := range nodes.Items {
+		raw, err := c.client.CoreV1().RESTClient().Get().Resource("nodes").Name(node.Name).SubResource("proxy", "stats", "summary").SetHeader("Accept", "application/json").DoRaw(ctx)
+		if err != nil {
+			if strict {
+				return nil, fmt.Errorf(i18n.T("指标服务不可用，读取节点 %s 统计失败：%w"), node.Name, err)
+			}
+			continue
+		}
+		var summary struct {
+			Node struct {
+				CPU    struct{ UsageNanoCores *uint64 }
+				Memory struct{ WorkingSetBytes *int64 }
+			}
+		}
+		if err := json.Unmarshal(raw, &summary); err != nil {
+			if strict {
+				return nil, fmt.Errorf(i18n.T("解析节点统计：%w"), err)
+			}
+			continue
+		}
+		cpu, mem := summary.Node.CPU.UsageNanoCores, summary.Node.Memory.WorkingSetBytes
+		if cpu == nil || mem == nil {
+			if strict {
+				return nil, fmt.Errorf(i18n.T("节点 %s 暂无完整的 CPU 和内存指标"), node.Name)
+			}
+			continue
+		}
+		out[node.Name] = ClusterUsage{
+			Cores:    float64(*cpu) / 1e9,
+			MemBytes: *mem,
+		}
+	}
+	return out, nil
+}
+
+// NodeMetrics 实现 MetricsSource：聚合 metrics.k8s.io 的节点用量。
+// 不引入 metrics 客户端依赖，复用现有 REST client 直接请求并手工解析。
+func (c *clusterClient) NodeMetrics(ctx context.Context) (ClusterUsage, error) {
+	items, err := c.fetchNodeMetricsItems(ctx)
+	if err != nil {
+		return ClusterUsage{}, err
+	}
+	if items == nil {
 		return c.summaryMetrics(ctx)
 	}
 	var u ClusterUsage
-	for i := range list.Items {
-		usage := list.Items[i].Usage
+	for i := range items {
+		usage := items[i].Usage
 		if usage.CPU == nil || usage.Memory == nil {
 			return c.summaryMetrics(ctx)
 		}
@@ -293,34 +398,14 @@ func (c *clusterClient) podSummaryMetrics(ctx context.Context) (map[string]PodUs
 
 // 未提供 Metrics API 时，通过当前连接读取各节点的 kubelet 统计。
 func (c *clusterClient) summaryMetrics(ctx context.Context) (ClusterUsage, error) {
-	nodes, err := ListNodes(ctx, c)
+	perNode, err := c.summaryNodeUsageMap(ctx, true)
 	if err != nil {
-		return ClusterUsage{}, fmt.Errorf(i18n.T("无法列出节点：%w"), err)
-	}
-	if len(nodes.Items) == 0 {
-		return ClusterUsage{}, fmt.Errorf("%s", i18n.T("暂无节点可供采样"))
+		return ClusterUsage{}, err
 	}
 	var u ClusterUsage
-	for _, node := range nodes.Items {
-		raw, err := c.client.CoreV1().RESTClient().Get().Resource("nodes").Name(node.Name).SubResource("proxy", "stats", "summary").SetHeader("Accept", "application/json").DoRaw(ctx)
-		if err != nil {
-			return ClusterUsage{}, fmt.Errorf(i18n.T("指标服务不可用，读取节点 %s 统计失败：%w"), node.Name, err)
-		}
-		var summary struct {
-			Node struct {
-				CPU    struct{ UsageNanoCores *uint64 }
-				Memory struct{ WorkingSetBytes *int64 }
-			}
-		}
-		if err := json.Unmarshal(raw, &summary); err != nil {
-			return ClusterUsage{}, fmt.Errorf(i18n.T("解析节点统计：%w"), err)
-		}
-		cpu, mem := summary.Node.CPU.UsageNanoCores, summary.Node.Memory.WorkingSetBytes
-		if cpu == nil || mem == nil {
-			return ClusterUsage{}, fmt.Errorf(i18n.T("节点 %s 暂无完整的 CPU 和内存指标"), node.Name)
-		}
-		u.Cores += float64(*cpu) / 1e9
-		u.MemBytes += *mem
+	for _, nu := range perNode {
+		u.Cores += nu.Cores
+		u.MemBytes += nu.MemBytes
 	}
 	return u, nil
 }

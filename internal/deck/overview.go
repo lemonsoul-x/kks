@@ -651,29 +651,33 @@ func (a *app) deploymentList(c *ui.Context, p *pal) {
 	}
 	a.deploymentState.Key = func(i int) any { return [2]string{deployments[i].Namespace, deployments[i].Name} }
 	ui.Column(c).Fill().Children(func() {
-		pageHead(c, p, i18n.T("资源"), i18n.T("部署"), fmt.Sprintf(i18n.T("%d 个 · %s"), len(deployments), i18n.T(a.overviewNamespace)), nil)
+		pageHead(c, p, i18n.T("资源"), i18n.T("部署"), fmt.Sprintf(i18n.T("%d 个 · %s"), len(deployments), i18n.T(a.overviewNamespace)), func() {
+			btn(c, p, i18n.T("应用 YAML")).OnClick(func() { a.openApplyYAMLModal(c) })
+		})
 		table(c, p, &a.deploymentState, deploymentCols, len(deployments), func(i int) {
 			dep := deployments[i]
+			desired := dep.Status.Replicas
+			if dep.Spec.Replicas != nil {
+				desired = *dep.Spec.Replicas
+			}
 			repCol := p.good
 			switch {
-			case dep.Status.Replicas == 0:
+			case desired == 0:
 				repCol = p.mute
 			case dep.Status.AvailableReplicas == 0:
 				repCol = p.signal
-			case dep.Status.AvailableReplicas < dep.Status.Replicas:
+			case dep.Status.AvailableReplicas < desired:
 				repCol = p.warn
 			}
 			a.searchRow(tableRow(c, p), p, "/deployments", dep.Name, dep.Namespace).Label(i18n.T("查看 ") + dep.Name).OnClick(func() {
-				a.namespace, a.search, a.resourceSearch = dep.Namespace, dep.Name, dep.Name
-				a.status = ""
-				a.openPage("/pods")
+				a.openPage("/deployment/" + dep.Namespace + "/" + dep.Name)
 			}).Children(func() {
 				colCell(ui.Row(c), deploymentCols, 0).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, iconDeployment).Size(16, 16).TextColor(repCol)
 				})
 				tableCell(c, deploymentCols, 1, dep.Name, p.ink).FontWeight(600)
 				tableCell(c, deploymentCols, 2, dep.Namespace, p.ink2)
-				tableCell(c, deploymentCols, 3, fmt.Sprintf("%d / %d", dep.Status.AvailableReplicas, dep.Status.Replicas), repCol).FontWeight(600)
+				tableCell(c, deploymentCols, 3, fmt.Sprintf("%d / %d", dep.Status.AvailableReplicas, desired), repCol).FontWeight(600)
 			})
 		}, empty)
 	})

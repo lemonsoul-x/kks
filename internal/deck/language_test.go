@@ -56,7 +56,7 @@ func TestEnglishPages(t *testing.T) {
 	a.ensurePods(nil)
 	i18n.Set("en")
 	tt := ui.NewTester(a.view, 1180, 780)
-	for _, route := range []string{"/overview", "/settings", "/pods", "/clusters", "/events", "/deployments", "/attention", "/network", "/map", "/forward", "/nodes", "/namespaces", "/pod/default/api-gateway-7d9f8c5b6d-2xq9d"} {
+	for _, route := range []string{"/overview", "/settings", "/pods", "/clusters", "/events", "/deployments", "/workloads", "/attention", "/network", "/map", "/forward", "/nodes", "/namespaces", "/pod/default/api-gateway-7d9f8c5b6d-2xq9d", "/deployment/default/api-gateway", "/node/node-01"} {
 		a.openPage(route)
 		tt.Frame()
 		tt.Advance(time.Second)

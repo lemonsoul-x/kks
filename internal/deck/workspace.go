@@ -81,6 +81,9 @@ func (a *app) titleBar(c *ui.Context, p *pal, dark bool) {
 		if a.refreshing {
 			ui.Text(c, i18n.T("刷新中…")).FontSize(12).TextColor(p.mute)
 		}
+		iconBtn(c, p, i18n.T("应用 YAML 清单"), func(col ui.Color) {
+			ui.Text(c, "+").FontSize(20).FontWeight(500).TextColor(col)
+		}).Disabled(a.client == nil).OnClick(func() { a.openApplyYAMLModal(c) })
 		iconBtn(c, p, i18n.T("刷新全部数据"), func(col ui.Color) {
 			ui.Icon(c, iconRefresh).Size(19, 19).TextColor(col)
 		}).Disabled(a.refreshing || a.client == nil).OnClick(a.refresh)
@@ -158,6 +161,7 @@ var navGroups = []struct {
 	{"资源", []navItem{
 		{"Pod", "/pods", figPod},
 		{"部署", "/deployments", figDeployment},
+		{"工作负载", "/workloads", figDeployment},
 		{"网络", "/network", figNetwork},
 		{"存储", "/storage", figStorage},
 		{"配置", "/config", figConfiguration},

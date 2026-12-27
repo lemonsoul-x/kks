@@ -7,7 +7,10 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"kks/internal/i18n"
 )
@@ -130,8 +133,12 @@ type PodLogsOptions struct {
 	Container string
 	// TailLines 为 nil 表示读取全部日志。
 	TailLines *int64
+	// SinceSeconds 非空时仅读取最近 N 秒内的日志。
+	SinceSeconds *int64
 	// Follow 为 true 时持续跟踪日志（需由调用方管理生命周期）。
 	Follow bool
+	// Previous 为 true 时读取容器上一次终止前的日志（排查 CrashLoopBackOff）。
+	Previous bool
 	// Timestamps 为 true 时由服务端在每行前附加 RFC3339Nano 时间戳，用于多容器日志按时间合并。
 	Timestamps bool
 }
@@ -140,10 +147,137 @@ type PodLogsOptions struct {
 // 仅支持流式读取，不一次性加载全部（避免大日志撑爆内存）。
 func PodLogs(ctx context.Context, c ClusterClient, ns, pod string, opts PodLogsOptions) (io.ReadCloser, error) {
 	req := c.Kubernetes().CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{
-		Container:  opts.Container,
-		TailLines:  opts.TailLines,
-		Follow:     opts.Follow,
-		Timestamps: opts.Timestamps,
+		Container:    opts.Container,
+		TailLines:    opts.TailLines,
+		SinceSeconds: opts.SinceSeconds,
+		Follow:       opts.Follow,
+		Previous:     opts.Previous,
+		Timestamps:   opts.Timestamps,
 	})
 	return req.Stream(ctx)
+}
+
+// CreateNamespace 创建新的命名空间。
+func CreateNamespace(ctx context.Context, c ClusterClient, name string) (*corev1.Namespace, error) {
+	if len(validation.IsDNS1123Label(name)) > 0 {
+		return nil, fmt.Errorf("%s", i18n.T("命名空间名称无效"))
+	}
+	return c.Kubernetes().CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+	}, metav1.CreateOptions{})
+}
+
+// DeleteNamespace 删除指定命名空间。
+func DeleteNamespace(ctx context.Context, c ClusterClient, name string) error {
+	return c.Kubernetes().CoreV1().Namespaces().Delete(ctx, name, metav1.DeleteOptions{})
+}
+
+// ServiceEndpoint 描述 Service 背后的单个端点目标。
+type ServiceEndpoint struct {
+	Address    string
+	Port       int32
+	PortName   string
+	Protocol   string
+	Ready      bool
+	TargetKind string
+	TargetNS   string
+	TargetName string
+	NodeName   string
+}
+
+// ListServiceEndpoints 查询 Service 对应的后端地址（优先读取 EndpointSlice，回退至 Endpoints）。
+func ListServiceEndpoints(ctx context.Context, c ClusterClient, ns, serviceName string) ([]ServiceEndpoint, error) {
+	slices, err := c.Kubernetes().DiscoveryV1().EndpointSlices(ns).List(ctx, metav1.ListOptions{
+		LabelSelector: labels.SelectorFromSet(labels.Set{"kubernetes.io/service-name": serviceName}).String(),
+	})
+	if err == nil && len(slices.Items) > 0 {
+		var out []ServiceEndpoint
+		for _, sl := range slices.Items {
+			ports := sl.Ports
+			if len(ports) == 0 {
+				ports = []discoveryv1.EndpointPort{{}}
+			}
+			for _, ep := range sl.Endpoints {
+				ready := ep.Conditions.Ready == nil || *ep.Conditions.Ready
+				node := ""
+				if ep.NodeName != nil {
+					node = *ep.NodeName
+				}
+				var kind, tns, tname string
+				if ep.TargetRef != nil {
+					kind, tns, tname = ep.TargetRef.Kind, ep.TargetRef.Namespace, ep.TargetRef.Name
+				}
+				for _, addr := range ep.Addresses {
+					for _, p := range ports {
+						var port int32
+						var pname, proto string
+						if p.Port != nil {
+							port = *p.Port
+						}
+						if p.Name != nil {
+							pname = *p.Name
+						}
+						if p.Protocol != nil {
+							proto = string(*p.Protocol)
+						}
+						out = append(out, ServiceEndpoint{
+							Address:    addr,
+							Port:       port,
+							PortName:   pname,
+							Protocol:   proto,
+							Ready:      ready,
+							TargetKind: kind,
+							TargetNS:   tns,
+							TargetName: tname,
+							NodeName:   node,
+						})
+					}
+				}
+			}
+		}
+		return out, nil
+	}
+	// 回退到 CoreV1 Endpoints
+	//nolint:staticcheck // 兼容老集群或无 EndpointSlice 场景
+	eps, epErr := c.Kubernetes().CoreV1().Endpoints(ns).Get(ctx, serviceName, metav1.GetOptions{})
+	if epErr != nil {
+		if err != nil {
+			return nil, epErr
+		}
+		return nil, nil
+	}
+	var out []ServiceEndpoint
+	addAddresses := func(addrs []corev1.EndpointAddress, ports []corev1.EndpointPort, ready bool) {
+		if len(ports) == 0 {
+			ports = []corev1.EndpointPort{{}}
+		}
+		for _, a := range addrs {
+			node := ""
+			if a.NodeName != nil {
+				node = *a.NodeName
+			}
+			var kind, tns, tname string
+			if a.TargetRef != nil {
+				kind, tns, tname = a.TargetRef.Kind, a.TargetRef.Namespace, a.TargetRef.Name
+			}
+			for _, p := range ports {
+				out = append(out, ServiceEndpoint{
+					Address:    a.IP,
+					Port:       p.Port,
+					PortName:   p.Name,
+					Protocol:   string(p.Protocol),
+					Ready:      ready,
+					TargetKind: kind,
+					TargetNS:   tns,
+					TargetName: tname,
+					NodeName:   node,
+				})
+			}
+		}
+	}
+	for _, sub := range eps.Subsets {
+		addAddresses(sub.Addresses, sub.Ports, true)
+		addAddresses(sub.NotReadyAddresses, sub.Ports, false)
+	}
+	return out, nil
 }

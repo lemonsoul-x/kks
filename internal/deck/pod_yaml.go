@@ -40,10 +40,7 @@ type podYAMLEditState struct {
 	confirmMessage string
 	plan           k8s.PodYAMLApplyPlan
 
-	// 语法高亮缓存：草稿和深浅色主题不变时复用，避免空闲帧重复分词。
-	hlDraft  string
-	hlDark   bool
-	hlRanges []ui.TextRange
+	hl yamlHighlighter
 }
 
 // beginPodYAMLEdit 进入 Pod YAML 编辑态，加载去掉只读噪声字段后的清单并聚焦编辑器。
@@ -142,7 +139,7 @@ func (a *app) yamlEditPanel(c *ui.Context, p *pal, ns, podName string) {
 
 	a.yamlEditBanner(c, p)
 
-	ranges := st.highlightRanges(p)
+	ranges := st.hl.rangesFor(st.draft, p)
 	c.Key("pod-yaml-editor:" + st.key)
 	ui.TextAreaBase(c, &st.draft).
 		Grow(1).MinHeight(0).MinWidth(0).
@@ -311,19 +308,33 @@ func (a *app) openPodYAMLConfirm(ns, podName string, plan k8s.PodYAMLApplyPlan) 
 	st.confirm = true
 }
 
-// confirmPodYAMLApply 渲染 Pod YAML 应用的二次确认弹窗；确认后才真正执行 kubectl apply。
-func (a *app) confirmPodYAMLApply(c *ui.Context) {
+// confirmPodYAMLApply 渲染 Pod YAML 应用的二次确认弹窗（含行级 Diff 预览）；确认后才真正执行 apply。
+func (a *app) confirmPodYAMLApply(c *ui.Context, p *pal) {
 	st := &a.yamlEdit
 	if !st.confirm {
 		return
 	}
-	if ui.AlertDialogWith(c, &st.confirm, st.confirmTitle, st.confirmMessage,
-		ui.AlertButton{Label: i18n.T("取消")}, ui.AlertButton{Label: i18n.T("确认执行 apply"), Destructive: true}) != 1 {
-		if !st.confirm {
-			st.plan = k8s.PodYAMLApplyPlan{}
-		}
-		return
-	}
+	diffLines := k8s.YAMLDiff(st.original, st.draft)
+	ui.DialogBase(c, &st.confirm, func(back, panel ui.Element) {
+		styleModalDialog(p, back, panel, 640)
+		ui.Text(c, st.confirmTitle).FontSize(16).FontWeight(700).TextColor(p.ink)
+		ui.Text(c, st.confirmMessage).FontSize(12.5).LineHeight(1.45).TextColor(p.ink2)
+		diffPreviewBox(c, p, diffLines)
+		ui.Row(c).Justify(ui.End).Gap(8).Padding(4, 0, 0, 0).Children(func() {
+			btn(c, p, i18n.T("取消")).OnClick(func() {
+				st.confirm = false
+				st.plan = k8s.PodYAMLApplyPlan{}
+			})
+			primaryBtn(c, p, i18n.T("确认执行 apply")).Background(p.signal).Border(1, p.signal).OnClick(func() {
+				st.confirm = false
+				a.executePodYAMLApply()
+			})
+		})
+	})
+}
+
+func (a *app) executePodYAMLApply() {
+	st := &a.yamlEdit
 	client := a.client
 	key := st.key
 	runPlan := st.plan.Run
@@ -377,17 +388,6 @@ func (a *app) confirmPodYAMLApply(c *ui.Context) {
 		return
 	}
 	go func() { a.win.Update(run()) }()
-}
-
-// highlightRanges 为编辑器文本生成带缓存的 YAML 语法高亮区间（按 rune 偏移）。
-func (st *podYAMLEditState) highlightRanges(p *pal) []ui.TextRange {
-	if st.hlDraft == st.draft && st.hlDark == p.dark && st.hlRanges != nil {
-		return st.hlRanges
-	}
-	st.hlDraft = st.draft
-	st.hlDark = p.dark
-	st.hlRanges = yamlTextRanges(st.draft, p)
-	return st.hlRanges
 }
 
 // yamlTextRanges 复用 yamlSpans 与 yamlTree，把 YAML 文本转成 TextArea 使用的 rune 区间着色表。
