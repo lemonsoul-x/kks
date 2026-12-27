@@ -51,108 +51,111 @@ func RenderNodeOverview(c *ui.Context, p *kit.Palette, props NodeOverviewProps) 
 		hasLive = true
 	}
 
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(2, 0, kit.CardGap, 0).Gap(kit.CardGap).Children(func() {
-		kit.CardRow(c, func() {
-			kit.Card(c, p, i18n.T("节点概况"), func() {
-				info := node.Status.NodeInfo
-				kit.FactRow(c, func() {
-					kit.Fact(c, p, "IP", kit.OrDash(domain.NodeIP(*node)), p.Ink)
-					kit.Fact(c, p, "Kubelet", kit.OrDash(info.KubeletVersion), p.Ink)
-					kit.Fact(c, p, i18n.T("容器运行时"), kit.OrDash(info.ContainerRuntimeVersion), p.Ink2)
-					kit.Fact(c, p, i18n.T("架构"), kit.OrDash(info.OperatingSystem+"/"+info.Architecture), p.Ink2)
-				})
-				kit.FactRow(c, func() {
-					kit.Fact(c, p, i18n.T("操作系统"), kit.OrDash(info.OSImage), p.Ink2)
-					kit.Fact(c, p, i18n.T("内核版本"), kit.OrDash(info.KernelVersion), p.Ink2)
-					kit.Fact(c, p, "Pod CIDR", kit.OrDash(node.Spec.PodCIDR), p.Ink2)
-					kit.Fact(c, p, i18n.T("创建"), kit.HumanAge(node.CreationTimestamp.Time), p.Mute)
-				})
-			})
-			kit.Card(c, p, i18n.T("容量与资源"), func() {
-				liveCPU, liveMem := "—", "—"
-				if hasLive {
-					liveCPU = fmt.Sprintf("%.2f %s", live.Cores, i18n.T("核"))
-					liveMem = domain.GiBs(live.MemBytes) + " GiB"
-				}
-				podCap := strconv.Itoa(len(nodePods))
-				if allocPods > 0 {
-					podCap = fmt.Sprintf("%d / %d", len(nodePods), allocPods)
-				}
-				kit.FactRow(c, func() {
-					kit.Fact(c, p, i18n.T("实时 CPU"), liveCPU, p.Green)
-					kit.Fact(c, p, i18n.T("实时内存"), liveMem, p.Blue)
-					kit.Fact(c, p, "Pod", podCap, p.Ink)
-				})
-				kit.KVLine(c, p, i18n.T("CPU 请求 / 上限 / 可分配"), fmt.Sprintf("%s / %s / %s %s (%d%%)", domain.MilliCores(reqCPU), domain.MilliCores(limCPU), domain.MilliCores(allocCPU), i18n.T("核"), domain.PctOf(reqCPU, allocCPU)))
-				kit.KVLine(c, p, i18n.T("内存请求 / 上限 / 可分配"), fmt.Sprintf("%s / %s / %s GiB (%d%%)", domain.GiBs(reqMem), domain.GiBs(limMem), domain.GiBs(allocMem), domain.PctOf(reqMem, allocMem)))
-			})
-		})
-		kit.CardRow(c, func() {
-			kit.Card(c, p, i18n.T("节点状况"), func() {
-				if len(node.Status.Conditions) == 0 {
-					ui.Text(c, i18n.T("暂无状况数据")).FontSize(12).TextColor(p.Mute)
-				}
-				for _, cond := range node.Status.Conditions {
-					col := p.Good
-					if (cond.Type == corev1.NodeReady && cond.Status != corev1.ConditionTrue) ||
-						(cond.Type != corev1.NodeReady && cond.Status == corev1.ConditionTrue) {
-						col = p.Signal
-					}
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(3, 0).Children(func() {
-						kit.Dot(c, col)
-						ui.Text(c, string(cond.Type)).FontSize(12.5).FontWeight(600).TextColor(p.Ink).Width(150)
-						kit.Tag(c, p, string(cond.Status), col)
-						kit.Clip(ui.Text(c, kit.OrDash(cond.Message)).FontSize(11.5).TextColor(p.Mute)).Grow(1).MinWidth(0).Tooltip(cond.Message)
+	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
+		ui.Scroll(c).Fill().Padding(6, 0, kit.CardGap, 0).ScrollbarInsets(12, 0, 0).Gap(kit.CardGap).Children(func() {
+			kit.CardRow(c, func() {
+				kit.Card(c, p, i18n.T("节点概况"), func() {
+					info := node.Status.NodeInfo
+					kit.FactRow(c, func() {
+						kit.Fact(c, p, "IP", kit.OrDash(domain.NodeIP(*node)), p.Ink)
+						kit.Fact(c, p, "Kubelet", kit.OrDash(info.KubeletVersion), p.Ink)
+						kit.Fact(c, p, i18n.T("容器运行时"), kit.OrDash(info.ContainerRuntimeVersion), p.Ink2)
+						kit.Fact(c, p, i18n.T("架构"), kit.OrDash(info.OperatingSystem+"/"+info.Architecture), p.Ink2)
 					})
-				}
+					kit.FactRow(c, func() {
+						kit.Fact(c, p, i18n.T("操作系统"), kit.OrDash(info.OSImage), p.Ink2)
+						kit.Fact(c, p, i18n.T("内核版本"), kit.OrDash(info.KernelVersion), p.Ink2)
+						kit.Fact(c, p, "Pod CIDR", kit.OrDash(node.Spec.PodCIDR), p.Ink2)
+						kit.Fact(c, p, i18n.T("创建"), kit.HumanAge(node.CreationTimestamp.Time), p.Mute)
+					})
+				})
+				kit.Card(c, p, i18n.T("容量与资源"), func() {
+					liveCPU, liveMem := "—", "—"
+					if hasLive {
+						liveCPU = fmt.Sprintf("%.2f %s", live.Cores, i18n.T("核"))
+						liveMem = domain.GiBs(live.MemBytes) + " GiB"
+					}
+					podCap := strconv.Itoa(len(nodePods))
+					if allocPods > 0 {
+						podCap = fmt.Sprintf("%d / %d", len(nodePods), allocPods)
+					}
+					kit.FactRow(c, func() {
+						kit.Fact(c, p, i18n.T("实时 CPU"), liveCPU, p.Green)
+						kit.Fact(c, p, i18n.T("实时内存"), liveMem, p.Blue)
+						kit.Fact(c, p, "Pod", podCap, p.Ink)
+					})
+					kit.KVLine(c, p, i18n.T("CPU 请求 / 上限 / 可分配"), fmt.Sprintf("%s / %s / %s %s (%d%%)", domain.MilliCores(reqCPU), domain.MilliCores(limCPU), domain.MilliCores(allocCPU), i18n.T("核"), domain.PctOf(reqCPU, allocCPU)))
+					kit.KVLine(c, p, i18n.T("内存请求 / 上限 / 可分配"), fmt.Sprintf("%s / %s / %s GiB (%d%%)", domain.GiBs(reqMem), domain.GiBs(limMem), domain.GiBs(allocMem), domain.PctOf(reqMem, allocMem)))
+				})
 			})
-			kit.Card(c, p, i18n.T("污点与标签"), func() {
-				if len(node.Spec.Taints) == 0 {
-					kit.KVLine(c, p, i18n.T("污点 (Taints)"), i18n.T("无"))
-				} else {
-					for _, t := range node.Spec.Taints {
-						val := t.Key
-						if t.Value != "" {
-							val += "=" + t.Value
+			kit.CardRow(c, func() {
+				kit.Card(c, p, i18n.T("节点状况"), func() {
+					if len(node.Status.Conditions) == 0 {
+						ui.Text(c, i18n.T("暂无状况数据")).FontSize(12).TextColor(p.Mute)
+					}
+					for _, cond := range node.Status.Conditions {
+						col := p.Good
+						if (cond.Type == corev1.NodeReady && cond.Status != corev1.ConditionTrue) ||
+							(cond.Type != corev1.NodeReady && cond.Status == corev1.ConditionTrue) {
+							col = p.Signal
 						}
-						val += ":" + string(t.Effect)
-						kit.KVLine(c, p, i18n.T("污点"), val)
+						ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(3, 0).Children(func() {
+							kit.Dot(c, col)
+							ui.Text(c, string(cond.Type)).FontSize(12.5).FontWeight(600).TextColor(p.Ink).Width(150)
+							kit.Tag(c, p, string(cond.Status), col)
+							kit.Clip(ui.Text(c, kit.OrDash(cond.Message)).FontSize(11.5).TextColor(p.Mute)).Grow(1).MinWidth(0).Tooltip(cond.Message)
+						})
 					}
-				}
-				if len(node.Labels) > 0 {
-					ui.Box(c).Height(1).Background(p.Hair2).Margin(4, 0)
-					keys := kit.SortedKeys(node.Labels)
-					const maxPreview = 8
-					limit := len(keys)
-					show := props.ShowLabels != nil && *props.ShowLabels
-					if !show && limit > maxPreview {
-						limit = maxPreview
-					}
-					for _, k := range keys[:limit] {
-						kit.KVLine(c, p, k, node.Labels[k])
-					}
-					if len(keys) > maxPreview && props.ShowLabels != nil {
-						lbl := fmt.Sprintf(i18n.T("展开全部 %d 个标签"), len(keys))
-						if *props.ShowLabels {
-							lbl = i18n.T("收起标签")
+				})
+				kit.Card(c, p, i18n.T("污点与标签"), func() {
+					if len(node.Spec.Taints) == 0 {
+						kit.KVLine(c, p, i18n.T("污点 (Taints)"), i18n.T("无"))
+					} else {
+						for _, t := range node.Spec.Taints {
+							val := t.Key
+							if t.Value != "" {
+								val += "=" + t.Value
+							}
+							val += ":" + string(t.Effect)
+							kit.KVLine(c, p, i18n.T("污点"), val)
 						}
-						kit.Btn(c, p, lbl).OnClick(func() { *props.ShowLabels = !*props.ShowLabels })
 					}
-				}
+					if len(node.Labels) > 0 {
+						ui.Box(c).Height(1).Background(p.Hair2).Margin(4, 0)
+						keys := kit.SortedKeys(node.Labels)
+						const maxPreview = 8
+						limit := len(keys)
+						show := props.ShowLabels != nil && *props.ShowLabels
+						if !show && limit > maxPreview {
+							limit = maxPreview
+						}
+						for _, k := range keys[:limit] {
+							kit.KVLine(c, p, k, node.Labels[k])
+						}
+						if len(keys) > maxPreview && props.ShowLabels != nil {
+							lbl := fmt.Sprintf(i18n.T("展开全部 %d 个标签"), len(keys))
+							if *props.ShowLabels {
+								lbl = i18n.T("收起标签")
+							}
+							kit.Btn(c, p, lbl).OnClick(func() { *props.ShowLabels = !*props.ShowLabels })
+						}
+					}
+				})
+			})
+			kit.CardRow(c, func() {
+				kit.Card(c, p, fmt.Sprintf(i18n.T("节点上的 Pod（%d）"), len(nodePods)), func() {
+					if len(nodePods) == 0 {
+						ui.Text(c, i18n.T("当前节点没有 Pod")).FontSize(12).TextColor(p.Mute)
+						return
+					}
+					for _, pd := range nodePods {
+						if props.RenderPodRow != nil {
+							props.RenderPodRow(c, p, pd, pd.Namespace)
+						}
+					}
+				})
 			})
 		})
-		kit.CardRow(c, func() {
-			kit.Card(c, p, fmt.Sprintf(i18n.T("节点上的 Pod（%d）"), len(nodePods)), func() {
-				if len(nodePods) == 0 {
-					ui.Text(c, i18n.T("当前节点没有 Pod")).FontSize(12).TextColor(p.Mute)
-					return
-				}
-				for _, pd := range nodePods {
-					if props.RenderPodRow != nil {
-						props.RenderPodRow(c, p, pd, pd.Namespace)
-					}
-				}
-			})
-		})
+		kit.ScrollEdgeTop(c, p, 18)
 	})
 }

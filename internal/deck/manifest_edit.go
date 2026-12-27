@@ -282,7 +282,7 @@ func (a *app) applyYAMLModal(c *ui.Context, p *kit.Palette) {
 		return
 	}
 	ui.DialogBase(c, &st.open, func(back, panel ui.Element) {
-		kit.StyleModalDialog(p, back, panel, 720)
+		kit.StyleModalDialog(c, p, back, panel, 720)
 		if st.checked && st.draft != st.checkedDraft {
 			st.checked = false
 			st.items = nil

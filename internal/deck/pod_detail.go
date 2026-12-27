@@ -62,7 +62,7 @@ func (a *app) podDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 		}
 		ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, kit.PageListInset, 12, kit.PageListInset).Children(func() {
 			kit.SlideTabs(c, p, &a.detailTab, false, i18n.T("概览"), "YAML", i18n.T("日志"), i18n.T("事件"), i18n.T("关系图"), i18n.T("指标"), i18n.T("终端"), i18n.T("审计"))
-			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(11).Background(panelBG).Clip()
+			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(kit.CardRadius(c)).Background(panelBG).Clip()
 			if panelBG != ui.Transparent {
 				surface.Border(1, p.Hair2)
 			}
@@ -97,20 +97,23 @@ func (a *app) podDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 // （概况·资源 → 容器 → 状况·归属 → 卷与配置·调度），放不下自己滚动。
 // 窗口够宽时同一行的两张卡片并排，变窄放不下就整张换行（见 cardRow）。
 func (a *app) podOverviewPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(2, 0, kit.CardGap, 0).Gap(kit.CardGap).Children(func() {
-		kit.CardRow(c, func() {
-			a.podFacts(c, p, pod)
-			a.podResources(c, p, pod)
+	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
+		ui.Scroll(c).Fill().Padding(6, 0, kit.CardGap, 0).ScrollbarInsets(12, 0, 0).Gap(kit.CardGap).Children(func() {
+			kit.CardRow(c, func() {
+				a.podFacts(c, p, pod)
+				a.podResources(c, p, pod)
+			})
+			a.containerCards(c, p, pod)
+			kit.CardRow(c, func() {
+				pages.PodConditionsCard(c, p, pod)
+				a.podOwnership(c, p, pod)
+			})
+			kit.CardRow(c, func() {
+				a.podConfig(c, p, pod)
+				pages.PodSchedulingCard(c, p, pod)
+			})
 		})
-		a.containerCards(c, p, pod)
-		kit.CardRow(c, func() {
-			pages.PodConditionsCard(c, p, pod)
-			a.podOwnership(c, p, pod)
-		})
-		kit.CardRow(c, func() {
-			a.podConfig(c, p, pod)
-			pages.PodSchedulingCard(c, p, pod)
-		})
+		kit.ScrollEdgeTop(c, p, 18)
 	})
 }
 

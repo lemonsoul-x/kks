@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
@@ -247,12 +246,13 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
 	}
 	ui.DialogBase(c, &s.open, func(back, panel ui.Element) {
 		_, h := c.Size()
+		useGlass := kit.UseGlass(c)
 		dim := float32(.24)
-		if kit.WorkspaceMaterial(c) == mygo.VibrancyGlass {
-			// 浮层需要采样窗口内的页面，系统原生玻璃只能采样窗口表面下方。
-			panel.Material(glass.Glass{Tint: p.Card.Alpha(.68)}).Radius(21).
-				Border(1, p.Card.Alpha(.28)).Shadow(0, 8, 36, 0, ui.RGBA(0, 0, 0, .15))
-			dim = .07
+		if useGlass {
+			// 浮层需要采样窗口内的页面，保留 Liquid Glass 原生光学镜边而不叠硬边框。
+			panel.Material(glass.Glass{Tint: kit.GlassTint(p, .34, .44)}).Radius(22).
+				Shadow(0, 10, 34, 0, ui.RGBA(0, 0, 0, .14))
+			dim = .08
 		} else {
 			panel.Background(p.Sheet).Border(1, p.Hair2).Radius(17).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, .22))
 		}
@@ -262,7 +262,11 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
 			Label(i18n.T("搜索资源")).
 			Clip().Transition(searchTransition(380 * time.Millisecond))
 		var field ui.Element
-		ui.Row(c).Height(globalSearchHeight).Shrink(0).Radius(kit.SearchRadius(c, globalSearchHeight)).Padding(0, 12).Gap(9).AlignItems(ui.Center).Background(p.Ink.Alpha(.065)).Children(func() {
+		inputBG := p.Ink.Alpha(.065)
+		if useGlass {
+			inputBG = p.Ink.Alpha(.075)
+		}
+		ui.Row(c).Height(globalSearchHeight).Shrink(0).Radius(kit.SearchRadius(c, globalSearchHeight)).Padding(0, 12).Gap(9).AlignItems(ui.Center).Background(inputBG).Children(func() {
 			kit.FigSearch.Draw(c, p, 18)
 			field = ui.TextInputBase(c, &s.query).Grow(1).MinWidth(0).Height(38).FontSize(14).TextColor(p.Ink).
 				Label(i18n.T("搜索资源、命名空间或页面")).Placeholder(i18n.T("搜索资源、命名空间或页面")).
@@ -288,8 +292,12 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
 				})
 				return
 			}
+			rowRadius := float32(9)
+			if useGlass {
+				rowRadius = 12
+			}
 			title, detail := r.title, r.detail
-			row := ui.Row(c).FillWidth().Height(rowHeight).AlignItems(ui.Center).Gap(12).Padding(0, 12).Radius(9).
+			row := ui.Row(c).FillWidth().Height(rowHeight).AlignItems(ui.Center).Gap(12).Padding(0, 12).Radius(rowRadius).
 				KeepFocus().Role(ui.RoleOption).AccessSelected(i == s.index).Label(title).OnClick(func() { a.chooseSearch(r) }).
 				Transition(ui.ElementTransition{Colors: true, Duration: 110 * time.Millisecond})
 			ink, sub := p.Ink, p.Mute
@@ -308,7 +316,7 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
 			ui.Text(c, i18n.T("未找到匹配的资源或页面")).TextColor(p.Mute).Padding(10)
 		}
 		ui.Box(c).Height(1).Background(p.Hair2)
-		ui.Row(c).Justify(ui.End).Padding(1, 8, 3, 8).Children(func() {
+		ui.Row(c).Justify(ui.End).Padding(2, 10, 4, 10).Children(func() {
 			ui.Text(c, i18n.T("↑ ↓ 选择     ↵ 打开     Esc 关闭")).FontSize(11).TextColor(p.Mute)
 		})
 	})

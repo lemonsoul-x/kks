@@ -15,6 +15,7 @@ func TestTitleBarIconCentering(t *testing.T) {
 		"侧栏图标":     IconSidebar,
 		"搜索图标(浅色)": FigSearch.SVG(&Palette{}),
 		"搜索图标(深色)": FigSearch.SVG(&Palette{Dark: true}),
+		"加号图标":     IconPlus,
 		"刷新图标":     IconRefresh,
 		"通知图标(浅色)": FigBell.SVG(&Palette{}),
 		"通知图标(深色)": FigBell.SVG(&Palette{Dark: true}),

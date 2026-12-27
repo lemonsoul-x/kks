@@ -80,7 +80,6 @@ func (a *app) installMenuBar() bool {
 		w := mygo.NewFlyout(mygo.FlyoutOptions{
 			Tray: tray, Placement: mygo.PlacementBottom, Popover: true, Focusable: true,
 			Width: 380, Height: 440, Content: ui.View(a.newMenuView()),
-			BackgroundColor: kit.WindowBackground,
 		})
 		a.panel.window = w
 		w.OnClosed(func() {
@@ -126,10 +125,21 @@ func (a *app) newMenuView() func(*ui.Context) {
 
 func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 	root := ui.Column(c).Fill().Padding(14).Gap(10)
-	p, _ := kit.AnimatedPalette(root, c.Theme().Dark, &kit.DarkPal)
+	p, darkness := kit.AnimatedPalette(root, c.Theme().Dark, &kit.DarkPal)
 	kit.ApplyTheme(c, p)
 	if !c.Vibrancy() {
 		root.Background(p.Paper)
+	} else {
+		// 原生 Popover 玻璃底上适当收敛发丝线与悬停层次，保持图文锐利。
+		c.Root().Background(ui.Transparent)
+		tinted := *p
+		tinted.Mute = p.Mute.Mix(p.Ink, .18)
+		tinted.Hair = p.Ink.Alpha(.12)
+		tinted.Hair2 = p.Ink.Alpha(.085)
+		tinted.Hover = p.Ink.Alpha(.07)
+		tinted.Card = p.Card.Alpha(.62).MixOklab(p.Sheet.Alpha(.55), darkness)
+		tinted.Active = p.Active.Alpha(.84).MixOklab(p.Accent.Alpha(.20), darkness)
+		p = &tinted
 	}
 	root.Children(func() {
 		name, status, col := a.connection(p)
@@ -152,13 +162,36 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 				})
 			})
 			if connected {
+				refreshTip := i18n.T("刷新全部数据")
 				if a.refreshing {
-					ui.Text(c, i18n.T("刷新中…")).FontSize(12).TextColor(p.Mute)
+					refreshTip = i18n.T("刷新中…")
 				}
-				kit.IconBtn(c, p, i18n.T("刷新全部数据"), func(col ui.Color) { ui.Icon(c, kit.IconRefresh).Size(18, 18).TextColor(col) }).Disabled(a.refreshing).OnClick(func() {
+				refreshBtn := ui.ButtonBase(c).Size(32, 32).Shrink(0).Radius(8).Label(i18n.T("刷新全部数据")).Tooltip(refreshTip).
+					Disabled(a.refreshing).OnClick(func() {
 					a.refresh()
 					if a.win != nil {
 						a.win.Invalidate()
+					}
+				})
+				btnCol := p.Mute
+				switch {
+				case refreshBtn.Pressed():
+					refreshBtn.Background(p.Hair)
+					btnCol = p.Ink
+				case refreshBtn.Hovered():
+					refreshBtn.Background(p.Hover)
+					btnCol = p.Ink
+				}
+				refreshBtn.Children(func() {
+					m := kit.RefreshIcon(c, p, refreshBtn, 18, btnCol, a.refreshState())
+					if m.Active {
+						refreshBtn.Background(p.Accent.Alpha(.12))
+					} else if m.Pulse > 0 {
+						glow := p.Accent
+						if m.Failed {
+							glow = p.Signal
+						}
+						refreshBtn.Background(glow.Alpha(.14 * m.Pulse))
 					}
 				})
 			}

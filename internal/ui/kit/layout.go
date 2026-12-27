@@ -32,10 +32,10 @@ func PageHead(c *ui.Context, p *Palette, kick, title, sub string, right func()) 
 	})
 }
 
-// DashboardCard 为概览与详情卡片应用统一的 11pt 圆角、1pt 轻描边与 19pt 内边距。
-func DashboardCard(e ui.Element, p *Palette) ui.Element {
+// DashboardCard 为概览与详情卡片应用统一的圆角（玻璃态 12pt / 其余 11pt）、1pt 轻描边与 19pt 内边距。
+func DashboardCard(c *ui.Context, e ui.Element, p *Palette) ui.Element {
 	// 1pt 轻描边配 19pt 水平内边距，保持卡片内容左边缘严格落在 20pt 基准线上。
-	return e.Column().MinWidth(0).Basis(0).Grow(1).Radius(11).Background(p.Card).
+	return e.Column().MinWidth(0).Basis(0).Grow(1).Radius(CardRadius(c)).Background(p.Card).
 		Border(1, p.Hair2).Padding(17, 19, 15, 19)
 }
 
@@ -56,7 +56,7 @@ func CardRow(c *ui.Context, cards func()) {
 
 // Card 是详情页的一张标准卡片，需放在 CardRow 中。
 func Card(c *ui.Context, p *Palette, title string, body func()) ui.Element {
-	e := DashboardCard(ui.Column(c), p).Basis(CardBasis).Grow(1).Gap(12)
+	e := DashboardCard(c, ui.Column(c), p).Basis(CardBasis).Grow(1).Gap(12)
 	e.Children(func() {
 		DashboardHeading(c, p, title, nil)
 		body()

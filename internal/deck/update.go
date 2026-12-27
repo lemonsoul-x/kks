@@ -208,7 +208,7 @@ func (a *app) updateModal(c *ui.Context, p *kit.Palette) {
 	curVer := service.DisplayVersion(res.CurrentVersion)
 
 	ui.DialogBase(c, &st.modalOpen, func(back, panel ui.Element) {
-		kit.StyleModalDialog(p, back, panel, 560)
+		kit.StyleModalDialog(c, p, back, panel, 560)
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Image(c, kit.Mascot.SVG(p)).Size(36, 36).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {

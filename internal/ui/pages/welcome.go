@@ -28,6 +28,8 @@ type WelcomeProps struct {
 
 // RenderWelcome 渲染启动引导页。
 func RenderWelcome(c *ui.Context, p *kit.Palette, props WelcomeProps) {
+	useGlass := kit.UseGlass(c)
+	cardRadius := kit.CardRadius(c)
 	bar := c.TitleBar()
 	ui.Row(c).Height(max(bar.Height, 54)).Padding(0, 24, 0, max(bar.Left+8, 20)).AlignItems(ui.Center).DragWindow().Children(func() {
 		ui.Text(c, "KKS").FontSize(15).FontWeight(700).TextColor(p.Ink)
@@ -74,8 +76,8 @@ func RenderWelcome(c *ui.Context, p *kit.Palette, props WelcomeProps) {
 					}
 					hover := slot.AnimateTo("悬停", hoverTarget, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
 					slot.Children(func() {
-						row := ui.Row(c).Grow(1).AlignItems(ui.Center).Padding(0, 14).Gap(12).Background(p.Card).Radius(10).
-							Border(1, p.Mute.Alpha(.4*hover)).Shadow(0, 2, 4, 0, ui.RGBA(0, 0, 0, .12*hover))
+						row := ui.Row(c).Grow(1).AlignItems(ui.Center).Padding(0, 14).Gap(12).Background(p.Card).Radius(cardRadius).
+							Border(1, p.Hair2.Mix(p.Mute, .35*hover)).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, .10*hover))
 						row.Opacity(reveal).Translate(0, 12*(1-reveal)-2*hover).Children(func() {
 							kit.FigContext.Draw(c, p, 20)
 							ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
@@ -97,15 +99,39 @@ func RenderWelcome(c *ui.Context, p *kit.Palette, props WelcomeProps) {
 			ui.Text(c, i18n.T(props.StartupError)).FontSize(13).TextColor(p.Warn)
 		}
 		ui.Row(c).Opacity(max(0, (props.Progress-.4)/.6)).Translate(0, 14*(1-props.Progress)).Gap(12).AlignItems(ui.Center).Children(func() {
-			b := ui.ButtonBase(c).Padding(11, 20).Radius(8).TextColor(p.OnAccent).Label(i18n.T("选择配置文件")).Disabled(props.Locked).OnClick(props.OnChooseConfig)
-			bg := p.Accent
-			if b.Hovered() {
-				bg = bg.Mix(p.Ink, .12)
+			if useGlass {
+				b := ui.ButtonBase(c).Padding(11, 22).Radius(22).TextColor(p.OnAccent).Label(i18n.T("选择配置文件")).Disabled(props.Locked).OnClick(props.OnChooseConfig)
+				bg := p.Accent
+				if b.Hovered() {
+					bg = bg.Mix(p.Ink, .10)
+				}
+				b.Background(bg).Border(1, ui.RGBA(255, 255, 255, .28)).
+					Shadow(0, 4, 14, 0, p.Accent.Alpha(.26)).
+					Transition(ui.ElementTransition{Colors: true}).Children(func() {
+					ui.Text(c, i18n.T("选择配置文件")).FontSize(14).FontWeight(600)
+				})
+				demo := kit.ChromeGlassSurface(p, ui.ButtonBase(c).Padding(11, 20).TextColor(p.Ink).Label(i18n.T("体验演示")).Disabled(props.Locked).OnClick(props.OnDemo), 22)
+				if demo.Hovered() {
+					if p.Dark {
+						demo.Background(ui.RGBA(255, 255, 255, .14))
+					} else {
+						demo.Background(ui.RGBA(255, 255, 255, .86))
+					}
+				}
+				demo.Children(func() {
+					ui.Text(c, i18n.T("体验演示")).FontSize(14).FontWeight(500)
+				})
+			} else {
+				b := ui.ButtonBase(c).Padding(11, 20).Radius(8).TextColor(p.OnAccent).Label(i18n.T("选择配置文件")).Disabled(props.Locked).OnClick(props.OnChooseConfig)
+				bg := p.Accent
+				if b.Hovered() {
+					bg = bg.Mix(p.Ink, .12)
+				}
+				b.Background(bg).Transition(ui.ElementTransition{Colors: true}).Children(func() {
+					ui.Text(c, i18n.T("选择配置文件")).FontSize(14).FontWeight(600)
+				})
+				kit.Btn(c, p, i18n.T("体验演示")).Padding(11, 18).Disabled(props.Locked).OnClick(props.OnDemo)
 			}
-			b.Background(bg).Transition(ui.ElementTransition{Colors: true}).Children(func() {
-				ui.Text(c, i18n.T("选择配置文件")).FontSize(14).FontWeight(600)
-			})
-			kit.Btn(c, p, i18n.T("体验演示")).Padding(11, 18).Disabled(props.Locked).OnClick(props.OnDemo)
 		})
 		if props.HasCacheFile {
 			ui.Text(c, i18n.T("仅在本机记住文件路径，下次启动时自动加载。")).FontSize(12).TextColor(p.Mute)

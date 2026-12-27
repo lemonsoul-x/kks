@@ -172,7 +172,7 @@ func YAMLDiffConfirmDialog(c *ui.Context, p *Palette, cfg YAMLDiffConfirmConfig)
 		return
 	}
 	ui.DialogBase(c, cfg.Open, func(back, panel ui.Element) {
-		StyleModalDialog(p, back, panel, 640)
+		StyleModalDialog(c, p, back, panel, 640)
 		ui.Text(c, cfg.Title).FontSize(16).FontWeight(700).TextColor(p.Ink)
 		ui.Text(c, cfg.Message).FontSize(12.5).LineHeight(1.45).TextColor(p.Ink2)
 		DiffPreviewBox(c, p, cfg.DiffLines)

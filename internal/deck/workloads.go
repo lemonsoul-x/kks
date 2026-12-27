@@ -54,7 +54,7 @@ func (a *app) scaleDialog(c *ui.Context, p *kit.Palette) {
 		return
 	}
 	ui.DialogBase(c, &st.open, func(back, panel ui.Element) {
-		kit.StyleModalDialog(p, back, panel, 420)
+		kit.StyleModalDialog(c, p, back, panel, 420)
 		ui.Text(c, fmt.Sprintf(i18n.T("扩缩容 %s"), st.kind)).FontSize(16).FontWeight(700).TextColor(p.Ink)
 		ui.Text(c, fmt.Sprintf("%s/%s · %s %d", st.namespace, st.name, i18n.T("当前副本数"), st.current)).FontSize(12.5).TextColor(p.Ink2)
 		step := func(delta int) {
@@ -199,7 +199,7 @@ func (a *app) createNSDialog(c *ui.Context, p *kit.Palette) {
 		return
 	}
 	ui.DialogBase(c, &st.open, func(back, panel ui.Element) {
-		kit.StyleModalDialog(p, back, panel, 420)
+		kit.StyleModalDialog(c, p, back, panel, 420)
 		ui.Text(c, i18n.T("新建命名空间")).FontSize(16).FontWeight(700).TextColor(p.Ink)
 		ui.Text(c, i18n.T("命名空间名称只能包含小写字母、数字和连字符（DNS-1123 标签）。")).FontSize(12).TextColor(p.Mute)
 		kit.FilterControl(ui.TextInputBase(c, &st.name).Placeholder("e.g. staging"), p).
@@ -382,7 +382,7 @@ func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 		}
 		ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, kit.PageListInset, 12, kit.PageListInset).Children(func() {
 			kit.SlideTabs(c, p, &st.tab, false, i18n.T("概览"), "YAML", i18n.T("聚合日志"), i18n.T("修订历史"), i18n.T("事件"))
-			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(11).Background(panelBG).Clip()
+			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(kit.CardRadius(c)).Background(panelBG).Clip()
 			if panelBG != ui.Transparent {
 				surface.Border(1, p.Hair2)
 			}
@@ -406,62 +406,65 @@ func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 
 func (a *app) deploymentOverviewPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment, desired int32) {
 	pods := a.podsOfDeployment(dep)
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(2, 0, kit.CardGap, 0).Gap(kit.CardGap).Children(func() {
-		kit.CardRow(c, func() {
-			kit.Card(c, p, i18n.T("概况"), func() {
-				strategy := string(dep.Spec.Strategy.Type)
-				if strategy == "" {
-					strategy = "RollingUpdate"
-				}
-				rev := dep.Annotations["deployment.kubernetes.io/revision"]
-				kit.FactRow(c, func() {
-					kit.Fact(c, p, i18n.T("命名空间"), dep.Namespace, p.Ink)
-					kit.Fact(c, p, i18n.T("发布策略"), strategy, p.Ink)
-					kit.Fact(c, p, i18n.T("当前修订"), kit.OrDash(rev), p.Ink)
-					kit.Fact(c, p, i18n.T("创建"), kit.HumanAge(dep.CreationTimestamp.Time), p.Ink2)
-				})
-				kit.FactRow(c, func() {
-					kit.Fact(c, p, i18n.T("期望副本"), strconv.Itoa(int(desired)), p.Ink)
-					kit.Fact(c, p, i18n.T("就绪副本"), strconv.Itoa(int(dep.Status.ReadyReplicas)), p.Good)
-					kit.Fact(c, p, i18n.T("可用副本"), strconv.Itoa(int(dep.Status.AvailableReplicas)), p.Ink)
-					kit.Fact(c, p, i18n.T("已更新"), strconv.Itoa(int(dep.Status.UpdatedReplicas)), p.Ink2)
-				})
-			})
-			kit.Card(c, p, i18n.T("容器镜像"), func() {
-				if len(dep.Spec.Template.Spec.Containers) == 0 {
-					ui.Text(c, i18n.T("无容器定义")).FontSize(12).TextColor(p.Mute)
-				}
-				for _, ct := range dep.Spec.Template.Spec.Containers {
-					kit.KVLine(c, p, ct.Name, ct.Image)
-				}
-				if dep.Spec.Selector != nil && len(dep.Spec.Selector.MatchLabels) > 0 {
-					ui.Box(c).Height(1).Background(p.Hair2).Margin(4, 0)
-					var parts []string
-					for _, k := range kit.SortedKeys(dep.Spec.Selector.MatchLabels) {
-						parts = append(parts, k+"="+dep.Spec.Selector.MatchLabels[k])
+	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
+		ui.Scroll(c).Fill().Padding(6, 0, kit.CardGap, 0).ScrollbarInsets(12, 0, 0).Gap(kit.CardGap).Children(func() {
+			kit.CardRow(c, func() {
+				kit.Card(c, p, i18n.T("概况"), func() {
+					strategy := string(dep.Spec.Strategy.Type)
+					if strategy == "" {
+						strategy = "RollingUpdate"
 					}
-					kit.KVLine(c, p, i18n.T("标签选择器"), strings.Join(parts, ", "))
-				}
-			})
-		})
-		kit.CardRow(c, func() {
-			kit.Card(c, p, fmt.Sprintf(i18n.T("所属 Pod（%d）"), len(pods)), func() {
-				if len(pods) == 0 {
-					ui.Text(c, i18n.T("当前无运行中的关联 Pod")).FontSize(12).TextColor(p.Mute)
-					return
-				}
-				ui.Row(c).Justify(ui.End).Padding(0, 0, 4, 0).Children(func() {
-					kit.Btn(c, p, i18n.T("在 Pod 列表查看 ↗")).OnClick(func() {
-						a.namespace, a.search, a.resourceSearch = dep.Namespace, dep.Name, dep.Name
-						a.status = ""
-						a.openPage("/pods")
+					rev := dep.Annotations["deployment.kubernetes.io/revision"]
+					kit.FactRow(c, func() {
+						kit.Fact(c, p, i18n.T("命名空间"), dep.Namespace, p.Ink)
+						kit.Fact(c, p, i18n.T("发布策略"), strategy, p.Ink)
+						kit.Fact(c, p, i18n.T("当前修订"), kit.OrDash(rev), p.Ink)
+						kit.Fact(c, p, i18n.T("创建"), kit.HumanAge(dep.CreationTimestamp.Time), p.Ink2)
+					})
+					kit.FactRow(c, func() {
+						kit.Fact(c, p, i18n.T("期望副本"), strconv.Itoa(int(desired)), p.Ink)
+						kit.Fact(c, p, i18n.T("就绪副本"), strconv.Itoa(int(dep.Status.ReadyReplicas)), p.Good)
+						kit.Fact(c, p, i18n.T("可用副本"), strconv.Itoa(int(dep.Status.AvailableReplicas)), p.Ink)
+						kit.Fact(c, p, i18n.T("已更新"), strconv.Itoa(int(dep.Status.UpdatedReplicas)), p.Ink2)
 					})
 				})
-				for _, pod := range pods {
-					a.linkedPodRow(c, p, pod, kit.OrDash(pod.Spec.NodeName))
-				}
+				kit.Card(c, p, i18n.T("容器镜像"), func() {
+					if len(dep.Spec.Template.Spec.Containers) == 0 {
+						ui.Text(c, i18n.T("无容器定义")).FontSize(12).TextColor(p.Mute)
+					}
+					for _, ct := range dep.Spec.Template.Spec.Containers {
+						kit.KVLine(c, p, ct.Name, ct.Image)
+					}
+					if dep.Spec.Selector != nil && len(dep.Spec.Selector.MatchLabels) > 0 {
+						ui.Box(c).Height(1).Background(p.Hair2).Margin(4, 0)
+						var parts []string
+						for _, k := range kit.SortedKeys(dep.Spec.Selector.MatchLabels) {
+							parts = append(parts, k+"="+dep.Spec.Selector.MatchLabels[k])
+						}
+						kit.KVLine(c, p, i18n.T("标签选择器"), strings.Join(parts, ", "))
+					}
+				})
+			})
+			kit.CardRow(c, func() {
+				kit.Card(c, p, fmt.Sprintf(i18n.T("所属 Pod（%d）"), len(pods)), func() {
+					if len(pods) == 0 {
+						ui.Text(c, i18n.T("当前无运行中的关联 Pod")).FontSize(12).TextColor(p.Mute)
+						return
+					}
+					ui.Row(c).Justify(ui.End).Padding(0, 0, 4, 0).Children(func() {
+						kit.Btn(c, p, i18n.T("在 Pod 列表查看 ↗")).OnClick(func() {
+							a.namespace, a.search, a.resourceSearch = dep.Namespace, dep.Name, dep.Name
+							a.status = ""
+							a.openPage("/pods")
+						})
+					})
+					for _, pod := range pods {
+						a.linkedPodRow(c, p, pod, kit.OrDash(pod.Spec.NodeName))
+					}
+				})
 			})
 		})
+		kit.ScrollEdgeTop(c, p, 18)
 	})
 }
 

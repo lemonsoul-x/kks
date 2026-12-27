@@ -122,7 +122,7 @@ func (a *app) podActionMenu(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 			}
 		})
 		a.podActionItems(m, pod)
-	}, ui.PopoverMenuButtonOptions{Panel: kit.MenuPanelMotion, Item: kit.MenuItemStyle(p)})
+	}, kit.PopoverMenuButtonOptions(c, p))
 }
 
 // podActions 是详情页头的三个操作按钮。

@@ -117,7 +117,7 @@ func TableHead(c *ui.Context, p *Palette, cols []Column, sort *ui.SortOrder) ui.
 // Table 渲染统一表头、行距、圆角卡片与水平同步滚动的数据表格。
 func Table(c *ui.Context, p *Palette, state *ui.ListState, cols []Column, n int, row func(int), empty string) {
 	tbl := ui.Column(c).Grow(1).MinHeight(0).MaxHeight(TableHeadH+TableRowH*float32(max(1, n))).
-		Margin(0, PageListInset, 12, PageListInset).Background(p.Card).Radius(11).Clip()
+		Margin(0, PageListInset, 12, PageListInset).Background(p.Card).Radius(CardRadius(c)).Clip()
 	if p.Dark {
 		// 用 1pt 外扩描边环勾勒深色表格轮廓，不占用内部行高与对齐基准。
 		tbl.Shadow(0, 0, 0, 1, p.Hair2)

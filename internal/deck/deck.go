@@ -57,6 +57,8 @@ type app struct {
 	watchCancel   context.CancelFunc
 	versions      service.Versions
 	refreshing    bool
+	refreshSeq    uint64
+	refreshFailed bool
 	notice        string
 	notifications notificationState
 
@@ -385,8 +387,56 @@ func (a *app) view(c *ui.Context) {
 	}
 	progress := root.AnimateTo("进入", 1, kit.PageMotion)
 	root.Opacity(progress).Translate(0, 10*(1-progress))
+
+	// 窗口级系统材质由标题栏、侧边栏与状态栏共享，主内容区在玻璃/云母模式下铺清晰纸面画布以保持高密度信息对比度。
+	chrome := p
+	var shellBG ui.Color
+	if material != mygo.VibrancyNone {
+		c.Root().Background(ui.Transparent)
+		backdrop := p.Paper
+		opacity := float32(.28) + .08*darkness
+		switch material {
+		case mygo.VibrancyGlass:
+			// macOS Liquid Glass：浅色轻雾纸底 + 深色通透炭底，让原生 NSGlassEffectView 光影真实透出。
+			backdrop = p.Paper.Mix(ui.RGB(12, 12, 14), darkness)
+			opacity = .22 + .24*darkness
+		case mygo.VibrancyMica:
+			// Windows 深色 Mica 叠中性纯黑炭暗底，收敛壁纸偏色并保持侧栏深邃。
+			backdrop = p.Paper.Mix(ui.RGB(10, 10, 10), darkness)
+			opacity = .28 + .26*darkness
+		}
+		shellBG = backdrop.Alpha(opacity)
+		content := *p
+		if material == mygo.VibrancyMica || material == mygo.VibrancyGlass {
+			content.Mute = p.Mute.Mix(p.Ink, .06*darkness)
+			content.Hair2 = p.Hair2
+		} else {
+			content.Mute = p.Mute.Mix(p.Ink, .10)
+			content.Hair2 = p.Ink.Alpha(.085)
+		}
+		p = &content
+		tinted := *p
+		if material == mygo.VibrancyGlass {
+			tinted.Mute = p.Mute.Mix(p.Ink, .20)
+			tinted.Card = p.Card.Alpha(.58).MixOklab(p.Sheet.Alpha(.52), darkness)
+			tinted.Hair = p.Ink.Alpha(.13)
+			tinted.Hair2 = p.Ink.Alpha(.09)
+			tinted.Hover = p.Ink.Alpha(.07)
+			tinted.Active = p.Active.Alpha(.82).MixOklab(p.Accent.Alpha(.20), darkness)
+		} else {
+			tinted.Mute = p.Mute.Mix(p.Ink, .16)
+			tinted.Card = p.Card.Alpha(.68).MixOklab(p.Ink.Alpha(.06), darkness)
+			tinted.Hair = p.Ink.Alpha(.12)
+			tinted.Hair2 = p.Ink.Alpha(.085)
+			tinted.Hover = p.Ink.Alpha(.06)
+			tinted.Active = p.Active.Alpha(.84).MixOklab(p.Accent.Alpha(.16), darkness)
+		}
+		chrome = &tinted
+	} else {
+		shellBG = p.Paper
+	}
 	if !ready {
-		root.Opacity(progress * (1 - exit)).Background(p.Paper).Children(func() { a.welcome(c, p, progress) })
+		root.Opacity(progress * (1 - exit)).Background(shellBG).Children(func() { a.welcome(c, chrome, progress) })
 		return
 	}
 	if a.browser != nil && a.router.Path() != a.browser.route {
@@ -456,54 +506,27 @@ func (a *app) view(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyK) {
 		a.showSearch()
 	}
-	// 整个工作区共用一层系统材质，只有卡片、表格和编辑器单独铺底；
-	// Windows Mica 收敛在标题栏、侧边栏与状态栏，主内容区铺实色画布以保持 ClearType 与卡片层次。
-	chrome := p
-	if material != mygo.VibrancyNone {
-		c.Root().Background(ui.Transparent)
-		backdrop := p.Paper
-		opacity := float32(.28) + .08*darkness
-		switch material {
-		case mygo.VibrancyGlass:
-			// 深色玻璃使用纯黑炭叠底，避免亮色桌面冲淡卡片层次。
-			backdrop = p.Paper.Mix(ui.RGB(10, 10, 10), darkness)
-			opacity = .99 - .03*darkness
-		case mygo.VibrancyMica:
-			// Windows 深色 Mica 叠中性纯黑炭暗底，收敛壁纸偏色并保持侧栏深邃。
-			backdrop = p.Paper.Mix(ui.RGB(10, 10, 10), darkness)
-			opacity = .28 + .26*darkness
-		}
-		root.Background(backdrop.Alpha(opacity))
-		content := *p
-		if material == mygo.VibrancyMica {
-			content.Mute = p.Mute.Mix(p.Ink, .06*darkness)
-			content.Hair2 = p.Hair2
-		} else {
-			content.Mute = p.Mute.Mix(p.Ink, .10)
-			content.Hair2 = p.Ink.Alpha(.085)
-		}
-		p = &content
-		tinted := *p
-		tinted.Mute = p.Mute.Mix(p.Ink, .16)
-		tinted.Card = p.Card.Alpha(.68).MixOklab(p.Ink.Alpha(.06), darkness)
-		tinted.Hair = p.Ink.Alpha(.12)
-		tinted.Hair2 = p.Ink.Alpha(.085)
-		tinted.Hover = p.Ink.Alpha(.06)
-		tinted.Active = p.Active.Alpha(.84).MixOklab(p.Accent.Alpha(.16), darkness)
-		chrome = &tinted
-	} else {
-		root.Background(p.Paper)
-	}
+	root.Background(shellBG)
 	root.Children(func() {
 		a.titleBar(c, chrome, dark)
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.sidebar(c, chrome)
-			if material == mygo.VibrancyMica {
+			if material == mygo.VibrancyGlass || material == mygo.VibrancyMica {
+				corner := float32(10)
+				if material == mygo.VibrancyGlass {
+					corner = 12
+				}
 				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Background(p.Paper).
-					Radius(10, 0, 0, 0).BorderWidth(1, 0, 0, 1).BorderColor(chrome.Hair2).Clip().
-					Children(func() { a.workspacePage(c, p, root) })
+					Radius(corner, 0, 0, 0).BorderWidth(1, 0, 0, 1).BorderColor(chrome.Hair2).Clip().
+					Children(func() {
+						a.workspacePage(c, p, root)
+						kit.RefreshBar(c, p, a.refreshState())
+					})
 			} else {
-				a.workspacePage(c, p, root)
+				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+					a.workspacePage(c, p, root)
+					kit.RefreshBar(c, p, a.refreshState())
+				})
 			}
 		})
 		a.statusBar(c, chrome)
@@ -516,7 +539,11 @@ func (a *app) view(c *ui.Context) {
 	a.confirmGenericAction(c)
 	a.createNSDialog(c, p)
 	a.updateModal(c, p)
-	kit.NoticeViewport(c, p)
+	extraToastBottom := float32(0)
+	if material == mygo.VibrancyGlass && len(a.podSel) > 0 && (a.router.Path() == "/pods" || a.router.Path() == "/attention") {
+		extraToastBottom = 64
+	}
+	kit.NoticeViewport(c, p, extraToastBottom)
 	a.searchDialog(c, p, chrome)
 }
 
@@ -628,7 +655,7 @@ func (a *app) clusterPill(c *ui.Context, p *kit.Palette, open float32) {
 			})
 		}
 	})
-	b.PopoverMenuButton(menu)
+	b.PopoverMenuButton(menu, kit.PopoverMenuButtonOptions(c, p))
 }
 
 // switchCluster 切换到指定 context 并重连。
@@ -648,6 +675,14 @@ func (a *app) switchCluster(name string) {
 
 // 刷新时继续展示上一批数据，切换集群后丢弃旧请求的结果。
 func (a *app) refresh() { a.refreshResources(true) }
+
+func (a *app) refreshState() kit.RefreshState {
+	return kit.RefreshState{
+		Active: a.refreshing,
+		Seq:    a.refreshSeq,
+		Failed: a.refreshFailed,
+	}
+}
 
 // runAfter 在主线程上执行 fn：无窗口时（测试环境）在当前协程直接跑。
 func (a *app) runAfter(fn func()) {
@@ -699,6 +734,8 @@ func (a *app) refreshResources(manual bool) {
 	a.notifications.revision++
 	before := a.versions
 	a.refreshing = true
+	a.refreshSeq++
+	a.refreshFailed = false
 	a.updateMenu()
 	client, mgr, data := a.client, a.mgr, a.Snapshot
 	a.background(func() func() {
@@ -725,6 +762,8 @@ func (a *app) refreshResources(manual bool) {
 				return
 			}
 			a.refreshing = false
+			a.refreshFailed = len(failed) > 0
+			a.updateMenu()
 			a.mergeWatched(&data, before)
 			a.updateHealth(data, failed, manual)
 			if !manual && len(failed) > 0 && service.HealthFailures(failed) == "" {
@@ -834,6 +873,7 @@ func Run() {
 			TitleBarHeight:       54,
 			BackgroundColor:      kit.WindowBackgroundColor(),
 			Vibrancy:             kit.WindowMaterial(),
+			VibrancyTint:         kit.WindowVibrancyTint(),
 			Content:              ui.View(a.view),
 		}
 		a.win = mygo.NewWindow(opts)

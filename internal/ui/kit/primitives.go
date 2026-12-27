@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"kks/internal/i18n"
@@ -122,11 +123,16 @@ func SearchField(c *ui.Context, p *Palette, query *string, placeholder, label st
 
 // SlideTabs 是横向滑动页签：选中背景在页签间滑动，文字颜色随选中态混入强调色。
 func SlideTabs(c *ui.Context, p *Palette, sel *int, grow bool, labels ...string) {
+	useGlass := UseGlass(c)
+	tabRadius := float32(7)
+	if useGlass {
+		tabRadius = 14
+	}
 	row := ui.Row(c).Gap(3).Shrink(0)
 	row.Children(func() {
 		for i, l := range labels {
 			on := *sel == i
-			b := ui.ButtonBase(c.Key(l)).Row().Height(28).Padding(0, 12).Radius(7).Center().Label(l)
+			b := ui.ButtonBase(c.Key(l)).Row().Height(28).Padding(0, 12).Radius(tabRadius).Center().Label(l)
 			if grow {
 				b.Grow(1)
 			}
@@ -143,8 +149,22 @@ func SlideTabs(c *ui.Context, p *Palette, sel *int, grow bool, labels ...string)
 			b.OnClick(func() { *sel = i }).Children(func() {
 				if on {
 					type slideTabSelection struct{}
-					ui.Box(c).Absolute().ZIndex(-1).Top(0).Bottom(0).Left(0).Right(0).Radius(7).Background(p.Active).IgnoreInput(true).
+					pill := ui.Box(c).Absolute().ZIndex(-1).Top(0).Bottom(0).Left(0).Right(0).Radius(tabRadius).IgnoreInput(true).
 						Transition(ui.ElementTransition{Match: slideTabSelection{}, Position: true, Animation: &PageMotion})
+					if useGlass {
+						if p.Card.A < 255 {
+							// 位于透明系统材质（如菜单栏 Popover）上时使用柔和青柠高光胶囊，避免采样透明背景发灰。
+							ChromeAccentPill(p, pill, tabRadius)
+						} else {
+							tint := p.Accent.Alpha(.20)
+							if p.Dark {
+								tint = p.Accent.Alpha(.24)
+							}
+							pill.Material(glass.Glass{Tint: tint})
+						}
+					} else {
+						pill.Background(p.Active)
+					}
 				}
 				ui.Text(c, l).FontSize(12).FontWeight(weight).TextColor(col).NoWrap()
 			})
@@ -198,22 +218,40 @@ func DisplayDropDown(c *ui.Context, p *Palette, sel *string, options []string, l
 		FigFilterChevron.Draw(c, p, 14)
 	})
 	s.Popup(func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0).Padding(4).Radius(11).Background(p.Sheet).Border(1, p.Hair).Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, .12)).MinWidth(120)
+		useGlass := UseGlass(c)
+		if useGlass {
+			panel.Margin(4, 0, 0, 0).Padding(5).Radius(14).MinWidth(124).
+				Background(ui.Transparent).BorderWidth(0).
+				Material(glass.Glass{Tint: GlassTint(p, .48, .58)}).
+				NoShadow().Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, .14))
+		} else {
+			panel.Margin(4, 0, 0, 0).Padding(4).Radius(11).Background(p.Sheet).Border(1, p.Hair).
+				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, .12)).MinWidth(120)
+		}
+		itemRadius := float32(6)
+		if useGlass {
+			itemRadius = 9
+		}
 		ui.Scroll(c).MaxHeight(320).Children(func() {
 			for _, o := range options {
-				item := s.Item(o).Padding(5, 10).Radius(6)
+				item := s.Item(o).Padding(5, 10).Radius(itemRadius)
 				col := p.Ink
 				if accented {
 					if o == *sel {
 						item.Background(p.Active)
 						col = p.Accent
 					} else if item.Highlighted() {
-						item.Background(p.Accent.Alpha(.09))
+						item.Background(p.Accent.Alpha(.10))
 						col = p.Accent
 					}
 				} else if item.Highlighted() {
-					item.Background(p.Ink)
-					col = p.Paper
+					if useGlass {
+						item.Background(p.Active.Alpha(.88))
+						col = p.Ink
+					} else {
+						item.Background(p.Ink)
+						col = p.Paper
+					}
 				}
 				item.Children(func() { ui.Text(c, display(o)).FontSize(12).TextColor(col).NoWrap() })
 			}

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	corev1 "k8s.io/api/core/v1"
@@ -74,50 +75,58 @@ func (a *app) podList(c *ui.Context, p *kit.Palette) {
 		sub += fmt.Sprintf(i18n.T(" · %d 个需要关注"), problems)
 	}
 
-	ui.Column(c).Fill().Children(func() {
-		kit.PageHead(c, p, i18n.T("资源"), "Pod", sub, nil)
-		// 查询栏：搜索、命名空间和状态筛选只管这一页的表格；选中 Pod 后换成批量操作条。
-		ui.Row(c).Gap(kit.TableGap).Padding(6, kit.PageListInset, 12, kit.PageListInset).AlignItems(ui.End).Children(func() {
-			if sel := a.selectedPods(); len(sel) > 0 {
-				a.podBatchBar(c, p, sel)
-				return
-			}
-			kit.SearchField(c, p, &a.search, i18n.T("搜索名称、命名空间"), i18n.T("搜索 Pod"))
-			opts := []string{allNamespaces}
-			for _, ns := range a.Namespaces {
-				opts = append(opts, ns.Name)
-			}
-			sel := a.namespace
-			if sel == "" {
-				sel = allNamespaces
-			}
-			if kit.DropDown(c, p, &sel, opts, i18n.T("筛选命名空间")).Changed() {
-				a.namespace = ""
-				if sel != allNamespaces {
-					a.namespace = sel
+	sel := a.selectedPods()
+	useGlass := kit.UseGlass(c)
+
+	ui.Box(c).Fill().Children(func() {
+		ui.Column(c).Fill().Children(func() {
+			kit.PageHead(c, p, i18n.T("资源"), "Pod", sub, nil)
+			// 查询栏：非玻璃态下选中 Pod 时原位切换为批量操作条；玻璃态下保留筛选上下文，由底部悬浮玻璃胶囊承接批量操作。
+			ui.Row(c).Gap(kit.TableGap).Padding(6, kit.PageListInset, 12, kit.PageListInset).AlignItems(ui.End).Children(func() {
+				if !useGlass && len(sel) > 0 {
+					a.podBatchBar(c, p, sel)
+					return
 				}
-			}
-			sel = a.status
-			if sel == "" {
-				sel = allStatuses
-			}
-			if kit.DropDown(c, p, &sel, append([]string{allStatuses}, domain.PodStatusOptions...), i18n.T("筛选状态")).Changed() {
-				a.status = ""
-				if sel != allStatuses {
-					a.status = sel
+				kit.SearchField(c, p, &a.search, i18n.T("搜索名称、命名空间"), i18n.T("搜索 Pod"))
+				opts := []string{allNamespaces}
+				for _, ns := range a.Namespaces {
+					opts = append(opts, ns.Name)
 				}
-			}
-			if a.search != "" || a.namespace != "" || a.status != "" {
-				kit.Btn(c, p, i18n.T("清除筛选")).OnClick(func() {
-					a.search, a.resourceSearch, a.namespace, a.status = "", "", "", ""
-				})
-			}
+				cur := a.namespace
+				if cur == "" {
+					cur = allNamespaces
+				}
+				if kit.DropDown(c, p, &cur, opts, i18n.T("筛选命名空间")).Changed() {
+					a.namespace = ""
+					if cur != allNamespaces {
+						a.namespace = cur
+					}
+				}
+				cur = a.status
+				if cur == "" {
+					cur = allStatuses
+				}
+				if kit.DropDown(c, p, &cur, append([]string{allStatuses}, domain.PodStatusOptions...), i18n.T("筛选状态")).Changed() {
+					a.status = ""
+					if cur != allStatuses {
+						a.status = cur
+					}
+				}
+				if a.search != "" || a.namespace != "" || a.status != "" {
+					kit.Btn(c, p, i18n.T("清除筛选")).OnClick(func() {
+						a.search, a.resourceSearch, a.namespace, a.status = "", "", "", ""
+					})
+				}
+			})
+			a.podState.Key = func(i int) any { return [2]string{pods[i].Namespace, pods[i].Name} }
+			// 重排序后列表跟着原来的滚动位置走，而不是跟着原来顶部那个 Pod 滚到新位置。
+			a.podState.KeepOffset = true
+			a.podState.Sort = &a.podSort
+			kit.Table(c, p, &a.podState, podCols, len(pods), func(i int) { a.podRow(c, p, pods[i]) }, i18n.T("没有符合条件的 Pod"))
 		})
-		a.podState.Key = func(i int) any { return [2]string{pods[i].Namespace, pods[i].Name} }
-		// 重排序后列表跟着原来的滚动位置走，而不是跟着原来顶部那个 Pod 滚到新位置。
-		a.podState.KeepOffset = true
-		a.podState.Sort = &a.podSort
-		kit.Table(c, p, &a.podState, podCols, len(pods), func(i int) { a.podRow(c, p, pods[i]) }, i18n.T("没有符合条件的 Pod"))
+		if useGlass && len(sel) > 0 {
+			a.podFloatingBatchBar(c, p, sel)
+		}
 	})
 }
 
@@ -181,7 +190,7 @@ func (a *app) podRow(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 				}
 			})
 			a.podActionItems(m, pod)
-		}, kit.PopoverMenuOptions(p)).Children(func() {
+		}, kit.PopoverMenuOptions(c, p)).Children(func() {
 			kit.TableCell(c, podCols, 1, pod.Name, p.Ink).FontWeight(600)
 			kit.TableCell(c, podCols, 2, pod.Namespace, p.Ink2)
 			kit.TableCell(c, podCols, 3, kit.OrDash(pod.Spec.NodeName), p.Ink2)
@@ -251,4 +260,85 @@ func (a *app) podBatchBar(c *ui.Context, p *kit.Palette, pods []*corev1.Pod) {
 	if kit.Btn(c, p, i18n.T("取消选择")).Clicked() {
 		a.podSel = nil
 	}
+}
+
+// podFloatingBatchBar 是 macOS Liquid Glass 下的底部悬浮批量操作胶囊：不打断顶部筛选上下文，下方表格滚动穿透折射。
+func (a *app) podFloatingBatchBar(c *ui.Context, p *kit.Palette, pods []*corev1.Pod) {
+	ui.Row(c).Absolute().Bottom(20).Left(20).Right(20).Justify(ui.Center).PassThrough().Children(func() {
+		pill := ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(7, 10, 7, 16).Radius(24).
+			Material(glass.Glass{Tint: kit.GlassTint(p, .44, .56)}).
+			Shadow(0, 10, 30, 0, ui.RGBA(0, 0, 0, .16))
+		first := ui.Local(pill, "首帧", func() bool { return true })
+		if *first {
+			pill.Jump("浮现", 0)
+			*first = false
+		}
+		v := pill.AnimateTo("浮现", 1, ui.Animation{Duration: 190 * time.Millisecond, Ease: ui.EaseOut})
+		pill.Opacity(v).Translate(0, 10*(1-v))
+		pill.Children(func() {
+			kit.Dot(c, p.Accent)
+			ui.Text(c, fmt.Sprintf(i18n.T("已选 %d 个 Pod"), len(pods))).FontSize(12.5).FontWeight(600).TextColor(p.Ink).NoWrap()
+			ui.Box(c).Width(1).Height(16).Margin(0, 4).Background(p.Ink.Alpha(.14))
+			for _, action := range []string{k8s.RestartPod, k8s.StopPod, k8s.DeletePod} {
+				var applicable []*corev1.Pod
+				reason := ""
+				if a.demoMetrics() {
+					reason = i18n.T("演示模式不执行集群操作")
+				} else {
+					for _, pod := range pods {
+						if k8s.PodActionReason(pod, action) == "" {
+							applicable = append(applicable, pod)
+						}
+					}
+					if len(applicable) == 0 {
+						reason = i18n.T("选中的 Pod 都不支持此操作")
+					}
+				}
+				label := fmt.Sprintf(i18n.T("%s选中"), i18n.T(action))
+				disabled := reason != "" || a.refreshing || a.podAction.busy
+				// 外层浮条已是 Liquid Glass，内部按钮遵守“不叠玻璃”原则，采用清晰半透胶囊。
+				b := ui.ButtonBase(c).Padding(5, 12).Radius(15).Label(label).Disabled(disabled).
+					OnClick(func() { a.preparePodBatch(action, applicable) })
+				col := p.Ink
+				if action == k8s.DeletePod {
+					col = p.Signal
+					bgAlpha := float32(.12)
+					if p.Dark {
+						bgAlpha = .18
+					}
+					if b.Hovered() && !disabled {
+						bgAlpha += .08
+					}
+					b.Background(p.Signal.Alpha(bgAlpha))
+				} else {
+					bgAlpha := float32(.06)
+					if p.Dark {
+						bgAlpha = .10
+					}
+					if b.Hovered() && !disabled {
+						bgAlpha += .06
+					}
+					b.Background(p.Ink.Alpha(bgAlpha))
+				}
+				if disabled {
+					b.Opacity(.45)
+				}
+				if reason != "" {
+					b.Tooltip(reason)
+				}
+				b.Children(func() {
+					ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(col).NoWrap()
+				})
+			}
+			cancel := ui.ButtonBase(c).Padding(5, 11).Radius(15).Label(i18n.T("取消选择")).OnClick(func() { a.podSel = nil })
+			cancelCol := p.Mute
+			if cancel.Hovered() {
+				cancel.Background(p.Ink.Alpha(.07))
+				cancelCol = p.Ink
+			}
+			cancel.Children(func() {
+				ui.Text(c, i18n.T("取消选择")).FontSize(12).FontWeight(500).TextColor(cancelCol).NoWrap()
+			})
+		})
+	})
 }

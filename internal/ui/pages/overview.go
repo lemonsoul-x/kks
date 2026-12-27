@@ -101,58 +101,61 @@ func RenderOverview(c *ui.Context, p *kit.Palette, props OverviewProps) {
 		nodeStatus, nodeColor = i18n.T("所有节点已就绪"), p.Good
 	}
 
-	ui.Scroll(c).Fill().Padding(14, 20, 16, 20).Gap(15).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.End).Shrink(0).Children(func() {
-			ui.Column(c).Gap(5).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, i18n.T("概览")).FontSize(28).FontWeight(700).TextColor(p.Ink)
-				ui.Text(c, i18n.T("监控和管理 Kubernetes 集群")).FontSize(13).TextColor(p.Mute)
+	ui.Box(c).Fill().Children(func() {
+		ui.Scroll(c).Fill().Padding(14, 20, 16, 20).ScrollbarInsets(14, 0, 0).Gap(15).Children(func() {
+			ui.Row(c).Gap(12).AlignItems(ui.End).Shrink(0).Children(func() {
+				ui.Column(c).Gap(5).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, i18n.T("概览")).FontSize(28).FontWeight(700).TextColor(p.Ink)
+					ui.Text(c, i18n.T("监控和管理 Kubernetes 集群")).FontSize(13).TextColor(p.Mute)
+				})
+				kit.DropDown(c, p, props.MetricPeriod, []string{"最近 15 分钟", "最近 30 分钟", "最近 1 小时"}, i18n.T("指标时间范围"), kit.FigClock)
+				namespaces := []string{props.AllNamespaces}
+				for _, ns := range props.Snapshot.Namespaces {
+					namespaces = append(namespaces, ns.Name)
+				}
+				kit.DropDown(c, p, props.OverviewNamespace, namespaces, i18n.T("概览命名空间"))
 			})
-			kit.DropDown(c, p, props.MetricPeriod, []string{"最近 15 分钟", "最近 30 分钟", "最近 1 小时"}, i18n.T("指标时间范围"), kit.FigClock)
-			namespaces := []string{props.AllNamespaces}
-			for _, ns := range props.Snapshot.Namespaces {
-				namespaces = append(namespaces, ns.Name)
-			}
-			kit.DropDown(c, p, props.OverviewNamespace, namespaces, i18n.T("概览命名空间"))
-		})
-		ui.Row(c).Wrap().Gap(15).Shrink(0).AlignItems(ui.Stretch).Children(func() {
-			metricCard(c, p, props, 0, kit.FigKPINode, i18n.T("节点"), fmt.Sprintf("%d / %d", count(ready), count(len(props.Snapshot.Nodes))), nodeStatus, nodeColor, "/nodes")
-			metricCard(c, p, props, 1, kit.FigKPIPod, "Pod", strconv.Itoa(count(pods)), fmt.Sprintf(i18n.T("%d 个运行中"), count(phases[0].count)), p.Good, "/pods")
-			metricCard(c, p, props, 2, kit.FigKPIDeployment, i18n.T("部署"), deploymentCount, deploymentStatus, p.Good, "/deployments")
-			metricCard(c, p, props, 3, kit.FigKPIWarning, i18n.T("警告"), strconv.Itoa(count(warnings)), warningStatus, warningColor, "/attention")
-		})
-		ui.Row(c).Wrap().Gap(15).Shrink(0).AlignItems(ui.Stretch).Children(func() {
-			utilizationCard(c, p, props)
-			capacityCard(c, p, props)
-		})
-		ui.Row(c).Wrap().Gap(15).Shrink(0).AlignItems(ui.Stretch).Children(func() {
-			kit.DashboardCard(ui.Column(c), p).Basis(380).Grow(696).MinHeight(268).Gap(11).Children(func() {
-				kit.DashboardHeading(c, p, i18n.T("工作负载健康"), func() {
-					ui.Text(c, fmt.Sprintf(i18n.T("%d 个 Pod"), pods)).FontSize(11).TextColor(p.Mute)
-				})
-				ui.Row(c).Height(8).Gap(2).Radius(4).Background(p.Track).AlignItems(ui.Stretch).Children(func() {
-					for _, phase := range phases {
-						if phase.count > 0 {
-							ui.Box(c).Basis(0).Grow(float32(phase.count)).Radius(4).Background(phase.color).Opacity(progress)
-						}
-					}
-				})
-				ui.Column(c).Gap(6).Children(func() {
-					for i, phase := range phases {
-						if i < 3 || phase.count > 0 {
-							kit.StatusRow(c, p, phase.label, phase.color, strconv.Itoa(phase.count))
-						}
-					}
-				})
-				ui.Box(c).Height(1).Background(p.Hair2).Margin(2, 0)
-				nodeRequests(c, p, props)
+			ui.Row(c).Wrap().Gap(15).Shrink(0).AlignItems(ui.Stretch).Children(func() {
+				metricCard(c, p, props, 0, kit.FigKPINode, i18n.T("节点"), fmt.Sprintf("%d / %d", count(ready), count(len(props.Snapshot.Nodes))), nodeStatus, nodeColor, "/nodes")
+				metricCard(c, p, props, 1, kit.FigKPIPod, "Pod", strconv.Itoa(count(pods)), fmt.Sprintf(i18n.T("%d 个运行中"), count(phases[0].count)), p.Good, "/pods")
+				metricCard(c, p, props, 2, kit.FigKPIDeployment, i18n.T("部署"), deploymentCount, deploymentStatus, p.Good, "/deployments")
+				metricCard(c, p, props, 3, kit.FigKPIWarning, i18n.T("警告"), strconv.Itoa(count(warnings)), warningStatus, warningColor, "/attention")
 			})
-			recentEventsCard(c, p, props)
+			ui.Row(c).Wrap().Gap(15).Shrink(0).AlignItems(ui.Stretch).Children(func() {
+				utilizationCard(c, p, props)
+				capacityCard(c, p, props)
+			})
+			ui.Row(c).Wrap().Gap(15).Shrink(0).AlignItems(ui.Stretch).Children(func() {
+				kit.DashboardCard(c, ui.Column(c), p).Basis(380).Grow(696).MinHeight(268).Gap(11).Children(func() {
+					kit.DashboardHeading(c, p, i18n.T("工作负载健康"), func() {
+						ui.Text(c, fmt.Sprintf(i18n.T("%d 个 Pod"), pods)).FontSize(11).TextColor(p.Mute)
+					})
+					ui.Row(c).Height(8).Gap(2).Radius(4).Background(p.Track).AlignItems(ui.Stretch).Children(func() {
+						for _, phase := range phases {
+							if phase.count > 0 {
+								ui.Box(c).Basis(0).Grow(float32(phase.count)).Radius(4).Background(phase.color).Opacity(progress)
+							}
+						}
+					})
+					ui.Column(c).Gap(6).Children(func() {
+						for i, phase := range phases {
+							if i < 3 || phase.count > 0 {
+								kit.StatusRow(c, p, phase.label, phase.color, strconv.Itoa(phase.count))
+							}
+						}
+					})
+					ui.Box(c).Height(1).Background(p.Hair2).Margin(2, 0)
+					nodeRequests(c, p, props)
+				})
+				recentEventsCard(c, p, props)
+			})
 		})
+		kit.ScrollEdgeTop(c, p, 20)
 	})
 }
 
 func metricCard(c *ui.Context, p *kit.Palette, props OverviewProps, index int, icon kit.ThemeIcon, title, value, status string, col ui.Color, route string) {
-	b := kit.DashboardCard(ui.ButtonBase(c.Key(route)), p).Basis(145).MinHeight(152).AlignItems(ui.Start).Justify(ui.Start).Gap(5).Label(i18n.T("查看") + title)
+	b := kit.DashboardCard(c, ui.ButtonBase(c.Key(route)), p).Basis(145).MinHeight(152).AlignItems(ui.Start).Justify(ui.Start).Gap(5).Label(i18n.T("查看") + title)
 	if b.Hovered() {
 		b.Background(p.Paper2)
 	}
@@ -196,7 +199,7 @@ func utilizationCard(c *ui.Context, p *kit.Palette, props OverviewProps) {
 		}
 	}
 	n := len(samples)
-	kit.DashboardCard(ui.Column(c), p).Basis(380).Grow(696).Height(244).Gap(10).Children(func() {
+	kit.DashboardCard(c, ui.Column(c), p).Basis(380).Grow(696).Height(244).Gap(10).Children(func() {
 		kit.DashboardHeading(c, p, i18n.T("资源利用率"), func() {
 			switch {
 			case props.Demo:
@@ -267,7 +270,7 @@ func utilizationCard(c *ui.Context, p *kit.Palette, props OverviewProps) {
 }
 
 func capacityCard(c *ui.Context, p *kit.Palette, props OverviewProps) {
-	kit.DashboardCard(ui.Column(c), p).Basis(280).Grow(490).Height(244).Gap(10).Children(func() {
+	kit.DashboardCard(c, ui.Column(c), p).Basis(280).Grow(490).Height(244).Gap(10).Children(func() {
 		kit.DashboardHeading(c, p, i18n.T("集群容量"), func() {})
 		if len(props.Snapshot.Nodes) == 0 {
 			kit.PanelNote(c, p, i18n.T("暂无节点数据"), p.Mute)
@@ -382,7 +385,7 @@ func recentEventsCard(c *ui.Context, p *kit.Palette, props OverviewProps) {
 			}
 		}
 	}
-	kit.DashboardCard(ui.Column(c), p).Basis(280).Grow(490).MinHeight(268).Gap(12).Children(func() {
+	kit.DashboardCard(c, ui.Column(c), p).Basis(280).Grow(490).MinHeight(268).Gap(12).Children(func() {
 		kit.DashboardHeading(c, p, i18n.T("最近事件"), func() {
 			ui.ButtonBase(c).Label(i18n.T("查看全部事件")).OnClick(func() {
 				if props.OnOpenPage != nil {

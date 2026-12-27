@@ -167,6 +167,14 @@ func WindowMaterial() mygo.Vibrancy {
 	}
 }
 
+// WindowVibrancyTint 返回系统窗口玻璃的极轻染色，保持纸墨视觉基调同时保留桌面通透光影。
+func WindowVibrancyTint() string {
+	if runtime.GOOS == "darwin" {
+		return "light-dark(rgba(240, 246, 248, 0.22), rgba(14, 14, 16, 0.34))"
+	}
+	return ""
+}
+
 // WorkspaceMaterial 结合用户辅助功能偏好决定当前是否启用系统半透明材质。
 func WorkspaceMaterial(c *ui.Context) mygo.Vibrancy {
 	prefs := c.Preferences()
@@ -174,6 +182,14 @@ func WorkspaceMaterial(c *ui.Context) mygo.Vibrancy {
 		return mygo.VibrancyNone
 	}
 	return WindowMaterial()
+}
+
+// CardRadius 返回标准卡片圆角（macOS 玻璃态统一为 12pt，与工作区同心圆角体系对齐）。
+func CardRadius(c *ui.Context) float32 {
+	if WorkspaceMaterial(c) == mygo.VibrancyGlass {
+		return 12
+	}
+	return 11
 }
 
 // SearchRadius 根据当前窗口材质计算搜索框圆角（macOS 玻璃态采用胶囊圆角）。

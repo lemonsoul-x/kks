@@ -156,7 +156,7 @@ func (a *app) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 		}
 		ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, kit.PageListInset, 12, kit.PageListInset).Children(func() {
 			kit.SlideTabs(c, p, &st.tab, false, i18n.T("概览"), "YAML", i18n.T("事件"))
-			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(11).Background(panelBG).Clip()
+			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(kit.CardRadius(c)).Background(panelBG).Clip()
 			if panelBG != ui.Transparent {
 				surface.Border(1, p.Hair2)
 			}

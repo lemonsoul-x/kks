@@ -3,18 +3,24 @@ package kit
 import (
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"kks/internal/i18n"
 )
 
-// StyleModalDialog 统一模态弹窗的遮罩与居中面板样式。
-func StyleModalDialog(p *Palette, back, panel ui.Element, width float32) {
-	back.Background(ui.RGBA(0, 0, 0, .35)).AlignItems(ui.Center).Justify(ui.Center).Padding(20)
+// StyleModalDialog 统一模态弹窗的遮罩与居中面板样式（macOS 玻璃态下采用轻遮罩与 Liquid Glass 浮层）。
+func StyleModalDialog(c *ui.Context, p *Palette, back, panel ui.Element, width float32) {
+	dim := float32(.35)
+	radius := float32(13)
+	if UseGlass(c) {
+		dim = .18
+		radius = 20
+	}
+	back.Background(ui.RGBA(0, 0, 0, dim)).AlignItems(ui.Center).Justify(ui.Center).Padding(20)
 	panel.Width(width).MaxWidthPercent(100).MaxHeightPercent(90).
-		Padding(18, 20).Gap(12).Radius(13).
-		Background(p.Sheet).Border(1, p.Hair2).
-		Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, .24))
+		Padding(18, 20).Gap(12)
+	GlassPanel(c, p, panel, radius, .58, .66)
 }
 
 // DiffKind 表示文本对比预览中的行变更类型。
@@ -62,17 +68,28 @@ func DiffPreviewBox(c *ui.Context, p *Palette, lines []DiffLine) {
 	})
 }
 
-// NoticeViewport 统一应用内悬浮提示（Toast）的外观并避开底部状态栏。
-func NoticeViewport(c *ui.Context, p *Palette) {
+// NoticeViewport 统一应用内悬浮提示（Toast）的外观并避开底部状态栏及可选底部悬浮条。
+func NoticeViewport(c *ui.Context, p *Palette, extraBottom ...float32) {
+	useGlass := UseGlass(c)
+	bottom := float32(44)
+	if len(extraBottom) > 0 {
+		bottom += extraBottom[0]
+	}
 	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.Padding(0, 20, 44, 20).AlignItems(ui.Center).Gap(8)
+		viewport.Padding(0, 20, bottom, 20).AlignItems(ui.Center).Gap(8)
 		for _, ts := range toasts {
 			tp := ui.ToastBase(c, ts)
-			box := tp.Root.Row().AlignItems(ui.Center).Gap(10).Padding(9, 15).MaxWidth(520).
-				Radius(11).Background(p.Sheet).Border(1, p.Hair).TextColor(p.Ink).
-				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, .12))
-			if box.Hovered() {
-				box.BorderColor(p.Mute.Alpha(.5))
+			box := tp.Root.Row().AlignItems(ui.Center).Gap(10).MaxWidth(520).TextColor(p.Ink)
+			if useGlass {
+				box.Padding(9, 18).Radius(20).
+					Material(glass.Glass{Tint: GlassTint(p, .44, .54)}).
+					Shadow(0, 8, 26, 0, ui.RGBA(0, 0, 0, .14))
+			} else {
+				box.Padding(9, 15).Radius(11).Background(p.Sheet).Border(1, p.Hair).
+					Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, .12))
+				if box.Hovered() {
+					box.BorderColor(p.Mute.Alpha(.5))
+				}
 			}
 			first := ui.Local(box, "首帧", func() bool { return true })
 			if *first {
@@ -89,7 +106,11 @@ func NoticeViewport(c *ui.Context, p *Palette) {
 			box.Children(func() {
 				ui.Text(c, ts.Title).FontSize(12.5).FontWeight(500).TextColor(p.Ink).MaxLines(2).Ellipsis("…")
 				if ts.Action != "" {
-					act := tp.ActionButton().Padding(3, 8).Radius(7).TextColor(p.Accent)
+					actRadius := float32(7)
+					if useGlass {
+						actRadius = 12
+					}
+					act := tp.ActionButton().Padding(3, 9).Radius(actRadius).TextColor(p.Accent)
 					if act.Hovered() {
 						act.Background(p.Active)
 					}
@@ -102,31 +123,61 @@ func NoticeViewport(c *ui.Context, p *Palette) {
 	})
 }
 
-// PopoverMenuOptions 统一右键菜单样式（仅定制高亮色，不做展开动画）。
-func PopoverMenuOptions(p *Palette) ui.PopoverMenuOptions {
-	return ui.PopoverMenuOptions{Item: MenuItemStyle(p)}
+// PopoverMenuOptions 统一右键菜单样式（玻璃态下启用 Liquid Glass 面板，不做展开动画）。
+func PopoverMenuOptions(c *ui.Context, p *Palette) ui.PopoverMenuOptions {
+	return ui.PopoverMenuOptions{
+		Panel: MenuPanelStyle(c, p, false),
+		Item:  MenuItemStyle(c, p),
+	}
 }
 
-// MenuItemStyle 把菜单项高亮统一为侧边栏选中色配墨色文字。
-func MenuItemStyle(p *Palette) func(item ui.Element) {
+// PopoverMenuButtonOptions 统一按钮弹出菜单样式（玻璃态面板 + 从挂点缩放淡入动效）。
+func PopoverMenuButtonOptions(c *ui.Context, p *Palette) ui.PopoverMenuButtonOptions {
+	return ui.PopoverMenuButtonOptions{
+		Panel: MenuPanelStyle(c, p, true),
+		Item:  MenuItemStyle(c, p),
+	}
+}
+
+// MenuItemStyle 把菜单项高亮统一为侧边栏选中色配墨色文字，玻璃态采用更柔和的同心圆角。
+func MenuItemStyle(c *ui.Context, p *Palette) func(item ui.Element) {
+	useGlass := UseGlass(c)
 	return func(item ui.Element) {
+		if useGlass {
+			item.Radius(8)
+		}
 		if item.Highlighted() {
-			item.Background(p.Active).TextColor(p.Ink)
+			bg := p.Active
+			if useGlass {
+				bg = p.Active.Alpha(.88)
+			}
+			item.Background(bg).TextColor(p.Ink)
 		}
 	}
 }
 
-// MenuPanelMotion 为「⋯」等弹出菜单面板应用从挂点缩放淡入的展开动效。
-func MenuPanelMotion(panel ui.Element) {
-	first := ui.Local(panel, "首帧", func() bool { return true })
-	if *first {
-		panel.Jump("展开", 0)
-		*first = false
-	}
-	progress := panel.AnimateTo("展开", 1, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
-	panel.Radius(11)
-	if progress < 1 {
-		s := .94 + .06*progress
-		panel.AttachedOrigin().Opacity(progress).Scale(s, s)
+// MenuPanelStyle 统一弹出菜单面板的玻璃质感与可选展开动效。
+func MenuPanelStyle(c *ui.Context, p *Palette, animate bool) func(panel ui.Element) {
+	useGlass := UseGlass(c)
+	return func(panel ui.Element) {
+		if useGlass {
+			panel.Background(ui.Transparent).BorderWidth(0).Padding(5).Radius(13).
+				Material(glass.Glass{Tint: GlassTint(p, .48, .58)}).
+				NoShadow().Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, .14))
+		} else {
+			panel.Radius(11)
+		}
+		if animate {
+			first := ui.Local(panel, "首帧", func() bool { return true })
+			if *first {
+				panel.Jump("展开", 0)
+				*first = false
+			}
+			progress := panel.AnimateTo("展开", 1, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
+			if progress < 1 {
+				s := .94 + .06*progress
+				panel.AttachedOrigin().Opacity(progress).Scale(s, s)
+			}
+		}
 	}
 }
