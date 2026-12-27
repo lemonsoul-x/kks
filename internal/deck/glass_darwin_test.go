@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"kks/internal/ui/kit"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestGlassWorkspace(t *testing.T) {
 			// 在纯白背景上合成，检查最亮情况下玻璃仍暗于卡片。
 			if dark {
 				white := uint8(255 - base.A)
-				if base.R+white >= darkGlassPal.card.R || base.G+white >= darkGlassPal.card.G || base.B+white >= darkGlassPal.card.B {
+				if base.R+white >= kit.DarkGlassPal.Card.R || base.G+white >= kit.DarkGlassPal.Card.G || base.B+white >= kit.DarkGlassPal.Card.B {
 					t.Errorf("亮色桌面下深色玻璃会盖过卡片层次：%v", base)
 				}
 			}

@@ -3,6 +3,7 @@ package deck
 import (
 	"fmt"
 	"image/color"
+	"kks/internal/ui/kit"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,15 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"kks/internal/domain"
+	"kks/internal/service"
 )
+
+func newApp() *app {
+	a := newWindowApp()
+	a.demo()
+	return a
+}
 
 // TestView 验证视图能在无窗口环境下渲染：侧栏导航和概览的内容都在。
 func TestView(t *testing.T) {
@@ -65,17 +74,17 @@ func TestSidebarIconSelection(t *testing.T) {
 		t.Errorf("导航项 %q 的图标未使用预期颜色 %v", label, want)
 	}
 
-	check("概览", lightPal.accent)
-	check("Pod", lightPal.mute)
+	check("概览", kit.LightPal.Accent)
+	check("Pod", kit.LightPal.Mute)
 	if err := tt.Click("Pod"); err != nil {
 		t.Fatal(err)
 	}
-	check("概览", lightPal.accent)
-	check("Pod", lightPal.mute)
-	tt.Advance(pageMotion.Duration)
+	check("概览", kit.LightPal.Accent)
+	check("Pod", kit.LightPal.Mute)
+	tt.Advance(kit.PageMotion.Duration)
 	tt.Frame()
-	check("概览", lightPal.mute)
-	check("Pod", lightPal.accent)
+	check("概览", kit.LightPal.Mute)
+	check("Pod", kit.LightPal.Accent)
 }
 
 // TestMenuTabs 验证菜单栏面板页签：点击切换列表，选中色随页签移动。
@@ -104,21 +113,21 @@ func TestMenuTabs(t *testing.T) {
 		t.Errorf("页签 %q 未使用预期颜色 %v", label, want)
 	}
 
-	check("Pod", lightPal.accent)
-	check("节点", lightPal.mute)
+	check("Pod", kit.LightPal.Accent)
+	check("节点", kit.LightPal.Mute)
 	if err := tt.Click("节点"); err != nil {
 		t.Fatal(err)
 	}
 	if a.panel.tab != 1 {
 		t.Fatalf("点击后应切到节点页签，实际 %d", a.panel.tab)
 	}
-	tt.Advance(pageMotion.Duration)
+	tt.Advance(kit.PageMotion.Duration)
 	tt.Frame()
 	if !tt.HasText("集群节点") {
 		t.Errorf("节点页签应显示节点摘要，实际文本: %q", tt.Texts())
 	}
-	check("Pod", lightPal.mute)
-	check("节点", lightPal.accent)
+	check("Pod", kit.LightPal.Mute)
+	check("节点", kit.LightPal.Accent)
 }
 
 // TestSlideTab 验证新页签从偏移位置滑回原位，减少动态效果时直接显示。
@@ -127,7 +136,7 @@ func TestSlideTab(t *testing.T) {
 		tab := 0
 		tt := ui.NewTesterWith(func(c *ui.Context) {
 			panel := ui.Box(c).Size(32, 24).Background(ui.RGB(255, 0, 0))
-			slideTab(panel, tab)
+			kit.SlideTab(panel, tab)
 		}, 100, 60, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduceMotion}})
 		visibleAtRest := func() bool {
 			return tt.Image().RGBAAt(4, 12) == (color.RGBA{255, 0, 0, 255})
@@ -141,7 +150,7 @@ func TestSlideTab(t *testing.T) {
 			if visibleAtRest() != reduceMotion {
 				t.Errorf("切换到 %d 时位置错误，减少动态效果=%v", tab, reduceMotion)
 			}
-			tt.Advance(pageMotion.Duration)
+			tt.Advance(kit.PageMotion.Duration)
 			tt.Frame()
 			if !visibleAtRest() {
 				t.Errorf("切换到 %d 后没有滑回原位", tab)
@@ -240,7 +249,7 @@ func TestClusterURLAlignment(t *testing.T) {
 func TestPodDetail(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	if len(a.pods) == 0 {
+	if len(a.Pods) == 0 {
 		t.Fatal("mock 应返回 Pod 数据")
 	}
 	a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-4xh2q")
@@ -280,9 +289,9 @@ func TestPodDetail(t *testing.T) {
 		}
 	}
 	// 演示用量要和上限对得上：内存超过上限的容器早就被杀了，占比也不该动辄飘红。
-	for _, pod := range a.pods {
+	for _, pod := range a.Pods {
 		u, ok := a.podUsage[pod.Namespace+"/"+pod.Name]
-		if ok && (int64(u.Cores*1000+.5) > podCPULimit(pod) || u.MemBytes > podMemLimit(pod)) {
+		if ok && (int64(u.Cores*1000+.5) > domain.PodCPULimit(pod) || u.MemBytes > domain.PodMemLimit(pod)) {
 			t.Errorf("%s 的演示用量超出上限：%+v", pod.Name, u)
 		}
 	}
@@ -341,8 +350,8 @@ func TestPodDetailLongTextFits(t *testing.T) {
 	a.ensurePods(nil)
 	const longNode = "k8s-node-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.internal"
 	const longToken = "api123456789012345678901234567890123456789012345678901234567890"
-	for i := range a.pods {
-		p := &a.pods[i]
+	for i := range a.Pods {
+		p := &a.Pods[i]
 		p.Spec.NodeName = longNode
 		p.OwnerReferences[0].Name = longToken
 		if p.Labels == nil {
@@ -409,7 +418,7 @@ func TestThemeToggle(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 1180, 760)
 	tt.SetDark(true) // 固定从深色开始，按钮显示「切换到浅色」。
-	tt.Advance(themeMotion.Duration)
+	tt.Advance(kit.ThemeMotion.Duration)
 	tt.Frame()
 
 	background := func() color.RGBA { return tt.Image().RGBAAt(4, 4) }
@@ -426,13 +435,13 @@ func TestThemeToggle(t *testing.T) {
 	if a.darkOverride == nil || *a.darkOverride {
 		t.Errorf("点击后应覆盖为浅色，got %v", a.darkOverride)
 	}
-	tt.Advance(themeMotion.Duration / 2)
+	tt.Advance(kit.ThemeMotion.Duration / 2)
 	tt.Frame()
 	middle := background()
-	tt.Advance(themeMotion.Duration)
+	tt.Advance(kit.ThemeMotion.Duration)
 	tt.Frame()
 	light := background()
-	if want := lightPal.paper; light != (color.RGBA{want.R, want.G, want.B, want.A}) || middle.R <= dark.R || middle.R >= light.R {
+	if want := kit.LightPal.Paper; light != (color.RGBA{want.R, want.G, want.B, want.A}) || middle.R <= dark.R || middle.R >= light.R {
 		t.Errorf("主题背景应由深色过渡到浅色，实际 %v → %v → %v", dark, middle, light)
 	}
 
@@ -453,7 +462,7 @@ func TestSettingsAppearanceSelection(t *testing.T) {
 	tt.SetDark(false)
 	choices := []string{"跟随系统", "浅色", "深色"}
 
-	check := func(selected string, p *pal) {
+	check := func(selected string, p *kit.Palette) {
 		t.Helper()
 		img := tt.Image()
 		for _, choice := range choices {
@@ -461,9 +470,9 @@ func TestSettingsAppearanceSelection(t *testing.T) {
 			if !ok {
 				t.Fatalf("找不到外观选项 %q", choice)
 			}
-			want := p.paper2
+			want := p.Paper2
 			if choice == selected {
-				want = p.active
+				want = p.Active
 			}
 			got := img.RGBAAt(int(r.X)+5, int(r.Y+r.H/2))
 			if got != (color.RGBA{want.R, want.G, want.B, want.A}) {
@@ -471,15 +480,15 @@ func TestSettingsAppearanceSelection(t *testing.T) {
 			}
 		}
 	}
-	check("跟随系统", &lightPal)
+	check("跟随系统", &kit.LightPal)
 	for _, selection := range []struct {
 		label string
-		pal   *pal
-	}{{"浅色", &lightPal}, {"深色", &darkPal}, {"跟随系统", &lightPal}} {
+		pal   *kit.Palette
+	}{{"浅色", &kit.LightPal}, {"深色", &kit.DarkPal}, {"跟随系统", &kit.LightPal}} {
 		if err := tt.Click(selection.label); err != nil {
 			t.Fatal(err)
 		}
-		tt.Advance(themeMotion.Duration)
+		tt.Advance(kit.ThemeMotion.Duration)
 		tt.Frame()
 		check(selection.label, selection.pal)
 	}
@@ -487,60 +496,60 @@ func TestSettingsAppearanceSelection(t *testing.T) {
 
 // TestYAMLSpans 验证 YAML 语法高亮：键名、用量、布尔、注释着色正确，拼回去是原样。
 func TestYAMLSpans(t *testing.T) {
-	p := &lightPal
+	p := &kit.LightPal
 	last := func(ln string) ui.Span {
-		spans := yamlSpans(ln, p)
+		spans := kit.YAMLSpans(ln, p)
 		return spans[len(spans)-1]
 	}
-	if s := yamlSpans("name: web", p)[0]; s.Text != "name" || s.Color != p.key || s.Weight != 500 {
+	if s := kit.YAMLSpans("name: web", p)[0]; s.Text != "name" || s.Color != p.Key || s.Weight != 500 {
 		t.Errorf("叶子键应着键名色、中等字重，got %+v", s)
 	}
-	if s := yamlSpans("spec:", p)[0]; s.Color != p.key || s.Weight != 600 {
+	if s := kit.YAMLSpans("spec:", p)[0]; s.Color != p.Key || s.Weight != 600 {
 		t.Errorf("带内容块的键应加粗，got %+v", s)
 	}
 	// 冒号和列表横线淡化。
-	if s := yamlSpans("name: web", p)[1]; s.Text != ": " || s.Color != p.mute {
+	if s := kit.YAMLSpans("name: web", p)[1]; s.Text != ": " || s.Color != p.Mute {
 		t.Errorf("冒号应淡化，got %+v", s)
 	}
-	if s := yamlSpans("  - name: app", p)[1]; s.Text != "- " || s.Color != p.mute {
+	if s := kit.YAMLSpans("  - name: app", p)[1]; s.Text != "- " || s.Color != p.Mute {
 		t.Errorf("列表横线应淡化，got %+v", s)
 	}
 
 	// 数字和 k8s 用量着色；非数字标量不按数字着色（apiVersion: v1）。
 	for _, ln := range []string{"containerPort: 80", "cpu: 100m", "memory: 128Mi"} {
-		if s := last(ln); s.Color != p.warn {
+		if s := last(ln); s.Color != p.Warn {
 			t.Errorf("%q 的值应按数字着色，got %+v", ln, s)
 		}
 	}
-	if s := last("apiVersion: v1"); s.Text != "v1" || s.Color == p.warn {
+	if s := last("apiVersion: v1"); s.Text != "v1" || s.Color == p.Warn {
 		t.Errorf("v1 不应按数字着色，got %+v", s)
 	}
 	var port ui.Span
-	for _, s := range yamlSpans("port: 8080 # 备注", p) {
+	for _, s := range kit.YAMLSpans("port: 8080 # 备注", p) {
 		if s.Text == "8080" {
 			port = s
 		}
 	}
-	if port.Color != p.warn {
+	if port.Color != p.Warn {
 		t.Errorf("带行尾注释时值应按数字着色，got %+v", port)
 	}
 
 	// 布尔、空值、引号字符串。
-	for ln, col := range map[string]ui.Color{"ready: false": p.signal, "lastProbeTime: null": p.signal,
-		"status: \"True\"": p.good, "note: FATAL auth: exiting": ui.Color{}} {
+	for ln, col := range map[string]ui.Color{"ready: false": p.Signal, "lastProbeTime: null": p.Signal,
+		"status: \"True\"": p.Good, "note: FATAL auth: exiting": ui.Color{}} {
 		if s := last(ln); s.Color != col {
 			t.Errorf("%q 的值应着 %v，got %+v", ln, col, s)
 		}
 	}
 	// 注释着色。
-	if com := yamlSpans("# hello", p); len(com) != 1 || com[0].Color != p.mute {
+	if com := kit.YAMLSpans("# hello", p); len(com) != 1 || com[0].Color != p.Mute {
 		t.Errorf("注释应着色，got %+v", com)
 	}
 
 	// 拼回去必须是原样：冒号和横线后面的空格、行尾空格不能丢。
 	for _, ln := range []string{"  - name: app", "apiVersion: v1", "image: a/b:c # 备注", "key: |", "- http://x:8080/y", "  ", "key:  "} {
 		var got strings.Builder
-		for _, s := range yamlSpans(ln, p) {
+		for _, s := range kit.YAMLSpans(ln, p) {
 			got.WriteString(s.Text)
 		}
 		if got.String() != ln {
@@ -549,7 +558,7 @@ func TestYAMLSpans(t *testing.T) {
 	}
 
 	// 搜索命中只加底色：文字的颜色和字重不变，大小写不敏感。
-	hit := yamlHits([]ui.Span{{Text: "    image: nginx:1.25", Color: p.key, Weight: 600}}, "IMAGE", p)
+	hit := kit.YAMLHits([]ui.Span{{Text: "    image: nginx:1.25", Color: p.Key, Weight: 600}}, "IMAGE", p)
 	if len(hit) != 3 || hit[1].Text != "image" || hit[1].Background == (ui.Color{}) || hit[1].Weight != 600 ||
 		hit[0].Background != (ui.Color{}) || hit[2].Background != (ui.Color{}) {
 		t.Errorf("搜索命中应加底色，实际: %+v", hit)
@@ -559,29 +568,29 @@ func TestYAMLSpans(t *testing.T) {
 // TestYAMLTree 验证按缩进分块：kubectl 输出里和键齐行的序列项属于键的内容，
 // 列表项带着自己的字段和嵌套列表，块标量里的行都是正文。
 func TestYAMLTree(t *testing.T) {
-	ls := yamlTree("metadata:\n  name: web\nspec:\n  containers:\n  - name: app\n    image: nginx:1.25\n    ports:\n    - containerPort: 80\n  nodeSelector:\n    disk: ssd\nstatus:\n  phase: Running\n")
+	ls := kit.YAMLTree("metadata:\n  name: web\nspec:\n  containers:\n  - name: app\n    image: nginx:1.25\n    ports:\n    - containerPort: 80\n  nodeSelector:\n    disk: ssd\nstatus:\n  phase: Running\n")
 	want := []int{2, 2, 10, 8, 8, 6, 8, 8, 10, 10, 12, 12}
 	if len(ls) != len(want) {
 		t.Fatalf("应有 %d 行，实际 %d", len(want), len(ls))
 	}
 	for i, b := range want {
-		if ls[i].block != b {
-			t.Errorf("第 %d 行 %q 的内容块应到第 %d 行，实际 %d", i, ls[i].text, b, ls[i].block)
+		if ls[i].Block != b {
+			t.Errorf("第 %d 行 %q 的内容块应到第 %d 行，实际 %d", i, ls[i].Text, b, ls[i].Block)
 		}
 	}
-	if ls[4].key != "" || !ls[4].list || ls[1].key != "name" {
+	if ls[4].Key != "" || !ls[4].List || ls[1].Key != "name" {
 		t.Errorf("列表项和键应解析出来，got %+v / %+v", ls[4], ls[1])
 	}
 
-	ls = yamlTree("data:\n  app.conf: |\n    # 不是注释\n    key: value\n\n  next: 1\nother: 2\n")
+	ls = kit.YAMLTree("data:\n  app.conf: |\n    # 不是注释\n    key: value\n\n  next: 1\nother: 2\n")
 	want = []int{6, 5, 3, 5, 5, 6, 7}
 	for i, b := range want {
-		if ls[i].block != b {
-			t.Errorf("块标量：第 %d 行 %q 的内容块应到第 %d 行，实际 %d", i, ls[i].text, b, ls[i].block)
+		if ls[i].Block != b {
+			t.Errorf("块标量：第 %d 行 %q 的内容块应到第 %d 行，实际 %d", i, ls[i].Text, b, ls[i].Block)
 		}
 	}
 	for i, v := range []bool{false, false, true, true, true, false, false} {
-		if ls[i].verbatim != v {
+		if ls[i].Verbatim != v {
 			t.Errorf("块标量：第 %d 行 verbatim 应为 %v", i, v)
 		}
 	}
@@ -592,7 +601,7 @@ func TestYAMLTree(t *testing.T) {
 func TestYAMLFold(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	pod := a.pods[0]
+	pod := a.Pods[0]
 	y := "metadata:\n  name: web\n  labels:\n    app: web\nspec:\n  containers:\n  - name: app\n    image: nginx:1.25\n    ports:\n    - containerPort: 80\n  nodeSelector:\n    disk: ssd\nstatus:\n  phase: Running\n"
 	a.yamlCache = podDetailCache{key: pod.Namespace + "/" + pod.Name, text: y}
 	a.router = ui.NewRouter("/pod/" + pod.Namespace + "/" + pod.Name)
@@ -623,7 +632,7 @@ func TestYAMLFold(t *testing.T) {
 		previous := start
 		var middle float32
 		const step = 16 * time.Millisecond
-		const frames = int(yamlFoldDuration / step)
+		const frames = int(kit.YAMLFoldDuration / step)
 		for frame := 0; frame <= frames+2; frame++ {
 			tt.Frame()
 			y := statusY()
@@ -704,16 +713,18 @@ func TestYAMLFold(t *testing.T) {
 // TestFilterYAML 验证 YAML 搜索：命中行带上下文，块之间用 ⋮ 分隔，大小写不敏感。
 func TestFilterYAML(t *testing.T) {
 	y := "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9"
-	if got := filterYAML(y, "  "); got != y {
+	if got, hits := kit.FilterYAML(y, "  "); hits != 0 || got != y {
 		t.Errorf("空关键词应返回原文，got %q", got)
 	}
-	if got, want := filterYAML(y, "L5"), "l3\nl4\nl5\nl6\nl7\n⋮"; got != want {
+	got, hits := kit.FilterYAML(y, "L5")
+	if want := "l3\nl4\nl5\nl6\nl7\n⋮"; hits != 1 || got != want {
 		t.Errorf("命中行应带上下两行，got %q，want %q", got, want)
 	}
-	if got, want := filterYAML(y, "l1"), "l1\nl2\nl3\n⋮"; got != want {
+	got, hits = kit.FilterYAML(y, "l1")
+	if want := "l1\nl2\nl3\n⋮"; hits != 1 || got != want {
 		t.Errorf("尾部截断的块应补 ⋮，got %q，want %q", got, want)
 	}
-	if got := filterYAML(y, "zzz"); got != "" {
+	if got, hits := kit.FilterYAML(y, "zzz"); hits != 0 || got != "" {
 		t.Errorf("无命中应为空，got %q", got)
 	}
 }
@@ -763,15 +774,15 @@ func TestYAMLSearch(t *testing.T) {
 
 // TestHighlightSpans 验证日志关键词高亮：命中段着色加粗，其余保持原色。
 func TestHighlightSpans(t *testing.T) {
-	base, hi := lightPal.ink2, lightPal.accent
-	spans := highlightSpans("dial tcp: connection refused", "TCP", base, hi)
+	base, hi := kit.LightPal.Ink2, kit.LightPal.Accent
+	spans := kit.HighlightSpans("dial tcp: connection refused", "TCP", base, hi)
 	if len(spans) != 3 || spans[1].Text != "tcp" || spans[1].Color != hi || spans[1].Weight != 700 {
 		t.Fatalf("命中段应高亮，got %+v", spans)
 	}
 	if spans[0].Text != "dial " || spans[0].Color != base || spans[2].Text != ": connection refused" {
 		t.Errorf("其余部分应保持原色，got %+v", spans)
 	}
-	if spans := highlightSpans("plain line", "", base, hi); len(spans) != 1 || spans[0].Color != base {
+	if spans := kit.HighlightSpans("plain line", "", base, hi); len(spans) != 1 || spans[0].Color != base {
 		t.Errorf("空关键词不应分段，got %+v", spans)
 	}
 }
@@ -835,7 +846,7 @@ func TestPodLongColumns(t *testing.T) {
 		a := newApp()
 		a.ensurePods(nil)
 		a.router = ui.NewRouter("/pods")
-		pod := &a.pods[0]
+		pod := &a.Pods[0]
 		pod.Name = strings.Repeat("workflow-stage.", 12) + "main"
 		pod.Namespace = strings.Repeat("project-", 7) + "prod"
 		pod.Spec.NodeName = strings.Repeat("worker.", 15) + "local"
@@ -883,8 +894,8 @@ func TestResourceTableLayout(t *testing.T) {
 			if head.X != first.X || head.X != second.X {
 				t.Errorf("表头和数据行应左对齐，实际位置 %.1f、%.1f、%.1f", head.X, first.X, second.X)
 			}
-			if gap := second.Y - first.Y; gap <= 0 || int(gap+.5)%tableRowH != 0 {
-				t.Errorf("行距应是 %d 的整数倍，实际 %.1f", tableRowH, gap)
+			if gap := second.Y - first.Y; gap <= 0 || int(gap+.5)%kit.TableRowH != 0 {
+				t.Errorf("行距应是 %d 的整数倍，实际 %.1f", kit.TableRowH, gap)
 			}
 		})
 	}
@@ -911,7 +922,7 @@ func TestPodTableSearchLayout(t *testing.T) {
 	tt := ui.NewTester(a.view, 900, 600)
 	search, searchOK := tt.Find("搜索 Pod")
 	head, headOK := tt.Find("名称")
-	if !searchOK || !headOK || search.W != searchWidth || search.H != filterHeight || search.X != head.X-tablePadX-tableMarkW-tableGap {
+	if !searchOK || !headOK || search.W != kit.SearchWidth || search.H != kit.FilterHeight || search.X != head.X-kit.TablePadX-kit.TableMarkW-kit.TableGap {
 		t.Fatalf("搜索框应使用短宽度并与表格左边缘对齐，实际搜索 %+v、表头 %+v", search, head)
 	}
 
@@ -931,27 +942,27 @@ func TestPodTableSearchLayout(t *testing.T) {
 
 func TestTableHeaderEdges(t *testing.T) {
 	var state ui.ListState
-	p := &lightPal
+	p := &kit.LightPal
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(p.paper).Children(func() {
-			table(c, p, &state, []column{{title: "名称", grow: 1}}, 0, nil, "暂无数据")
+		ui.Column(c).Fill().Background(p.Paper).Children(func() {
+			kit.Table(c, p, &state, []kit.Column{{Title: "名称", Grow: 1}}, 0, nil, "暂无数据")
 		})
 	}, 400, 160)
-	for _, p = range []*pal{&lightPal, &darkPal, &darkGlassPal} {
+	for _, p = range []*kit.Palette{&kit.LightPal, &kit.DarkPal, &kit.DarkGlassPal} {
 		for _, scale := range []int{1, 2} {
 			tt.SetScale(float32(scale))
 			tt.Frame()
 			img := tt.Image()
-			y := tableHeadH / 2 * scale
+			y := kit.TableHeadH / 2 * scale
 			bg := img.RGBAAt(200*scale, y)
 			paper := img.RGBAAt(0, y)
 			if diff := int(bg.G) - int(paper.G); diff > -10 && diff < 10 {
 				t.Errorf("表头 %v 与页面背景 %v 过于接近", bg, paper)
 			}
-			if img.RGBAAt(pageListInset*scale, 0) != paper {
+			if img.RGBAAt(kit.PageListInset*scale, 0) != paper {
 				t.Error("表头左上角未按卡片圆角裁剪")
 			}
-			if img.RGBAAt(pageListInset*scale, y) != bg || img.RGBAAt((400-pageListInset)*scale-1, y) != bg || img.RGBAAt(200*scale, 0) != bg {
+			if img.RGBAAt(kit.PageListInset*scale, y) != bg || img.RGBAAt((400-kit.PageListInset)*scale-1, y) != bg || img.RGBAAt(200*scale, 0) != bg {
 				t.Errorf("%d 倍缩放时表头底色未铺满卡片", scale)
 			}
 		}
@@ -977,10 +988,10 @@ func TestPodTablePaint(t *testing.T) {
 	pods := a.sortedPods()
 	row, _ := tt.Find(pods[0].Name)
 	next, _ := tt.Find(pods[1].Name)
-	line := lightPal.hair2
+	line := kit.LightPal.Hair2
 	for y := int((row.Y + row.H) * scale); y < int(next.Y*scale); y++ {
 		if img.RGBAAt(int((search.X+4)*scale), y) == (color.RGBA{line.R, line.G, line.B, line.A}) {
-			if got := img.RGBAAt((width-pageListInset-4)*scale, y); got != (color.RGBA{line.R, line.G, line.B, line.A}) {
+			if got := img.RGBAAt((width-kit.PageListInset-4)*scale, y); got != (color.RGBA{line.R, line.G, line.B, line.A}) {
 				t.Errorf("行分隔线应延伸到最右列，实际颜色 %v", got)
 			}
 			return
@@ -992,7 +1003,7 @@ func TestPodTablePaint(t *testing.T) {
 func TestNodeRolesDuringNavigation(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 1180, 760)
-	a.nodes[0].Labels = map[string]string{
+	a.Nodes[0].Labels = map[string]string{
 		"node-role.kubernetes.io/worker":        "",
 		"node-role.kubernetes.io/control-plane": "",
 		"node-role.kubernetes.io/etcd":          "",
@@ -1091,14 +1102,14 @@ func TestSortPods(t *testing.T) {
 		t.Fatalf("点击「重启」表头失败: %v", err)
 	}
 	pods := a.sortedPods()
-	if len(pods) < 2 || podRestarts(*pods[0]) < podRestarts(*pods[len(pods)-1]) {
+	if len(pods) < 2 || domain.PodRestarts(*pods[0]) < domain.PodRestarts(*pods[len(pods)-1]) {
 		t.Fatalf("第一次点应按重启从多到少，实际 %v", restartsOf(pods))
 	}
 	if err := tt.Click("重启 ↓"); err != nil {
 		t.Fatalf("再次点击「重启」表头失败: %v", err)
 	}
 	pods = a.sortedPods()
-	if podRestarts(*pods[0]) > podRestarts(*pods[len(pods)-1]) {
+	if domain.PodRestarts(*pods[0]) > domain.PodRestarts(*pods[len(pods)-1]) {
 		t.Fatalf("第二次点应反过来，实际 %v", restartsOf(pods))
 	}
 }
@@ -1179,9 +1190,9 @@ func TestPodUsageColumns(t *testing.T) {
 		return n
 	}
 	var cpu, mem string
-	for _, pod := range a.pods {
+	for _, pod := range a.Pods {
 		if u, ok := a.podUsage[pod.Namespace+"/"+pod.Name]; ok {
-			cpu, mem = cpuText(u.Cores), memText(u.MemBytes)
+			cpu, mem = domain.CPUText(u.Cores), domain.MemText(u.MemBytes)
 			break
 		}
 	}
@@ -1203,7 +1214,7 @@ func TestPodUsageColumns(t *testing.T) {
 		t.Errorf("清空用量后不应显示旧值，实际: %q", tt.Texts())
 	}
 	// 点「CPU」表头：用量从大到小，没采到的排最后。
-	a.podUsage = demoPodUsage(a.pods)
+	a.podUsage = domain.DemoPodUsage(a.Pods)
 	tt.Frame()
 	if err := tt.Click("CPU"); err != nil {
 		t.Fatalf("点击「CPU」表头失败: %v", err)
@@ -1229,10 +1240,10 @@ func TestUsageText(t *testing.T) {
 		{2, 512, "2", "1Ki"},
 	}
 	for _, tc := range cases {
-		if got := cpuText(tc.cores); got != tc.wantCPU {
+		if got := domain.CPUText(tc.cores); got != tc.wantCPU {
 			t.Errorf("cpuText(%v) = %q, want %q", tc.cores, got, tc.wantCPU)
 		}
-		if got := memText(tc.bytes); got != tc.wantMem {
+		if got := domain.MemText(tc.bytes); got != tc.wantMem {
 			t.Errorf("memText(%v) = %q, want %q", tc.bytes, got, tc.wantMem)
 		}
 	}
@@ -1254,7 +1265,7 @@ func TestPodStatusFilter(t *testing.T) {
 		t.Fatalf("点击状态下拉失败: %v", err)
 	}
 	tt.Frame()
-	for _, st := range podStatusOptions {
+	for _, st := range domain.PodStatusOptions {
 		if !tt.HasText(st) {
 			t.Errorf("下拉里应有状态 %q，实际: %q", st, tt.Texts())
 		}
@@ -1265,12 +1276,12 @@ func TestPodStatusFilter(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 
-	want := podStatusOptions[0]
+	want := domain.PodStatusOptions[0]
 	if a.status != want {
 		t.Fatalf("应选中 %q，实际 %q", want, a.status)
 	}
 	got, total := a.sortedPods(), 0
-	for _, p := range a.pods {
+	for _, p := range a.Pods {
 		if string(p.Status.Phase) == want {
 			total++
 		}
@@ -1286,7 +1297,7 @@ func TestPodStatusFilter(t *testing.T) {
 	if !tt.HasText("CrashLoopBackOff") {
 		t.Errorf("筛选 %q 后应还看得到 CrashLoopBackOff 的 Pod，实际: %q", want, tt.Texts())
 	}
-	for _, st := range podStatusOptions[1:] {
+	for _, st := range domain.PodStatusOptions[1:] {
 		if tt.HasText(st) {
 			t.Errorf("筛选 %q 后页面上不该再出现状态 %q", want, st)
 		}
@@ -1307,10 +1318,10 @@ func TestPodStatusFilter(t *testing.T) {
 	if len(done) != 1 || done[0].Status.Phase != corev1.PodSucceeded {
 		t.Fatalf("Completed 应只列出跑完的 Pod，实际 %d 个", len(done))
 	}
-	if podProblem(*done[0]) {
+	if domain.PodProblem(*done[0]) {
 		t.Errorf("跑完的 Pod %q 不该被判定为异常", done[0].Name)
 	}
-	for _, iss := range a.problems(&lightPal) {
+	for _, iss := range a.problems(&kit.LightPal) {
 		if iss.name == done[0].Name {
 			t.Errorf("跑完的 Pod 不该出现在需要关注里: %+v", iss)
 		}
@@ -1342,7 +1353,7 @@ func TestDetailTabsStable(t *testing.T) {
 	tt.Frame()
 	search, searchOK := tt.Find("搜索日志")
 	level, levelOK := tt.Find("日志级别")
-	if !searchOK || !levelOK || search.H != level.H || search.W != searchWidth || search.Y != level.Y || level.X <= search.X {
+	if !searchOK || !levelOK || search.H != level.H || search.W != kit.SearchWidth || search.Y != level.Y || level.X <= search.X {
 		t.Errorf("日志搜索应靠左，和级别筛选同高，实际搜索 %+v、筛选 %+v", search, level)
 	}
 	before := map[string]ui.Rect{}
@@ -1380,7 +1391,7 @@ func TestDetailTabSwitchCardStable(t *testing.T) {
 	tt.Advance(time.Second) // 等主题过渡动画走完，颜色才稳定
 	tt.Frame()
 	// 实测卡片左缘：卡片若跟着内容滑动，动画中这里会露出窗口底色。
-	want := color.RGBA{darkPal.card.R, darkPal.card.G, darkPal.card.B, darkPal.card.A}
+	want := color.RGBA{kit.DarkPal.Card.R, kit.DarkPal.Card.G, kit.DarkPal.Card.B, kit.DarkPal.Card.A}
 	edge := -1
 	for x := 205; x < 500; x++ {
 		if tt.Image().RGBAAt(x, 400) == want {
@@ -1401,7 +1412,7 @@ func TestDetailTabSwitchCardStable(t *testing.T) {
 func restartsOf(pods []*corev1.Pod) []int32 {
 	out := make([]int32, len(pods))
 	for i, p := range pods {
-		out[i] = podRestarts(*p)
+		out[i] = domain.PodRestarts(*p)
 	}
 	return out
 }
@@ -1496,13 +1507,13 @@ func TestSmallDetailKeepsLogsVisible(t *testing.T) {
 
 func TestPushSample(t *testing.T) {
 	a := &app{}
-	for i := 1; i <= metricsWindow+10; i++ {
-		a.pushSample(usageSample{CPU: float64(i)})
+	for i := 1; i <= service.MetricsWindow+10; i++ {
+		a.pushSample(service.UsageSample{CPU: float64(i)})
 	}
-	if len(a.samples) != metricsWindow {
-		t.Fatalf("采样环应固定容量 %d，实际 %d", metricsWindow, len(a.samples))
+	if len(a.samples) != service.MetricsWindow {
+		t.Fatalf("采样环应固定容量 %d，实际 %d", service.MetricsWindow, len(a.samples))
 	}
-	if a.samples[0].CPU != 11 || a.samples[len(a.samples)-1].CPU != float64(metricsWindow+10) {
+	if a.samples[0].CPU != 11 || a.samples[len(a.samples)-1].CPU != float64(service.MetricsWindow+10) {
 		t.Fatalf("满环后应丢弃最旧的点，实际首=%v 尾=%v", a.samples[0].CPU, a.samples[len(a.samples)-1].CPU)
 	}
 }
@@ -1553,12 +1564,12 @@ func TestOverviewEntrance(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	ready := 0
-	for _, node := range a.nodes {
-		if nodeReady(node) {
+	for _, node := range a.Nodes {
+		if domain.NodeReady(node) {
 			ready++
 		}
 	}
-	final := fmt.Sprintf("%d / %d", ready, len(a.nodes))
+	final := fmt.Sprintf("%d / %d", ready, len(a.Nodes))
 	if !tt.HasText(final) {
 		t.Fatal(tt.Texts())
 	}
@@ -1600,7 +1611,7 @@ func TestPodDetailCards(t *testing.T) {
 	}
 	// 沿卡片左内边距往下扫，量出卡片底边（内容左侧 4pt 处既避开文字，也避开 11pt 左下圆角）。
 	bottom := func(tt *ui.Tester, at ui.Rect) int {
-		want := color.RGBA{lightPal.card.R, lightPal.card.G, lightPal.card.B, lightPal.card.A}
+		want := color.RGBA{kit.LightPal.Card.R, kit.LightPal.Card.G, kit.LightPal.Card.B, kit.LightPal.Card.A}
 		for y := int(at.Y); y < 2000; y++ {
 			if tt.Image().RGBAAt(int(at.X)-4, y) != want {
 				return y
@@ -1630,10 +1641,10 @@ func TestPodDetailText(t *testing.T) {
 	cs := corev1.ContainerStatus{LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
 		Reason: "OOMKilled", ExitCode: 137, Message: "killed", FinishedAt: metav1.NewTime(time.Now()),
 	}}}
-	if line, tip := lastStateText(cs); line != "上次终止 · OOMKilled · 退出码 137 · 0秒前" || tip != "上次终止 · OOMKilled · 退出码 137 · 0秒前 · killed" {
+	if line, tip := domain.LastStateText(cs, kit.HumanAge); line != "上次终止 · OOMKilled · 退出码 137 · 0秒前" || tip != "上次终止 · OOMKilled · 退出码 137 · 0秒前 · killed" {
 		t.Errorf("上次终止文字为 %q / %q", line, tip)
 	}
-	if line, _ := lastStateText(corev1.ContainerStatus{}); line != "" {
+	if line, _ := domain.LastStateText(corev1.ContainerStatus{}, kit.HumanAge); line != "" {
 		t.Errorf("没重启过不该有上次终止：%q", line)
 	}
 
@@ -1644,10 +1655,10 @@ func TestPodDetailText(t *testing.T) {
 		},
 		ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromString("http")}}},
 	}
-	if line, tip := probeLine(ct); line != "探针 · 存活 GET /healthz:8080 · 就绪 TCP http" || tip != "存活 · 失败 6" {
+	if line, tip := domain.ProbeLine(ct); line != "探针 · 存活 GET /healthz:8080 · 就绪 TCP http" || tip != "存活 · 失败 6" {
 		t.Errorf("探针文字为 %q / %q", line, tip)
 	}
-	if line, _ := probeLine(&corev1.Container{}); line != "" {
+	if line, _ := domain.ProbeLine(&corev1.Container{}); line != "" {
 		t.Errorf("没有探针不该有探针行：%q", line)
 	}
 
@@ -1676,19 +1687,19 @@ func TestPodDetailText(t *testing.T) {
 			}}},
 		},
 	}}
-	if got := volumeSource(pod.Spec.Volumes[0]); got != "ConfigMap app-config" {
+	if got := domain.VolumeSource(pod.Spec.Volumes[0]); got != "ConfigMap app-config" {
 		t.Errorf("卷来源为 %q", got)
 	}
-	if got := volumeMounts(pod, "cfg"); len(got) != 1 || got[0] != "app:/etc/app" {
+	if got := domain.VolumeMounts(pod, "cfg"); len(got) != 1 || got[0] != "app:/etc/app" {
 		t.Errorf("挂载为 %q", got)
 	}
-	if !isServiceAccountToken(pod.Spec.Volumes[1]) || isServiceAccountToken(pod.Spec.Volumes[0]) {
+	if !domain.IsServiceAccountToken(pod.Spec.Volumes[1]) || domain.IsServiceAccountToken(pod.Spec.Volumes[0]) {
 		t.Error("只有服务账号令牌卷应被略过")
 	}
-	if got := envRefs(pod); len(got) != 1 || got[0] != "Secret creds" {
+	if got := domain.EnvRefs(pod); len(got) != 1 || got[0] != "Secret creds" {
 		t.Errorf("环境变量引用为 %q", got)
 	}
-	if got := podCPULimit(pod); got != 2000 {
+	if got := domain.PodCPULimit(pod); got != 2000 {
 		t.Errorf("Pod 的 CPU 上限应取启动峰值 2000m，实际 %d", got)
 	}
 }
@@ -1702,11 +1713,11 @@ func TestHumanAgeChinese(t *testing.T) {
 		24 * time.Hour:      "1天前",
 		56 * 24 * time.Hour: "56天前",
 	} {
-		if got := humanAge(time.Now().Add(-d)); got != want {
+		if got := kit.HumanAge(time.Now().Add(-d)); got != want {
 			t.Errorf("%v 显示为 %q，预期 %q", d, got, want)
 		}
 	}
-	if got := humanAge(time.Time{}); got != "—" {
+	if got := kit.HumanAge(time.Time{}); got != "—" {
 		t.Errorf("空时间显示为 %q", got)
 	}
 }
@@ -1721,9 +1732,9 @@ func TestPodFullRowHover(t *testing.T) {
 	tt.Frame()
 	name, _ := tt.Find("api-gateway-7d9f8c5b6d-2xq9d")
 	action, _ := tt.Find("操作 Pod default/api-gateway-7d9f8c5b6d-2xq9d")
-	left, right := int(name.X)-tableGap-tableMarkW-tablePadX+4, width-pageListInset-5
+	left, right := int(name.X)-kit.TableGap-kit.TableMarkW-kit.TablePadX+4, width-kit.PageListInset-5
 	y := int(name.Y + name.H/2)
-	want := lightPal.hover
+	want := kit.LightPal.Hover
 	for _, x := range []float32{name.X + 5, action.X + 5, float32(right)} {
 		tt.Move(x, float32(y))
 		tt.Frame()
@@ -1740,10 +1751,10 @@ func TestPodFullRowHover(t *testing.T) {
 // 容量格式去尾零、详情页左对齐与日志排序切换。
 func TestUIRefinements(t *testing.T) {
 	// 1. gibs 去掉多余尾零，保留最多两位小数。
-	if got := gibs(5 << 30); got != "5" {
+	if got := domain.GiBs(5 << 30); got != "5" {
 		t.Errorf("5GiB 应显示为 5，实际 %q", got)
 	}
-	if got := gibs(5<<30 + 512<<20); got != "5.5" {
+	if got := domain.GiBs(5<<30 + 512<<20); got != "5.5" {
 		t.Errorf("5.5GiB 应显示为 5.5，实际 %q", got)
 	}
 
@@ -1803,8 +1814,8 @@ func TestUIRefinements(t *testing.T) {
 	if !ok1 || !ok2 {
 		t.Fatalf("找不到详情页头或概况卡片：%v %v", ok1, ok2)
 	}
-	if title.X != 205+pageListInset {
-		t.Errorf("详情页头左边缘应为 %.1f，实际 %.1f", float32(205+pageListInset), title.X)
+	if title.X != 205+kit.PageListInset {
+		t.Errorf("详情页头左边缘应为 %.1f，实际 %.1f", float32(205+kit.PageListInset), title.X)
 	}
 	// 无描边卡片的标题从左缘向内偏移 20pt。
 	if factsTitle.X != title.X+20 {
@@ -1854,7 +1865,7 @@ func TestUIRefinements(t *testing.T) {
 func TestYAMLManagedFieldsAndFoldAll(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	pod := a.pods[0]
+	pod := a.Pods[0]
 	y := "metadata:\n  name: coredns\n  managedFields:\n  - manager: kube-apiserver\n    operation: Update\n    fieldsV1:\n      f:spec: {}\nspec:\n  containers:\n  - name: coredns\n    image: registry.k8s.io/coredns:v1.11\n"
 	a.yamlCache = podDetailCache{key: pod.Namespace + "/" + pod.Name, text: y}
 	a.router = ui.NewRouter("/pod/" + pod.Namespace + "/" + pod.Name)

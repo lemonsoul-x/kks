@@ -5,7 +5,6 @@ import (
 	"sort"
 
 	"k8s.io/client-go/tools/clientcmd"
-	"k8s.io/client-go/tools/clientcmd/api"
 
 	"kks/internal/i18n"
 )
@@ -53,26 +52,19 @@ func (m *Manager) SetContext(name string) { m.current = name }
 // Context 返回当前选中的 context（空表示 current-context）。
 func (m *Manager) Context() string { return m.current }
 
-// raw 加载 kubeconfig 原始配置。
-func (m *Manager) raw() (*api.Config, error) {
+func (m *Manager) clientConfig(name string) clientcmd.ClientConfig {
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	if m.path != "" {
 		rules.ExplicitPath = m.path
 	}
-	raw, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
-		rules, &clientcmd.ConfigOverrides{},
-	).RawConfig()
-	if err != nil {
-		return nil, fmt.Errorf(i18n.T("加载 kubeconfig: %w"), err)
-	}
-	return &raw, nil
+	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: name})
 }
 
 // ListClusters 列出 kubeconfig 中所有 context，按名称排序，并标记 current-context。
 func (m *Manager) ListClusters() ([]Cluster, error) {
-	raw, err := m.raw()
+	raw, err := m.clientConfig("").RawConfig()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(i18n.T("加载 kubeconfig: %w"), err)
 	}
 	out := make([]Cluster, 0, len(raw.Contexts))
 	for name, ctx := range raw.Contexts {
@@ -87,17 +79,4 @@ func (m *Manager) ListClusters() ([]Cluster, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
-}
-
-// Load 加载当前集群（当前 context 或指定 context）。
-func (m *Manager) Load() (ClusterClient, error) {
-	return (&Loader{KubeconfigPath: m.path, Context: m.current}).Load()
-}
-
-// DescribePath 返回 kubeconfig 路径的人类可读描述（空路径显示默认值）。
-func (m *Manager) DescribePath() string {
-	if m.path == "" {
-		return "~/.kube/config"
-	}
-	return m.path
 }

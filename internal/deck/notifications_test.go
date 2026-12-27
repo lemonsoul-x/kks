@@ -3,10 +3,12 @@ package deck
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"kks/internal/service"
 )
 
 func TestNotificationPreferences(t *testing.T) {
@@ -17,10 +19,10 @@ func TestNotificationPreferences(t *testing.T) {
 		mode                    string
 		info, warning, critical bool
 	}{
-		{notifyAll, true, true, true},
-		{notifyWarnings, false, true, true},
-		{notifyCritical, false, false, true},
-		{notifyOff, false, false, false},
+		{service.NotifyAll, true, true, true},
+		{service.NotifyWarnings, false, true, true},
+		{service.NotifyCritical, false, false, true},
+		{service.NotifyOff, false, false, false},
 	}
 	for _, tc := range cases {
 		a.setNotificationMode(tc.mode)
@@ -28,11 +30,11 @@ func TestNotificationPreferences(t *testing.T) {
 		b := newApp()
 		b.restoreConfig(dir, nil)
 		if b.notifications.mode != tc.mode ||
-			b.notifications.allows(levelInfo) != tc.info ||
-			b.notifications.allows(levelWarning) != tc.warning ||
-			b.notifications.allows(levelCritical) != tc.critical {
+			b.notifications.allows(service.LevelInfo) != tc.info ||
+			b.notifications.allows(service.LevelWarning) != tc.warning ||
+			b.notifications.allows(service.LevelCritical) != tc.critical {
 			t.Fatalf("通知等级未生效 %q: mode=%q allows=(%v,%v,%v)", tc.mode, b.notifications.mode,
-				b.notifications.allows(levelInfo), b.notifications.allows(levelWarning), b.notifications.allows(levelCritical))
+				b.notifications.allows(service.LevelInfo), b.notifications.allows(service.LevelWarning), b.notifications.allows(service.LevelCritical))
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -59,19 +61,19 @@ func TestAlertLevelClassification(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		pod  corev1.Pod
-		want alertLevel
+		want service.AlertLevel
 	}{
-		{"Running", running, levelNone},
-		{"Completed", completed, levelNone},
-		{"Pending", pending, levelWarning},
-		{"ContainerCreating", creating, levelWarning},
-		{"Unready", unready, levelWarning},
-		{"HighRestarts", restarts, levelWarning},
-		{"Failed", failed, levelCritical},
-		{"CrashLoopBackOff", crashLoop, levelCritical},
-		{"ImagePullBackOff", imagePull, levelCritical},
+		{"Running", running, service.LevelNone},
+		{"Completed", completed, service.LevelNone},
+		{"Pending", pending, service.LevelWarning},
+		{"ContainerCreating", creating, service.LevelWarning},
+		{"Unready", unready, service.LevelWarning},
+		{"HighRestarts", restarts, service.LevelWarning},
+		{"Failed", failed, service.LevelCritical},
+		{"CrashLoopBackOff", crashLoop, service.LevelCritical},
+		{"ImagePullBackOff", imagePull, service.LevelCritical},
 	} {
-		if got := podAlertLevel(tc.pod); got != tc.want {
+		if got := service.PodAlertAt(tc.pod, time.Now()); got != tc.want {
 			t.Errorf("podAlertLevel(%s) = %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -79,14 +81,14 @@ func TestAlertLevelClassification(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		ev   corev1.Event
-		want alertLevel
+		want service.AlertLevel
 	}{
-		{"Normal", corev1.Event{Type: corev1.EventTypeNormal, Reason: "Started"}, levelNone},
-		{"Warning", corev1.Event{Type: corev1.EventTypeWarning, Reason: "Unhealthy"}, levelWarning},
-		{"OOMKilling", corev1.Event{Type: corev1.EventTypeWarning, Reason: "OOMKilling"}, levelCritical},
-		{"Error", corev1.Event{Type: "Error", Reason: "BackOff"}, levelCritical},
+		{"Normal", corev1.Event{Type: corev1.EventTypeNormal, Reason: "Started"}, service.LevelNone},
+		{"Warning", corev1.Event{Type: corev1.EventTypeWarning, Reason: "Unhealthy"}, service.LevelWarning},
+		{"OOMKilling", corev1.Event{Type: corev1.EventTypeWarning, Reason: "OOMKilling"}, service.LevelCritical},
+		{"Error", corev1.Event{Type: "Error", Reason: "BackOff"}, service.LevelCritical},
 	} {
-		if got := eventAlertLevel(tc.ev); got != tc.want {
+		if got := service.EventAlertLevel(tc.ev); got != tc.want {
 			t.Errorf("eventAlertLevel(%s) = %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -94,19 +96,19 @@ func TestAlertLevelClassification(t *testing.T) {
 
 func TestNotificationChanges(t *testing.T) {
 	meta := metav1.ObjectMeta{Name: "web", Namespace: "dev"}
-	good := resources{podsLoaded: true, pods: []corev1.Pod{{ObjectMeta: meta, Status: corev1.PodStatus{Phase: corev1.PodRunning}}}, nodes: []corev1.Node{{ObjectMeta: meta, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}}}}
-	bad := resources{podsLoaded: true, pods: []corev1.Pod{{ObjectMeta: meta, Status: corev1.PodStatus{Phase: corev1.PodFailed}}}, nodes: []corev1.Node{{ObjectMeta: meta}}, events: []corev1.Event{{ObjectMeta: meta, Type: corev1.EventTypeWarning, Message: "私密内容", Count: 1}}}
+	good := service.Snapshot{PodsLoaded: true, Pods: []corev1.Pod{{ObjectMeta: meta, Status: corev1.PodStatus{Phase: corev1.PodRunning}}}, Nodes: []corev1.Node{{ObjectMeta: meta, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}}}}
+	bad := service.Snapshot{PodsLoaded: true, Pods: []corev1.Pod{{ObjectMeta: meta, Status: corev1.PodStatus{Phase: corev1.PodFailed}}}, Nodes: []corev1.Node{{ObjectMeta: meta}}, Events: []corev1.Event{{ObjectMeta: meta, Type: corev1.EventTypeWarning, Message: "私密内容", Count: 1}}}
 	for _, tt := range []struct {
-		old, next resources
+		old, next service.Snapshot
 		want      string
-		level     alertLevel
+		level     service.AlertLevel
 	}{
-		{good, bad, "1 个 Pod 异常，1 个节点未就绪，1 条告警事件", levelCritical},
-		{bad, bad, "", levelNone},
-		{bad, good, "2 项已恢复", levelInfo},
-		{bad, resources{}, "", levelNone},
+		{good, bad, "1 个 Pod 异常，1 个节点未就绪，1 条告警事件", service.LevelCritical},
+		{bad, bad, "", service.LevelNone},
+		{bad, good, "2 项已恢复", service.LevelInfo},
+		{bad, service.Snapshot{}, "", service.LevelNone},
 	} {
-		if got, level, _ := healthChanges(tt.old, tt.next); got != tt.want || level != tt.level {
+		if got, level, _ := service.HealthChangesFor(tt.old, tt.next, service.LevelInfo); got != tt.want || level != tt.level {
 			t.Errorf("%q %v (want %q %v)", got, level, tt.want, tt.level)
 		}
 	}
@@ -116,16 +118,16 @@ func TestNotificationChanges(t *testing.T) {
 	crashPod := corev1.Pod{ObjectMeta: meta, Status: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}}}}}
 
 	a := newApp()
-	a.setNotificationMode(notifyCritical)
+	a.setNotificationMode(service.NotifyCritical)
 	a.connected(good, nil)
 	a.notice = ""
 
 	// Pending Pod + Warning Event 均为警告级：仅严重模式下不触发通知。
-	warnState := resources{
-		podsLoaded: true,
-		pods:       []corev1.Pod{pendingPod},
-		nodes:      good.nodes,
-		events:     []corev1.Event{{ObjectMeta: meta, Type: corev1.EventTypeWarning, Count: 1}},
+	warnState := service.Snapshot{
+		PodsLoaded: true,
+		Pods:       []corev1.Pod{pendingPod},
+		Nodes:      good.Nodes,
+		Events:     []corev1.Event{{ObjectMeta: meta, Type: corev1.EventTypeWarning, Count: 1}},
 	}
 	a.updateHealth(warnState, nil, false)
 	if a.notice != "" {
@@ -133,11 +135,11 @@ func TestNotificationChanges(t *testing.T) {
 	}
 
 	// 同一 Pod 从 Pending（警告）升级到 CrashLoopBackOff（严重）：应触发严重通知。
-	critState := resources{
-		podsLoaded: true,
-		pods:       []corev1.Pod{crashPod},
-		nodes:      good.nodes,
-		events:     warnState.events,
+	critState := service.Snapshot{
+		PodsLoaded: true,
+		Pods:       []corev1.Pod{crashPod},
+		Nodes:      good.Nodes,
+		Events:     warnState.Events,
 	}
 	a.updateHealth(critState, nil, false)
 	if a.notice != "1 个 Pod 异常" {
@@ -146,7 +148,7 @@ func TestNotificationChanges(t *testing.T) {
 
 	// 恢复（信息级）在仅严重与警告及以上模式下都不触发通知。
 	a.notice = ""
-	a.setNotificationMode(notifyWarnings)
+	a.setNotificationMode(service.NotifyWarnings)
 	a.updateHealth(good, nil, false)
 	if a.notice != "" {
 		t.Fatalf("警告及以上模式不应为恢复（信息级）触发通知，实际 %q", a.notice)
@@ -154,17 +156,17 @@ func TestNotificationChanges(t *testing.T) {
 
 	// 历史告警去重与递增触发（警告及以上模式应触发 Warning 事件）。
 	a = newApp()
-	a.setNotificationMode(notifyWarnings)
+	a.setNotificationMode(service.NotifyWarnings)
 	a.connected(good, []string{"事件", "部署"})
 	a.notice = ""
 	next := good
-	next.events = bad.events
+	next.Events = bad.Events
 	a.updateHealth(next, nil, false)
 	if a.notice != "" {
 		t.Fatal("历史告警重复发送", a.notice)
 	}
-	next.events = append([]corev1.Event(nil), bad.events...)
-	next.events[0].Count++
+	next.Events = append([]corev1.Event(nil), bad.Events...)
+	next.Events[0].Count++
 	a.updateHealth(next, nil, false)
 	if a.notice != "1 条告警事件" {
 		t.Fatal(a.notice)
@@ -181,10 +183,10 @@ func TestNotificationLevelSettingUI(t *testing.T) {
 	for _, tc := range []struct {
 		label, want string
 	}{
-		{"警告及以上", notifyWarnings},
-		{"仅严重", notifyCritical},
-		{"关闭", notifyOff},
-		{"全部", notifyAll},
+		{"警告及以上", service.NotifyWarnings},
+		{"仅严重", service.NotifyCritical},
+		{"关闭", service.NotifyOff},
+		{"全部", service.NotifyAll},
 	} {
 		if err := tt.Click(tc.label); err != nil {
 			t.Fatalf("点击通知等级 %q 失败: %v", tc.label, err)
@@ -201,15 +203,15 @@ func TestManualRefreshResult(t *testing.T) {
 		failed  []string
 		metrics bool
 		message string
-		level   alertLevel
+		level   service.AlertLevel
 	}{
-		{nil, false, "已刷新集群数据", levelInfo},
-		{nil, true, "集群资源已刷新，暂时无法获取利用率", levelWarning},
-		{[]string{"部署"}, false, "刷新失败：部署", levelWarning},
-		{[]string{"节点"}, false, "刷新失败：节点", levelCritical},
-		{[]string{"节点"}, true, "刷新失败：节点、资源利用率", levelCritical},
+		{nil, false, "已刷新集群数据", service.LevelInfo},
+		{nil, true, "集群资源已刷新，暂时无法获取利用率", service.LevelWarning},
+		{[]string{"部署"}, false, "刷新失败：部署", service.LevelWarning},
+		{[]string{"节点"}, false, "刷新失败：节点", service.LevelCritical},
+		{[]string{"节点"}, true, "刷新失败：节点、资源利用率", service.LevelCritical},
 	} {
-		if msg, level := refreshResult(tt.failed, tt.metrics); msg != tt.message || level != tt.level {
+		if msg, level := service.RefreshResult(tt.failed, tt.metrics); msg != tt.message || level != tt.level {
 			t.Errorf("%q %v (want %q %v)", msg, level, tt.message, tt.level)
 		}
 	}

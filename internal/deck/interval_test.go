@@ -1,10 +1,12 @@
 package deck
 
 import (
+	"kks/internal/ui/kit"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"kks/internal/service"
 )
 
 func TestIntervalSetting(t *testing.T) {
@@ -37,7 +39,7 @@ func TestSidebarMotion(t *testing.T) {
 		img := tt.Image()
 		for y := 55; y < 680; y++ {
 			pix := img.RGBAAt(160, y)
-			if pix.R == lightPal.active.R && pix.G == lightPal.active.G && pix.B == lightPal.active.B {
+			if pix.R == kit.LightPal.Active.R && pix.G == kit.LightPal.Active.G && pix.B == kit.LightPal.Active.B {
 				return y
 			}
 		}
@@ -82,7 +84,7 @@ func TestMixedSampleIntervals(t *testing.T) {
 	now := time.Now()
 	a.samples = nil
 	for _, age := range []time.Duration{16 * time.Minute, 10 * time.Minute, 5 * time.Minute, 30 * time.Second, 15 * time.Second, 0} {
-		a.pushSample(usageSample{At: now.Add(-age), CPU: .2, Mem: .3})
+		a.pushSample(service.UsageSample{At: now.Add(-age), CPU: .2, Mem: .3})
 	}
 	tt := ui.NewTester(a.view, 1100, 720)
 	if !tt.HasText("已采集 5 个点") {

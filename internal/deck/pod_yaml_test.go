@@ -29,7 +29,6 @@ type fakeApplyClient struct {
 
 func (f *fakeApplyClient) Config() k8s.Config               { return f.cfg }
 func (f *fakeApplyClient) Kubernetes() kubernetes.Interface { return f.client }
-func (f *fakeApplyClient) Close()                           {}
 func (f *fakeApplyClient) PodLogs(context.Context, string, string, k8s.PodLogsOptions) (io.ReadCloser, error) {
 	return io.NopCloser(strings.NewReader("")), nil
 }
@@ -231,7 +230,7 @@ func TestPodYAMLEditApplyFailurePreservesDraft(t *testing.T) {
 func TestPodYAMLEditDemoModeAllowsLocalCheckOnly(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	pod := a.pods[0]
+	pod := a.Pods[0]
 	a.router = ui.NewRouter("/pod/" + pod.Namespace + "/" + pod.Name)
 	a.detailTab = 1
 	tt := ui.NewTester(a.view, 1200, 800)
@@ -244,7 +243,7 @@ func TestPodYAMLEditDemoModeAllowsLocalCheckOnly(t *testing.T) {
 		t.Fatalf("点击检查规范失败：%v", err)
 	}
 	tt.Frame()
-	if !a.yamlEdit.checked || !tt.HasText("规范已通过") {
+	if a.yamlEdit.check.draft != a.yamlEdit.draft || !tt.HasText("规范已通过") {
 		t.Fatalf("演示模式下合法 YAML 应通过本地规范检查，errors=%v", a.yamlEdit.errors)
 	}
 	// 点击「应用」被禁用，不会弹确认框。
@@ -252,6 +251,11 @@ func TestPodYAMLEditDemoModeAllowsLocalCheckOnly(t *testing.T) {
 	tt.Frame()
 	if a.yamlEdit.confirm {
 		t.Fatal("演示模式不应弹出集群应用确认框")
+	}
+	a.yamlEdit.draft += "\n# 修改"
+	tt.Frame()
+	if a.yamlEdit.check.draft != "" || tt.HasText("规范已通过") {
+		t.Fatal("修改草稿后仍显示上一次校验结果")
 	}
 }
 
@@ -295,7 +299,7 @@ func TestPodYAMLEditLayoutAndTyping(t *testing.T) {
 	tt.Frame()
 	if a.yamlEdit.active && a.yamlEdit.key == "default/web" {
 		// 切回 YAML 面板触发不同 Pod 时的自动清理。
-		a.pods = append(a.pods, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "default"}})
+		a.Pods = append(a.Pods, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "default"}})
 		tt.Frame()
 		if a.yamlEdit.active {
 			t.Fatal("切换到其他 Pod 后应重置旧 Pod 的 YAML 编辑态")

@@ -40,7 +40,7 @@ func TestPodTrafficScope(t *testing.T) {
 }
 
 func TestPodTerminalLifecycle(t *testing.T) {
-	if _, err := OpenPodTerminal(NewMock(), &core.Pod{}, "app", "/bin/sh", false, nil); err == nil {
+	if _, err := OpenPodTerminal(NewMockCluster("mock-cluster"), &core.Pod{}, "app", "/bin/sh", false, nil); err == nil {
 		t.Fatal("演示集群不应启动终端")
 	}
 	ctx, cancel := context.WithCancel(t.Context())

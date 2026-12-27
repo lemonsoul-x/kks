@@ -11,7 +11,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	corev1 "k8s.io/api/core/v1"
 
+	"kks/internal/domain"
 	"kks/internal/k8s"
+	"kks/internal/ui/kit"
 )
 
 func TestPodInsightTabs(t *testing.T) {
@@ -54,9 +56,9 @@ func TestPodInsightTabs(t *testing.T) {
 func TestPodMissingStatus(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	pod := &a.pods[0]
+	pod := &a.Pods[0]
 	pod.Status.ContainerStatuses = nil
-	a.router = ui.NewRouter("/pod/" + podKey(pod))
+	a.router = ui.NewRouter("/pod/" + domain.PodKey(pod))
 	tt := ui.NewTester(a.view, 900, 650)
 	if !tt.HasText(pod.Spec.Containers[0].Image) || !tt.HasText("等待上报") {
 		t.Fatal(tt.Texts())
@@ -67,9 +69,9 @@ func TestPodMissingStatus(t *testing.T) {
 func TestPodTrendIdentity(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	for i := range a.pods {
-		pod := &a.pods[i]
-		key := podKey(pod)
+	for i := range a.Pods {
+		pod := &a.Pods[i]
+		key := domain.PodKey(pod)
 		if len(a.trends[key]) == 0 {
 			continue
 		}
@@ -95,9 +97,9 @@ func TestPodDetailCardAlignment(t *testing.T) {
 	a.ensurePods(nil)
 	// 给第一个运行中的 Pod 补一个已完成的 init 容器，构造「1 按钮 + 2 按钮」多容器场景。
 	var target *corev1.Pod
-	for i := range a.pods {
-		if a.pods[i].Name == "api-gateway-7d9f8c5b6d-4xh2q" {
-			target = &a.pods[i]
+	for i := range a.Pods {
+		if a.Pods[i].Name == "api-gateway-7d9f8c5b6d-4xh2q" {
+			target = &a.Pods[i]
 			break
 		}
 	}
@@ -123,7 +125,7 @@ func TestPodDetailCardAlignment(t *testing.T) {
 
 	// 收起侧边栏文字，避免 tt.Find 命中侧栏中的「资源」「节点」「命名空间」。
 	a.sidebarCollapsed = true
-	a.router = ui.NewRouter("/pod/" + podKey(target))
+	a.router = ui.NewRouter("/pod/" + domain.PodKey(target))
 	tt := ui.NewTester(a.view, 1440, 1200)
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -213,9 +215,9 @@ func TestPodAllContainersLogs(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
 	var target *corev1.Pod
-	for i := range a.pods {
-		if a.pods[i].Name == "api-gateway-7d9f8c5b6d-4xh2q" {
-			target = &a.pods[i]
+	for i := range a.Pods {
+		if a.Pods[i].Name == "api-gateway-7d9f8c5b6d-4xh2q" {
+			target = &a.Pods[i]
 			break
 		}
 	}
@@ -242,7 +244,7 @@ func TestPodAllContainersLogs(t *testing.T) {
 		},
 	}
 
-	a.router = ui.NewRouter("/pod/" + podKey(target))
+	a.router = ui.NewRouter("/pod/" + domain.PodKey(target))
 	a.detailTab = 2
 	tt := ui.NewTester(a.view, 1280, 800)
 	tt.Advance(time.Second)
@@ -274,7 +276,7 @@ func TestPodAllContainersLogs(t *testing.T) {
 	a.logLevel = 0
 
 	// 复制格式化应带 [容器名] 前缀。
-	copied := formatLogsForCopy([]string{"init\t[10:33:40.100] hello"}, true)
+	copied := kit.FormatLogsForCopy([]string{"init\t[10:33:40.100] hello"}, true)
 	if copied != "[init] [10:33:40.100] hello" {
 		t.Errorf("汇总复制格式异常：%q", copied)
 	}

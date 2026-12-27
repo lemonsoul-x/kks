@@ -2,6 +2,7 @@ package deck
 
 import (
 	"github.com/egoist/mygo/ui"
+	"kks/internal/ui/kit"
 	"runtime"
 	"testing"
 	"time"
@@ -11,7 +12,7 @@ func TestMenuBar(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
 	tt := ui.NewTester(a.newMenuView(), 380, 440)
-	if !tt.HasText(a.pods[0].Name) {
+	if !tt.HasText(a.Pods[0].Name) {
 		t.Fatal(tt.Texts())
 	}
 	for _, tab := range []string{"节点", "事件", "需关注", "Pod"} {
@@ -21,7 +22,7 @@ func TestMenuBar(t *testing.T) {
 		tt.Frame()
 		switch tab {
 		case "节点":
-			if !tt.HasText(a.nodes[0].Name) {
+			if !tt.HasText(a.Nodes[0].Name) {
 				t.Fatal(tt.Texts())
 			}
 		case "事件":
@@ -29,19 +30,19 @@ func TestMenuBar(t *testing.T) {
 				t.Fatal(tt.Texts())
 			}
 		case "需关注":
-			if !tt.HasText(a.problems(&lightPal)[0].name) {
+			if !tt.HasText(a.problems(&kit.LightPal)[0].name) {
 				t.Fatal(tt.Texts())
 			}
 		}
 	}
-	pod := a.pods[0]
+	pod := a.Pods[0]
 	if err := tt.Click(pod.Name); err != nil {
 		t.Fatal(err)
 	}
 	if a.router.Path() != "/pod/"+pod.Namespace+"/"+pod.Name {
 		t.Fatal(a.router.Path())
 	}
-	a.pods = nil
+	a.Pods = nil
 	tt.Frame()
 	if !tt.HasText("暂无 Pod") {
 		t.Fatal(tt.Texts())
@@ -69,12 +70,12 @@ func TestMenuScope(t *testing.T) {
 	a.overviewNamespace = "missing"
 	for _, tab := range []int{0, 2} {
 		a.panel.tab = tab
-		if n, _ := a.menuRows(&lightPal); n != 0 {
+		if n, _ := a.menuRows(&kit.LightPal); n != 0 {
 			t.Fatal("命名空间过滤无效", tab, n)
 		}
 	}
 	a.panel.tab = 1
-	if n, _ := a.menuRows(&lightPal); n != len(a.nodes) {
+	if n, _ := a.menuRows(&kit.LightPal); n != len(a.Nodes) {
 		t.Fatal("节点应在集群范围展示")
 	}
 }
@@ -83,7 +84,7 @@ func TestMenuRowHover(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
 	tt := ui.NewTester(a.newMenuView(), 380, 440)
-	_, row := a.menuRows(&lightPal)
+	_, row := a.menuRows(&kit.LightPal)
 	item := row(0)
 	for _, label := range []string{item.name, item.note} {
 		r, ok := tt.Find(label)
@@ -159,9 +160,9 @@ func TestMenuBarMonochrome(t *testing.T) {
 func TestMenuReopenWithTwoPods(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	pods := a.pods[:2]
+	pods := a.Pods[:2]
 	for range 3 {
-		a.pods = pods
+		a.Pods = pods
 		tt := ui.NewTester(a.newMenuView(), 380, 440)
 		for _, tab := range []string{"节点", "事件", "需关注", "Pod"} {
 			if err := tt.Click(tab); err != nil {
@@ -169,9 +170,9 @@ func TestMenuReopenWithTwoPods(t *testing.T) {
 			}
 			tt.Frame()
 		}
-		a.pods = nil
+		a.Pods = nil
 		tt.Frame()
-		a.pods = pods
+		a.Pods = pods
 		tt.Frame()
 		if !tt.HasText(pods[1].Name) {
 			t.Fatal(tt.Texts())

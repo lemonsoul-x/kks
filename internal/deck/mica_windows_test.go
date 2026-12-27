@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"kks/internal/ui/kit"
 	"testing"
 	"time"
 
@@ -9,7 +10,7 @@ import (
 )
 
 func TestMicaWorkspace(t *testing.T) {
-	if windowMaterial() != mygo.VibrancyMica {
+	if kit.WindowMaterial() != mygo.VibrancyMica {
 		t.Fatal("Windows 应使用云母材质")
 	}
 	a := newApp()

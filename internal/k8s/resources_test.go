@@ -12,20 +12,11 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-// coerceToRuntime 将对象列表转换为 runtime.Object 切片，供 fake client 使用。
-func coerceToRuntime(objs ...interface{}) []runtime.Object {
-	out := make([]runtime.Object, 0, len(objs))
-	for _, o := range objs {
-		out = append(out, o.(runtime.Object))
-	}
-	return out
-}
-
 // fakeCluster 构造一个内嵌 fake client 的 ClusterClient，供只读查询测试。
-func fakeCluster(objs ...interface{}) ClusterClient {
+func fakeCluster(objs ...runtime.Object) ClusterClient {
 	return &clusterClient{
 		cfg:    Config{Name: "test", Host: "https://fake", Namespace: "default"},
-		client: fake.NewClientset(coerceToRuntime(objs...)...),
+		client: fake.NewClientset(objs...),
 	}
 }
 
@@ -107,5 +98,21 @@ func TestPodYAML(t *testing.T) {
 	}
 	if !strings.Contains(y, "name: web") {
 		t.Errorf("YAML 应包含 pod 名，实际: %q", y)
+	}
+}
+
+func TestServiceEndpointFallback(t *testing.T) {
+	ref := &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "web"}
+	cc := fakeCluster(&corev1.Endpoints{
+		ObjectMeta: metav1.ObjectMeta{Name: "svc", Namespace: "default"},
+		Subsets: []corev1.EndpointSubset{{
+			NotReadyAddresses: []corev1.EndpointAddress{{IP: "10.0.0.2", TargetRef: ref}},
+			Ports:             []corev1.EndpointPort{{Port: 8080}},
+		}},
+	})
+	got, err := ListServiceEndpoints(t.Context(), cc, "default", "svc")
+	want := ServiceEndpoint{Address: "10.0.0.2", Port: 8080, TargetKind: "Pod", TargetNS: "default", TargetName: "web"}
+	if err != nil || len(got) != 1 || got[0] != want {
+		t.Fatalf("旧版端点回退失败：%+v，%v", got, err)
 	}
 }

@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"kks/internal/ui/kit"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func TestSearchMotion(t *testing.T) {
 		}
 		opening := bounds(100 * time.Millisecond)
 		end := bounds(time.Second)
-		if end.X != (width-480)/2 || end.W != 480 || start.W != 290 || start.H != filterHeight {
+		if end.X != (width-480)/2 || end.W != 480 || start.W != 290 || start.H != kit.FilterHeight {
 			t.Fatalf("搜索框位置或尺寸异常：%v → %v", start, end)
 		}
 		tt.Key(0, ui.KeyEscape)

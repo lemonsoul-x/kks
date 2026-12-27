@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -33,16 +34,20 @@ func listPages[L interface{ GetContinue() string }](ctx context.Context, fetch f
 	}
 }
 
-// ListPods 列出指定命名空间的 Pod（ns 为空则全命名空间）。
-func ListPods(ctx context.Context, c ClusterClient, ns string) (*corev1.PodList, error) {
-	out := &corev1.PodList{}
-	err := listPages(ctx, c.Kubernetes().CoreV1().Pods(ns).List, func(page *corev1.PodList) {
-		out.Items = append(out.Items, page.Items...)
-	})
+func collectPages[L interface{ GetContinue() string }](ctx context.Context, fetch func(context.Context, metav1.ListOptions) (L, error), out L, appendPage func(L, L)) (L, error) {
+	err := listPages(ctx, fetch, func(page L) { appendPage(out, page) })
 	if err != nil {
-		return nil, err
+		var zero L
+		return zero, err
 	}
 	return out, nil
+}
+
+// ListPods 列出指定命名空间的 Pod（ns 为空则全命名空间）。
+func ListPods(ctx context.Context, c ClusterClient, ns string) (*corev1.PodList, error) {
+	return collectPages(ctx, c.Kubernetes().CoreV1().Pods(ns).List, &corev1.PodList{}, func(out, page *corev1.PodList) {
+		out.Items = append(out.Items, page.Items...)
+	})
 }
 
 // GetPod 获取单个 Pod 详情。
@@ -52,63 +57,23 @@ func GetPod(ctx context.Context, c ClusterClient, ns, name string) (*corev1.Pod,
 
 // ListNodes 列出所有节点。
 func ListNodes(ctx context.Context, c ClusterClient) (*corev1.NodeList, error) {
-	out := &corev1.NodeList{}
-	err := listPages(ctx, c.Kubernetes().CoreV1().Nodes().List, func(page *corev1.NodeList) {
+	return collectPages(ctx, c.Kubernetes().CoreV1().Nodes().List, &corev1.NodeList{}, func(out, page *corev1.NodeList) {
 		out.Items = append(out.Items, page.Items...)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // ListNamespaces 列出所有命名空间。
 func ListNamespaces(ctx context.Context, c ClusterClient) (*corev1.NamespaceList, error) {
-	out := &corev1.NamespaceList{}
-	err := listPages(ctx, c.Kubernetes().CoreV1().Namespaces().List, func(page *corev1.NamespaceList) {
+	return collectPages(ctx, c.Kubernetes().CoreV1().Namespaces().List, &corev1.NamespaceList{}, func(out, page *corev1.NamespaceList) {
 		out.Items = append(out.Items, page.Items...)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ListServices 列出指定命名空间的 Service。
-func ListServices(ctx context.Context, c ClusterClient, ns string) (*corev1.ServiceList, error) {
-	out := &corev1.ServiceList{}
-	err := listPages(ctx, c.Kubernetes().CoreV1().Services(ns).List, func(page *corev1.ServiceList) {
-		out.Items = append(out.Items, page.Items...)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // ListDeploymentDetails 列出指定命名空间的 Deployment 及其状态。
 func ListDeploymentDetails(ctx context.Context, c ClusterClient, ns string) (*appsv1.DeploymentList, error) {
-	out := &appsv1.DeploymentList{}
-	err := listPages(ctx, c.Kubernetes().AppsV1().Deployments(ns).List, func(page *appsv1.DeploymentList) {
+	return collectPages(ctx, c.Kubernetes().AppsV1().Deployments(ns).List, &appsv1.DeploymentList{}, func(out, page *appsv1.DeploymentList) {
 		out.Items = append(out.Items, page.Items...)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ListDeployments 列出指定命名空间的 Deployment。
-func ListDeployments(ctx context.Context, c ClusterClient, ns string) ([]string, error) {
-	dl, err := ListDeploymentDetails(ctx, c, ns)
-	if err != nil {
-		return nil, fmt.Errorf(i18n.T("列出 deployment: %w"), err)
-	}
-	names := make([]string, 0, len(dl.Items))
-	for _, d := range dl.Items {
-		names = append(names, d.Name)
-	}
-	return names, nil
 }
 
 // ListEvents 列出指定命名空间的事件（按时间降序）。
@@ -121,9 +86,7 @@ func ListEvents(ctx context.Context, c ClusterClient, ns string) (*corev1.EventL
 		return nil, fmt.Errorf(i18n.T("列出事件: %w"), err)
 	}
 	// Events 默认按时间升序，反转为降序便于「最近优先」展示。
-	for i, j := 0, len(el.Items)-1; i < j; i, j = i+1, j-1 {
-		el.Items[i], el.Items[j] = el.Items[j], el.Items[i]
-	}
+	slices.Reverse(el.Items)
 	return el, nil
 }
 
@@ -145,7 +108,7 @@ type PodLogsOptions struct {
 
 // PodLogs 读取 Pod 日志流，返回的 io.ReadCloser 由调用方负责 Close。
 // 仅支持流式读取，不一次性加载全部（避免大日志撑爆内存）。
-func PodLogs(ctx context.Context, c ClusterClient, ns, pod string, opts PodLogsOptions) (io.ReadCloser, error) {
+func (c *clusterClient) PodLogs(ctx context.Context, ns, pod string, opts PodLogsOptions) (io.ReadCloser, error) {
 	req := c.Kubernetes().CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{
 		Container:    opts.Container,
 		TailLines:    opts.TailLines,
@@ -174,15 +137,21 @@ func DeleteNamespace(ctx context.Context, c ClusterClient, name string) error {
 
 // ServiceEndpoint 描述 Service 背后的单个端点目标。
 type ServiceEndpoint struct {
-	Address    string
-	Port       int32
-	PortName   string
-	Protocol   string
-	Ready      bool
-	TargetKind string
-	TargetNS   string
-	TargetName string
-	NodeName   string
+	Address                                    string
+	Port                                       int32
+	Ready                                      bool
+	TargetKind, TargetNS, TargetName, NodeName string
+}
+
+func endpoint(addr string, ready bool, node *string, ref *corev1.ObjectReference) ServiceEndpoint {
+	e := ServiceEndpoint{Address: addr, Ready: ready}
+	if node != nil {
+		e.NodeName = *node
+	}
+	if ref != nil {
+		e.TargetKind, e.TargetNS, e.TargetName = ref.Kind, ref.Namespace, ref.Name
+	}
+	return e
 }
 
 // ListServiceEndpoints 查询 Service 对应的后端地址（优先读取 EndpointSlice，回退至 Endpoints）。
@@ -199,38 +168,14 @@ func ListServiceEndpoints(ctx context.Context, c ClusterClient, ns, serviceName 
 			}
 			for _, ep := range sl.Endpoints {
 				ready := ep.Conditions.Ready == nil || *ep.Conditions.Ready
-				node := ""
-				if ep.NodeName != nil {
-					node = *ep.NodeName
-				}
-				var kind, tns, tname string
-				if ep.TargetRef != nil {
-					kind, tns, tname = ep.TargetRef.Kind, ep.TargetRef.Namespace, ep.TargetRef.Name
-				}
 				for _, addr := range ep.Addresses {
+					base := endpoint(addr, ready, ep.NodeName, ep.TargetRef)
 					for _, p := range ports {
-						var port int32
-						var pname, proto string
+						item := base
 						if p.Port != nil {
-							port = *p.Port
+							item.Port = *p.Port
 						}
-						if p.Name != nil {
-							pname = *p.Name
-						}
-						if p.Protocol != nil {
-							proto = string(*p.Protocol)
-						}
-						out = append(out, ServiceEndpoint{
-							Address:    addr,
-							Port:       port,
-							PortName:   pname,
-							Protocol:   proto,
-							Ready:      ready,
-							TargetKind: kind,
-							TargetNS:   tns,
-							TargetName: tname,
-							NodeName:   node,
-						})
+						out = append(out, item)
 					}
 				}
 			}
@@ -252,26 +197,10 @@ func ListServiceEndpoints(ctx context.Context, c ClusterClient, ns, serviceName 
 			ports = []corev1.EndpointPort{{}}
 		}
 		for _, a := range addrs {
-			node := ""
-			if a.NodeName != nil {
-				node = *a.NodeName
-			}
-			var kind, tns, tname string
-			if a.TargetRef != nil {
-				kind, tns, tname = a.TargetRef.Kind, a.TargetRef.Namespace, a.TargetRef.Name
-			}
+			item := endpoint(a.IP, ready, a.NodeName, a.TargetRef)
 			for _, p := range ports {
-				out = append(out, ServiceEndpoint{
-					Address:    a.IP,
-					Port:       p.Port,
-					PortName:   p.Name,
-					Protocol:   string(p.Protocol),
-					Ready:      ready,
-					TargetKind: kind,
-					TargetNS:   tns,
-					TargetName: tname,
-					NodeName:   node,
-				})
+				item.Port = p.Port
+				out = append(out, item)
 			}
 		}
 	}

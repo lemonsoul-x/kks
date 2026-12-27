@@ -16,14 +16,18 @@
 - **打包：** `go run github.com/egoist/mygo/cmd/mygo build -platform darwin/arm64`
   Windows 包在 macOS 上直接交叉编译：`… -platform windows/amd64`，产物在 `build/`（exe 已嵌入图标/清单/版本信息；安装包需本机装 NSIS/makensis）。不改 `mygo.json` 的话 identifier 是模板默认值，外发前要改。
 
-## 目录结构
+## 目录结构与分层约束
+
+项目按单向依赖分层，测试文件与被测代码同包同目录：
 
 - `main.go` — 6 行入口，只调 `deck.Run()`。
-- `internal/deck/` — 应用本体与全部测试。Go 要求 `_test.go` 与被测代码同包同目录，所以测试不单独放 `tests/` 文件夹。
-  - `deck.go` — 窗口、路由、全部页面与 UI 小件（约 2000 行，单文件是有意的）
-  - `deck_test.go` — 逻辑与交互测试
-  - `screenshot_test.go` — 截图输出
-- `internal/k8s/` — 集群数据层。`client.go`（kubeconfig 加载）、`manager.go`（多集群 context 切换）、`resources.go`（List 类 API）、`mock.go`（无真实集群时的演示数据，UI 无感知）。
+- `internal/k8s/` — 集群基础设施层。`client.go`（kubeconfig 加载）、`manager.go`（多集群 context 切换）、`resources.go`（List/Watch/Exec/Forward 类 API）、`mock.go`（无真实集群时的演示数据，UI 无感知）。**严禁引入 UI/mygo**。
+- `internal/domain/` — 纯 K8s 领域计算层（Pod/节点状态、排序筛选、资源汇总、事件排序、通用资源目录、多路日志解析与归并）。**严禁引入 UI/mygo**。
+- `internal/service/` — 业务服务层（资源快照与 Watch 合流、健康巡检与告警、指标采集与磁盘缓存、拓扑图构建、端口转发状态机、kubeconfig 自动发现、操作审计、多容器及多 Pod 日志拉取）。**严禁引入 UI/mygo**。
+- `internal/i18n/` — 国际化文案表。
+- `internal/ui/kit/` — 纯 UI 设计系统与可复用组件库（主题调色板、动效、内嵌图标/字体、基础控件、表格、卡片、弹窗、事件面板、YAML 查看/编辑器与 Diff 弹窗）。**严禁引入 `internal/k8s` / `domain` / `service` / `deck`**。
+- `internal/ui/pages/` — 独立页面视图层（Props 驱动，可脱离主窗口单独测试，含概览、节点列表与详情、命名空间、工作负载列表、事件、Pod 详情卡片、集群、端口转发、欢迎页）。**严禁反向引入 `internal/deck`**。
+- `internal/deck/` — Application Shell（窗口生命周期、路由、快捷键、菜单栏托盘、服务装配，以及搜索面板、通用资源目录、拓扑画布、Pod 日志/终端等重交互视图与集成/截图测试）。
 - `mygo.json` — mygo 应用配置；`resources/` — 图标等资源。
 
 ## 技术栈硬约束
@@ -36,8 +40,8 @@
 
 - 左侧可折叠侧边栏 + 54pt 标题栏 + 32pt 底部状态栏（⌘1–4 切换核心页，⌘\ 折叠侧边栏，⌘K 聚焦搜索，Esc 从详情页/需关注页返回）。
 - 纸墨配色 + 单一强调色（青柠）；卡片使用 11pt 圆角与 `hair2` 轻描边，区块靠 1px 发丝线分隔；状态色只出现在小圆点、标签与告警提示上。
-- 全应用主内容区左右边距统一为 `20pt`（`pageListInset`），保证页头、页签、卡片与表格左边缘严丝合缝对齐。
-- 改 UI 先复用 `deck.go` 里的现成小件：`kicker` / `pageHead` / `btn` / `iconBtn` / `tag` / `seg` / `slideTabs` / `dropDown` / `dot`，不要新造风格。
+- 全应用主内容区左右边距统一为 `20pt`（`kit.PageListInset`），保证页头、页签、卡片与表格左边缘严丝合缝对齐。
+- 改 UI 先复用 `internal/ui/kit` 里的现成组件：`kit.Kicker` / `kit.PageHead` / `kit.Btn` / `kit.IconBtn` / `kit.Tag` / `kit.Seg` / `kit.SlideTabs` / `kit.DropDown` / `kit.Dot` / `kit.Table` / `kit.EventPanel` / `kit.YAMLEditorPanel`，不要新造风格。
 
 ## k8s 语义
 

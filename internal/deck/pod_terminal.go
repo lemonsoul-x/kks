@@ -8,8 +8,10 @@ import (
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kks/internal/domain"
 	"kks/internal/i18n"
 	"kks/internal/k8s"
+	"kks/internal/ui/kit"
 )
 
 type podShell struct {
@@ -29,7 +31,7 @@ func (s *podShell) close() {
 func (a *app) connectShell(pod *core.Pod) {
 	s := &a.shell
 	s.message = ""
-	key := podKey(pod)
+	key := domain.PodKey(pod)
 	container := s.container
 	action := "容器终端"
 	if s.mode == 1 {
@@ -63,11 +65,11 @@ func (a *app) connectShell(pod *core.Pod) {
 	a.recordAudit(key, "发起"+action+" · "+container, nil)
 }
 
-func (a *app) podTerminal(c *ui.Context, p *pal, pod *core.Pod) {
+func (a *app) podTerminal(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 	s := &a.shell
-	if s.key != podKey(pod) || s.uid != pod.UID {
+	if s.key != domain.PodKey(pod) || s.uid != pod.UID {
 		s.close()
-		*s = podShell{key: podKey(pod), uid: pod.UID, command: "/bin/sh", container: s.container}
+		*s = podShell{key: domain.PodKey(pod), uid: pod.UID, command: "/bin/sh", container: s.container}
 	}
 	var names []string
 	for _, group := range [][]core.ContainerStatus{pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses, pod.Status.EphemeralContainerStatuses} {
@@ -82,12 +84,12 @@ func (a *app) podTerminal(c *ui.Context, p *pal, pod *core.Pod) {
 	}
 	ui.Row(c).Wrap().AlignItems(ui.Center).Gap(10).Padding(12, 16).Children(func() {
 		if s.term != nil {
-			ui.Text(c, s.container).TextColor(p.ink).FontSize(13).Grow(1).SingleLine()
+			ui.Text(c, s.container).TextColor(p.Ink).FontSize(13).Grow(1).SingleLine()
 			label := i18n.T("断开连接")
 			if s.message != "" {
 				label = i18n.T("返回连接设置")
 			}
-			btn(c, p, label).OnClick(func() {
+			kit.Btn(c, p, label).OnClick(func() {
 				if s.message == "" {
 					a.recordAudit(s.key, "断开终端 · "+s.container, nil)
 				}
@@ -99,15 +101,15 @@ func (a *app) podTerminal(c *ui.Context, p *pal, pod *core.Pod) {
 		if len(names) == 0 {
 			return
 		}
-		dropDown(c, p, &s.container, names, i18n.T("目标容器"))
-		seg(c, p, &s.mode, i18n.T("新建终端"), i18n.T("附加进程"))
+		kit.DropDown(c, p, &s.container, names, i18n.T("目标容器"))
+		kit.Seg(c, p, &s.mode, i18n.T("新建终端"), i18n.T("附加进程"))
 		if s.mode == 0 {
-			dropDown(c, p, &s.command, []string{"/bin/sh", "/bin/bash", "/bin/ash", "/bin/zsh"}, i18n.T("命令解释器"))
+			kit.DropDown(c, p, &s.command, []string{"/bin/sh", "/bin/bash", "/bin/ash", "/bin/zsh"}, i18n.T("命令解释器"))
 		}
-		primaryBtn(c, p, i18n.T("连接")).Disabled(a.demoMetrics() || pod.DeletionTimestamp != nil).OnClick(func() { a.connectShell(pod) })
+		kit.PrimaryBtn(c, p, i18n.T("连接")).Disabled(a.demoMetrics() || pod.DeletionTimestamp != nil).OnClick(func() { a.connectShell(pod) })
 	})
 	if s.message != "" {
-		ui.Text(c, s.message).FontSize(12).TextColor(p.ink2).MaxLines(3).Tooltip(s.message).Margin(0, 16, 8, 16)
+		ui.Text(c, s.message).FontSize(12).TextColor(p.Ink2).MaxLines(3).Tooltip(s.message).Margin(0, 16, 8, 16)
 	}
 	if s.term != nil {
 		theme := terminalTheme(p)
@@ -125,5 +127,5 @@ func (a *app) podTerminal(c *ui.Context, p *pal, pod *core.Pod) {
 	if a.demoMetrics() {
 		note = i18n.T("演示集群不支持终端连接")
 	}
-	panelNote(c, p, note, p.mute)
+	kit.PanelNote(c, p, note, p.Mute)
 }

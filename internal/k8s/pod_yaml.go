@@ -52,25 +52,7 @@ var kubectlRunner = runKubectlCommand
 // 保留 apiVersion、kind、metadata、spec，便于编辑与 kubectl apply。
 // 若原文不是合法 YAML 映射则原样返回。
 func EditablePodYAML(raw string) string {
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil || doc == nil {
-		return raw
-	}
-	if _, ok := doc["apiVersion"]; !ok {
-		doc["apiVersion"] = "v1"
-	}
-	if _, ok := doc["kind"]; !ok {
-		doc["kind"] = "Pod"
-	}
-	delete(doc, "status")
-	if meta, ok := doc["metadata"].(map[string]any); ok {
-		delete(meta, "managedFields")
-	}
-	out, err := yaml.Marshal(doc)
-	if err != nil {
-		return raw
-	}
-	return string(out)
+	return editableYAML(raw, true)
 }
 
 // ValidatePodYAML 对编辑后的 Pod YAML 执行本地规范检查：

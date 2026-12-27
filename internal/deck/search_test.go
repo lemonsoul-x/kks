@@ -63,8 +63,8 @@ func TestSearchExpand(t *testing.T) {
 	if s.rows[s.index].title != "node-04" {
 		t.Fatal(s.rows, s.index)
 	}
-	a.nodes = a.nodes[1:]
-	a.observedAt = time.Now()
+	a.Nodes = a.Nodes[1:]
+	a.ObservedAt = time.Now()
 	a.searchResults()
 	if s.rows[s.index].title != "node-04" {
 		t.Fatal("更新后选中项丢失")
@@ -73,10 +73,10 @@ func TestSearchExpand(t *testing.T) {
 
 func BenchmarkSearchPods(b *testing.B) {
 	a := &app{}
-	a.pods = make([]corev1.Pod, 10000)
-	for i := range a.pods {
-		a.pods[i].Name = fmt.Sprintf("api-gateway-xyz-%d", i)
-		a.pods[i].Namespace = "default"
+	a.Pods = make([]corev1.Pod, 10000)
+	for i := range a.Pods {
+		a.Pods[i].Name = fmt.Sprintf("api-gateway-xyz-%d", i)
+		a.Pods[i].Namespace = "default"
 	}
 	a.showSearch()
 	a.palette.query = "gateway"

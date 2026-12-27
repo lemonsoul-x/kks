@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"kks/internal/i18n"
+	"kks/internal/service"
 )
 
 // macOS 可能接受投递请求却不展示横幅，须单独读取授权状态。
@@ -22,7 +23,7 @@ func (a *app) checkNotificationPermission(test bool) {
 		a.win.Update(func() {
 			previous := a.notifications.permission
 			a.notifications.permission = hint
-			if hint != "" && (test || previous != hint && a.notifications.mode != notifyOff) {
+			if hint != "" && (test || previous != hint && a.notifications.mode != service.NotifyOff) {
 				a.notice = hint
 			} else if test && hint == "" {
 				a.notice = i18n.T("测试通知已提交给系统")

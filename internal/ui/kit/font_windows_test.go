@@ -1,4 +1,4 @@
-package deck
+package kit
 
 import (
 	"strings"
@@ -8,14 +8,14 @@ import (
 )
 
 func TestWindowsFonts(t *testing.T) {
-	if !strings.Contains(interfaceFont, "Noto Sans SC") || !strings.Contains(codeFont, "Noto Sans SC") {
-		t.Fatalf("Windows 界面与代码字体应包含嵌入的 Noto Sans SC：interface=%q code=%q", interfaceFont, codeFont)
+	if !strings.Contains(InterfaceFont, "Noto Sans SC") || !strings.Contains(CodeFont, "Noto Sans SC") {
+		t.Fatalf("Windows 界面与代码字体应包含嵌入的 Noto Sans SC：interface=%q code=%q", InterfaceFont, CodeFont)
 	}
 	const sample = "KKS 0123456789 iiiWWW"
 	var family string
 	tt := ui.NewTester(func(c *ui.Context) {
 		root := ui.Column(c).Fill().AlignItems(ui.Start)
-		applyTheme(c, &lightPal)
+		ApplyTheme(c, &LightPal)
 		root.Children(func() {
 			label := ui.Text(c, sample).FontSize(24)
 			if family != "" {
@@ -37,17 +37,16 @@ func TestWindowsFonts(t *testing.T) {
 	if inter == system || actual != inter {
 		t.Fatalf("界面文字宽度 %.2f，Inter %.2f，系统默认 %.2f", actual, inter, system)
 	}
-	if mono := width(codeFont); mono != width("JetBrains Mono") || mono == width("monospace") || mono == system {
+	if mono := width(CodeFont); mono != width("JetBrains Mono") || mono == width("monospace") || mono == system {
 		t.Fatalf("代码字体未生效，文字宽度 %.2f", mono)
 	}
 
-	// 验证中文文本正常渲染且 600 字重比 400 字重具有更高的像素覆盖率（未卡在单字重）。
 	const han = "集群概览容器状态"
 	inkCoverage := func(weight int) int {
 		t.Helper()
 		ht := ui.NewTester(func(c *ui.Context) {
 			root := ui.Column(c).Fill().Background(ui.Hex("#ffffff")).AlignItems(ui.Start)
-			applyTheme(c, &lightPal)
+			ApplyTheme(c, &LightPal)
 			root.Children(func() {
 				ui.Text(c, han).FontSize(24).FontWeight(weight).TextColor(ui.Hex("#000000"))
 			})

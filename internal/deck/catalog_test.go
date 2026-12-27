@@ -7,14 +7,16 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"kks/internal/domain"
+	"kks/internal/service"
 )
 
 func TestResourcePages(t *testing.T) {
-	for route, page := range catalogPages {
-		t.Run(page.title, func(t *testing.T) {
+	for route, page := range domain.CatalogPages {
+		t.Run(page.Title, func(t *testing.T) {
 			a := newApp()
 			tt := ui.NewTester(a.view, 1440, 900)
-			if err := tt.Click(page.title); err != nil {
+			if err := tt.Click(page.Title); err != nil {
 				t.Fatal(err)
 			}
 			tt.Advance(time.Second)
@@ -22,7 +24,7 @@ func TestResourcePages(t *testing.T) {
 			if a.router.Path() != route || a.browser == nil {
 				t.Fatal(route)
 			}
-			for _, k := range page.kinds {
+			for _, k := range page.Kinds {
 				a.loadBrowser(route, k, "", "")
 				tt.Frame()
 				b := a.browser
@@ -30,10 +32,10 @@ func TestResourcePages(t *testing.T) {
 					t.Fatal(k.Name, b.err)
 				}
 				r := b.rows[0]
-				if !tt.HasText(r.name) {
+				if !tt.HasText(r.Name) {
 					t.Fatal(tt.Texts())
 				}
-				if err := tt.Click("查看 " + r.obj.GetNamespace() + "/" + r.obj.GetName()); err != nil {
+				if err := tt.Click("查看 " + r.Obj.GetNamespace() + "/" + r.Obj.GetName()); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
@@ -94,17 +96,17 @@ func TestForwardPage(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	for _, v := range []string{"", "-1", "0", "65536", "1abc"} {
-		if parsePort(v) != 0 {
+		if service.ParsePort(v) != 0 {
 			t.Fatal(v)
 		}
 	}
-	if parsePort("65535") != 65535 {
+	if service.ParsePort("65535") != 65535 {
 		t.Fatal("端口上限错误")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.forwards.sessions = []*forwardSession{{local: 8080, cancel: cancel}}
+	a.forwards.Sessions = []*service.ForwardSession{{Local: 8080, Cancel: cancel}}
 	a.switchCluster("dev")
-	if ctx.Err() == nil || len(a.forwards.sessions) != 0 {
+	if ctx.Err() == nil || len(a.forwards.Sessions) != 0 {
 		t.Fatal("切换集群未停止转发")
 	}
 }
@@ -122,7 +124,7 @@ func TestLongResourceTitle(t *testing.T) {
 	a.openPage("/custom")
 	tt := ui.NewTester(a.view, 900, 600)
 	row := a.browser.rows[0]
-	row.name = strings.Repeat("name.", 35) + "example"
+	row.Name = strings.Repeat("name.", 35) + "example"
 	a.browser.selected = &row
 	tt.Frame()
 	for _, label := range []string{"查看实例", "返回列表"} {

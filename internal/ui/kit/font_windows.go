@@ -1,4 +1,4 @@
-package deck
+package kit
 
 import (
 	_ "embed"
@@ -29,8 +29,8 @@ func init() {
 		chinese += ", Microsoft YaHei"
 	}
 
-	interfaceFont = registerFont(interVariable, "Inter Variable", "system-ui") + ", " + chinese
-	codeFont = registerFont(jetBrainsMono, "JetBrains Mono", codeFont) + ", " + chinese
+	InterfaceFont = registerFont(interVariable, "Inter Variable", "system-ui") + ", " + chinese
+	CodeFont = registerFont(jetBrainsMono, "JetBrains Mono", CodeFont) + ", " + chinese
 }
 
 func registerFont(data []byte, family, fallback string) string {

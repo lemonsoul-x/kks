@@ -42,17 +42,28 @@ func (m ManifestApplyItem) Summary() string {
 
 // EditableResourceYAML 清理任意资源 YAML 中的只读噪声字段（status 与 metadata.managedFields）。
 func EditableResourceYAML(raw string) string {
+	return editableYAML(raw, false)
+}
+
+func editableYAML(raw string, pod bool) string {
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil || doc == nil {
 		return raw
 	}
 	delete(doc, "status")
-	if m, ok := doc["metadata"].(map[string]any); ok {
-		delete(m, "managedFields")
-		delete(m, "resourceVersion")
-		delete(m, "uid")
-		delete(m, "generation")
-		delete(m, "creationTimestamp")
+	meta, _ := doc["metadata"].(map[string]any)
+	delete(meta, "managedFields")
+	if pod {
+		if _, ok := doc["apiVersion"]; !ok {
+			doc["apiVersion"] = "v1"
+		}
+		if _, ok := doc["kind"]; !ok {
+			doc["kind"] = "Pod"
+		}
+	} else {
+		for _, key := range []string{"resourceVersion", "uid", "generation", "creationTimestamp"} {
+			delete(meta, key)
+		}
 	}
 	out, err := yaml.Marshal(doc)
 	if err != nil {

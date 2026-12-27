@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"kks/internal/i18n"
+	"kks/internal/ui/kit"
 )
 
 const globalSearchHeight = 42
@@ -19,13 +20,6 @@ type searchTransitionKey struct{}
 
 func searchTransition(duration time.Duration) ui.ElementTransition {
 	return ui.ElementTransition{Match: searchTransitionKey{}, Fly: true, Duration: duration, Ease: ui.CubicBezier(.28, .52, .22, 1)}
-}
-
-func searchRadius(c *ui.Context, height float32) float32 {
-	if workspaceMaterial(c) == mygo.VibrancyGlass {
-		return height / 2
-	}
-	return 7
 }
 
 type searchResult struct {
@@ -61,7 +55,7 @@ func (s *searchPalette) reset() {
 // 只在输入、展开或集群快照更新时匹配。普通分组只保留前三项，精确匹配优先。
 func (a *app) searchResults() {
 	s := &a.palette
-	if !s.dirty && s.observed == a.observedAt {
+	if !s.dirty && s.observed == a.ObservedAt {
 		return
 	}
 	oldIndex := s.index
@@ -71,7 +65,7 @@ func (a *app) searchResults() {
 		previous = s.rows[s.index]
 	}
 	s.dirty = false
-	s.observed = a.observedAt
+	s.observed = a.ObservedAt
 	s.rows = s.rows[:0]
 	q := strings.ToLower(strings.TrimSpace(s.query))
 	group := func(label string, n int, item func(int) searchResult) {
@@ -113,18 +107,18 @@ func (a *app) searchResults() {
 		}
 	}
 	if q != "" {
-		group("Pod", len(a.pods), func(i int) searchResult {
-			pod := &a.pods[i]
+		group("Pod", len(a.Pods), func(i int) searchResult {
+			pod := &a.Pods[i]
 			return searchResult{title: pod.Name, detail: pod.Namespace, route: "/pod"}
 		})
-		if a.deployments != nil {
-			group("部署", len(a.deployments.Items), func(i int) searchResult {
-				d := &a.deployments.Items[i]
+		if a.Deployments != nil {
+			group("部署", len(a.Deployments.Items), func(i int) searchResult {
+				d := &a.Deployments.Items[i]
 				return searchResult{title: d.Name, detail: d.Namespace, route: "/deployments"}
 			})
 		}
-		group("节点", len(a.nodes), func(i int) searchResult { return searchResult{title: a.nodes[i].Name, route: "/nodes"} })
-		group("命名空间", len(a.namespaces), func(i int) searchResult { return searchResult{title: a.namespaces[i].Name, route: "/namespaces"} })
+		group("节点", len(a.Nodes), func(i int) searchResult { return searchResult{title: a.Nodes[i].Name, route: "/nodes"} })
+		group("命名空间", len(a.Namespaces), func(i int) searchResult { return searchResult{title: a.Namespaces[i].Name, route: "/namespaces"} })
 	}
 	start := len(s.rows)
 	for _, g := range navGroups {
@@ -196,29 +190,29 @@ func (a *app) chooseSearch(r searchResult) {
 		a.namespace, a.status = "", ""
 		a.podState.ScrollTo(0, ui.Start)
 	case "/nodes":
-		for i := range a.nodes {
-			if a.nodes[i].Name == r.title {
+		for i := range a.Nodes {
+			if a.Nodes[i].Name == r.title {
 				a.nodeState.ScrollTo(i, ui.Center)
 				a.searchTarget = r
 				break
 			}
 		}
 	case "/namespaces":
-		for i := range a.namespaces {
-			if a.namespaces[i].Name == r.title {
+		for i := range a.Namespaces {
+			if a.Namespaces[i].Name == r.title {
 				a.nsState.ScrollTo(i, ui.Center)
 				a.searchTarget = r
 				break
 			}
 		}
 	case "/deployments":
-		if r.detail != "" && a.deployments != nil {
+		if r.detail != "" && a.Deployments != nil {
 			if !a.inOverviewNamespace(r.detail) {
 				a.overviewNamespace = allNamespaces
 			}
 			row := 0
-			for i := range a.deployments.Items {
-				d := &a.deployments.Items[i]
+			for i := range a.Deployments.Items {
+				d := &a.Deployments.Items[i]
 				if !a.inOverviewNamespace(d.Namespace) {
 					continue
 				}
@@ -234,18 +228,18 @@ func (a *app) chooseSearch(r searchResult) {
 	a.openPage(route)
 }
 
-func (a *app) searchRow(row ui.Element, p *pal, route, name, ns string) ui.Element {
+func (a *app) searchRow(row ui.Element, p *kit.Palette, route, name, ns string) ui.Element {
 	if a.searchTarget == (searchResult{route: route, title: name, detail: ns}) {
 		row.Jump("搜索定位", 1)
 		a.searchTarget = searchResult{}
 	}
 	if v := row.AnimateTo("搜索定位", 0, ui.Animation{Duration: 1800 * time.Millisecond, Ease: ui.EaseInOut}); v > 0 {
-		row.Background(p.active.Alpha(v))
+		row.Background(p.Active.Alpha(v))
 	}
 	return row
 }
 
-func (a *app) searchDialog(c *ui.Context, p, chrome *pal) {
+func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
 	s := &a.palette
 	if !s.open {
 		s.rows = nil
@@ -254,13 +248,13 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *pal) {
 	ui.DialogBase(c, &s.open, func(back, panel ui.Element) {
 		_, h := c.Size()
 		dim := float32(.24)
-		if workspaceMaterial(c) == mygo.VibrancyGlass {
+		if kit.WorkspaceMaterial(c) == mygo.VibrancyGlass {
 			// 浮层需要采样窗口内的页面，系统原生玻璃只能采样窗口表面下方。
-			panel.Material(glass.Glass{Tint: p.card.Alpha(.68)}).Radius(21).
-				Border(1, p.card.Alpha(.28)).Shadow(0, 8, 36, 0, ui.RGBA(0, 0, 0, .15))
+			panel.Material(glass.Glass{Tint: p.Card.Alpha(.68)}).Radius(21).
+				Border(1, p.Card.Alpha(.28)).Shadow(0, 8, 36, 0, ui.RGBA(0, 0, 0, .15))
 			dim = .07
 		} else {
-			panel.Background(p.sheet).Border(1, p.hair2).Radius(17).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, .22))
+			panel.Background(p.Sheet).Border(1, p.Hair2).Radius(17).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, .22))
 		}
 		back.Background(ui.RGBA(0, 0, 0, dim)).Justify(ui.Start).Padding(h*.13, 16, 16, 16).
 			Transition(ui.ElementTransition{Duration: 190 * time.Millisecond, ExitDuration: 140 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
@@ -268,9 +262,9 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *pal) {
 			Label(i18n.T("搜索资源")).
 			Clip().Transition(searchTransition(380 * time.Millisecond))
 		var field ui.Element
-		ui.Row(c).Height(globalSearchHeight).Shrink(0).Radius(searchRadius(c, globalSearchHeight)).Padding(0, 12).Gap(9).AlignItems(ui.Center).Background(p.ink.Alpha(.065)).Children(func() {
-			figSearch.draw(c, p, 18)
-			field = ui.TextInputBase(c, &s.query).Grow(1).MinWidth(0).Height(38).FontSize(14).TextColor(p.ink).
+		ui.Row(c).Height(globalSearchHeight).Shrink(0).Radius(kit.SearchRadius(c, globalSearchHeight)).Padding(0, 12).Gap(9).AlignItems(ui.Center).Background(p.Ink.Alpha(.065)).Children(func() {
+			kit.FigSearch.Draw(c, p, 18)
+			field = ui.TextInputBase(c, &s.query).Grow(1).MinWidth(0).Height(38).FontSize(14).TextColor(p.Ink).
 				Label(i18n.T("搜索资源、命名空间或页面")).Placeholder(i18n.T("搜索资源、命名空间或页面")).
 				OnChange(s.reset)
 		})
@@ -289,8 +283,8 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *pal) {
 			r := s.rows[i]
 			if r.header {
 				ui.Row(c).FillWidth().Height(rowHeight).AlignItems(ui.Center).Padding(0, 12).Gap(7).Children(func() {
-					ui.Text(c, r.title).FontSize(12).FontWeight(600).TextColor(p.mute)
-					ui.Text(c, r.detail).FontSize(11).TextColor(p.mute)
+					ui.Text(c, r.title).FontSize(12).FontWeight(600).TextColor(p.Mute)
+					ui.Text(c, r.detail).FontSize(11).TextColor(p.Mute)
 				})
 				return
 			}
@@ -298,12 +292,12 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *pal) {
 			row := ui.Row(c).FillWidth().Height(rowHeight).AlignItems(ui.Center).Gap(12).Padding(0, 12).Radius(9).
 				KeepFocus().Role(ui.RoleOption).AccessSelected(i == s.index).Label(title).OnClick(func() { a.chooseSearch(r) }).
 				Transition(ui.ElementTransition{Colors: true, Duration: 110 * time.Millisecond})
-			ink, sub := p.ink, p.mute
+			ink, sub := p.Ink, p.Mute
 			if i == s.index {
-				row.Background(chrome.active)
-				ink, sub = chrome.accent, chrome.accent
+				row.Background(chrome.Active)
+				ink, sub = chrome.Accent, chrome.Accent
 			} else if row.Hovered() {
-				row.Background(p.hover)
+				row.Background(p.Hover)
 			}
 			row.Children(func() {
 				ui.Text(c, title).Grow(1).MinWidth(0).SingleLine().TextColor(ink).FontSize(13)
@@ -311,11 +305,11 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *pal) {
 			})
 		}).Height(height).MinHeight(0).Shrink(1)
 		if len(s.rows) == 0 {
-			ui.Text(c, i18n.T("未找到匹配的资源或页面")).TextColor(p.mute).Padding(10)
+			ui.Text(c, i18n.T("未找到匹配的资源或页面")).TextColor(p.Mute).Padding(10)
 		}
-		ui.Box(c).Height(1).Background(p.hair2)
+		ui.Box(c).Height(1).Background(p.Hair2)
 		ui.Row(c).Justify(ui.End).Padding(1, 8, 3, 8).Children(func() {
-			ui.Text(c, i18n.T("↑ ↓ 选择     ↵ 打开     Esc 关闭")).FontSize(11).TextColor(p.mute)
+			ui.Text(c, i18n.T("↑ ↓ 选择     ↵ 打开     Esc 关闭")).FontSize(11).TextColor(p.Mute)
 		})
 	})
 }

@@ -28,11 +28,6 @@ type Mock struct {
 	now    time.Time
 }
 
-// NewMock 构造一个模拟集群，包含若干命名空间、节点与 Pod。
-func NewMock() *Mock {
-	return NewMockCluster("mock-cluster")
-}
-
 // NewMockCluster 构造指定名称的模拟集群。
 // 用于演示多集群切换：不同 context 名对应不同规模的模拟数据。
 func NewMockCluster(name string) *Mock {
@@ -158,27 +153,27 @@ func NewMockCluster(name string) *Mock {
 		node("node-04", "worker", false, 4),
 
 		pod("api-gateway-7d9f8c5b6d-4xh2q", "default", "Running", 0, now.Add(-3*time.Hour),
-			app("api-gateway"), ownerRS(), configRefs("api-gateway-config", "api-gateway-creds")),
+			app("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("api-gateway-7d9f8c5b6d-8kt3w", "default", "Running", 0, now.Add(-3*time.Hour),
-			app("api-gateway"), ownerRS(), configRefs("api-gateway-config", "api-gateway-creds")),
+			app("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("api-gateway-7d9f8c5b6d-2xq9d", "default", "CrashLoopBackOff", 14, now.Add(-2*time.Hour),
-			app("api-gateway"), ownerRS(), configRefs("api-gateway-config", "api-gateway-creds")),
+			app("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("orders-worker-3b2c8f-5k1zx", "orders", "Running", 0, now.Add(-1*time.Hour),
-			app("orders-worker"), ownerRS()),
+			app("orders-worker"), owner("apps/v1", "ReplicaSet")),
 		pod("orders-worker-3b2c8f-9dl4q", "orders", "Running", 0, now.Add(-1*time.Hour),
-			app("orders-worker"), ownerRS()),
+			app("orders-worker"), owner("apps/v1", "ReplicaSet")),
 		pod("payments-db-0", "payments", "Running", 0, now.Add(-5*time.Hour),
-			app("payments-db"), ownerSTS(), resEqual("2", "4Gi"), configRefs("payments-db-config", "payments-db-creds"),
+			app("payments-db"), owner("apps/v1", "StatefulSet"), resEqual("2", "4Gi"), configRefs("payments-db-config", "payments-db-creds"),
 			ports(corev1.ContainerPort{Name: "pg", ContainerPort: 5432, Protocol: corev1.ProtocolTCP}),
 			nodeSelector(map[string]string{"disktype": "ssd"}),
 			annotations(map[string]string{"prometheus.io/scrape": "true", "prometheus.io/port": "5432"})),
 		pod("web-frontend-5k1qx-77b2m", "web", "Pending", 0, now.Add(-15*time.Minute),
-			app("web-frontend"), ownerRS()),
+			app("web-frontend"), owner("apps/v1", "ReplicaSet")),
 		pod("web-frontend-5k1qx-9c2dp", "web", "Running", 2, now.Add(-4*time.Hour),
-			app("web-frontend"), ownerRS(),
+			app("web-frontend"), owner("apps/v1", "ReplicaSet"),
 			ports(corev1.ContainerPort{Name: "http", ContainerPort: 3000, Protocol: corev1.ProtocolTCP})),
 		pod("coredns-7d9f8-abc12", "kube-system", "Running", 0, now.Add(-10*time.Hour),
-			app("coredns"), ownerRS(), prio("system-cluster-critical", 2000000000),
+			app("coredns"), owner("apps/v1", "ReplicaSet"), prio("system-cluster-critical", 2000000000),
 			ports(
 				corev1.ContainerPort{Name: "dns", ContainerPort: 53, Protocol: corev1.ProtocolUDP},
 				corev1.ContainerPort{Name: "metrics", ContainerPort: 9153, Protocol: corev1.ProtocolTCP},
@@ -188,7 +183,7 @@ func NewMockCluster(name string) *Mock {
 				corev1.Toleration{Key: "node.kubernetes.io/unreachable", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute, TolerationSeconds: &[]int64{300}[0]},
 			)),
 		pod("data-migrate-job-x7d2p", "default", "Succeeded", 0, now.Add(-8*time.Hour),
-			app("data-migrate-job"), ownerJob(), restartPolicy(corev1.RestartPolicyNever), ports(), initWait()),
+			app("data-migrate-job"), owner("batch/v1", "Job"), restartPolicy(corev1.RestartPolicyNever), ports(), initWait()),
 
 		event("api-gateway-7d9f8c5b6d-2xq9d", "default", "Warning", "Liveness probe failed: HTTP 500", now.Add(-2*time.Minute)),
 		event("orders-worker-3b2c8f-5k1zx", "orders", "Normal", "Scaled replica set to 3", now.Add(-5*time.Minute)),
@@ -301,32 +296,11 @@ func app(name string) podOpt {
 	return func(p *corev1.Pod) { p.Labels = map[string]string{"app": name} }
 }
 
-// ownerRS 把 Pod 标注为 ReplicaSet（Deployment 造的）：RS 名按惯例去掉最后一段。
-func ownerRS() podOpt {
+// 演示 Pod 去掉最后一段序号或随机后缀即可得到控制器名。
+func owner(apiVersion, kind string) podOpt {
 	return func(p *corev1.Pod) {
 		p.OwnerReferences = []metav1.OwnerReference{{
-			APIVersion: "apps/v1", Kind: "ReplicaSet",
-			Name: p.Name[:strings.LastIndex(p.Name, "-")],
-		}}
-	}
-}
-
-// ownerSTS 把 Pod 标注为 StatefulSet 的成员（Pod 名去掉序号就是 STS 名）。
-func ownerSTS() podOpt {
-	return func(p *corev1.Pod) {
-		p.OwnerReferences = []metav1.OwnerReference{{
-			APIVersion: "apps/v1", Kind: "StatefulSet",
-			Name: p.Name[:strings.LastIndex(p.Name, "-")],
-		}}
-	}
-}
-
-// ownerJob 把 Pod 标注为 Job 的执行产物。
-func ownerJob() podOpt {
-	return func(p *corev1.Pod) {
-		p.OwnerReferences = []metav1.OwnerReference{{
-			APIVersion: "batch/v1", Kind: "Job",
-			Name: p.Name[:strings.LastIndex(p.Name, "-")],
+			APIVersion: apiVersion, Kind: kind, Name: p.Name[:strings.LastIndex(p.Name, "-")],
 		}}
 	}
 }
@@ -578,7 +552,6 @@ func nodeForName(name string) string {
 
 func (m *Mock) Config() Config                   { return m.cfg }
 func (m *Mock) Kubernetes() kubernetes.Interface { return m.client }
-func (m *Mock) Close()                           {}
 
 // PodLogs 返回一段模拟日志，模拟一个崩溃循环的网关容器。
 func (m *Mock) PodLogs(ctx context.Context, ns, name string, opts PodLogsOptions) (io.ReadCloser, error) {

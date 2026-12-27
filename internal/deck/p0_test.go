@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"kks/internal/domain"
 	"kks/internal/k8s"
 )
 
@@ -119,7 +120,7 @@ func TestCatalogStructuredViewsAndSecretDecode(t *testing.T) {
 	a.openPage("/config")
 	tt := ui.NewTester(a.view, 1280, 800)
 
-	a.loadBrowser("/config", k8s.ResourceType{Name: "Secret", API: coreAPI, Resource: "secrets"}, "", "")
+	a.loadBrowser("/config", k8s.ResourceType{Name: "Secret", API: domain.CoreAPI, Resource: "secrets"}, "", "")
 	tt.Frame()
 	if tt.HasText("demo-token-2026") {
 		t.Fatal("Secret 列表不应暴露明文密钥")
@@ -206,14 +207,14 @@ func TestApplyYAMLModalAndNamespaceCreate(t *testing.T) {
 func TestNodeDetailLabelsCollapse(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	if len(a.nodes) == 0 {
+	if len(a.Nodes) == 0 {
 		t.Fatal("演示环境应包含节点")
 	}
-	a.nodes[0].Labels = map[string]string{
+	a.Nodes[0].Labels = map[string]string{
 		"a": "1", "b": "2", "c": "3", "d": "4", "e": "5",
 		"f": "6", "g": "7", "h": "8", "i": "9", "z-extra": "val-overflow",
 	}
-	a.router = ui.NewRouter("/node/" + a.nodes[0].Name)
+	a.router = ui.NewRouter("/node/" + a.Nodes[0].Name)
 	tt := ui.NewTester(a.view, 1280, 800)
 	if !tt.HasText("展开全部 10 个标签") || tt.HasText("val-overflow") {
 		t.Fatalf("超过 8 个标签时应默认折叠并隐藏超出项，实际：%v", tt.Texts())

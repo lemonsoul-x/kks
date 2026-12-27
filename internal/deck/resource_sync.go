@@ -2,14 +2,14 @@ package deck
 
 import (
 	"context"
-	"sort"
 	"strings"
 	"time"
 
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 
+	"kks/internal/domain"
 	"kks/internal/k8s"
+	"kks/internal/service"
 )
 
 func (a *app) startResourceWatch() {
@@ -19,7 +19,7 @@ func (a *app) startResourceWatch() {
 	go a.monitorHealth(ctx)
 	go k8s.WatchResources(ctx, a.client, func(batch k8s.ResourceChanges) {
 		if batch.Events != nil {
-			sortEvents(batch.Events)
+			domain.SortEvents(batch.Events)
 		}
 		win.Update(func() {
 			// 切换集群时，主线程队列里可能还有旧集群的回调。
@@ -37,56 +37,12 @@ func (a *app) stopResourceWatch() {
 	}
 }
 
-func sortEvents(events []corev1.Event) {
-	sort.SliceStable(events, func(i, j int) bool { return eventTime(events[i]).After(eventTime(events[j])) })
-}
-
-// 手动刷新还会等待指标采样，期间已收到更新的资源沿用最新快照。
-type resourceVersions struct{ pods, nodes, events, namespaces, deployments uint64 }
-
-func (a *app) mergeWatched(data *resources, before resourceVersions) {
-	v := a.versions
-	if v.pods != before.pods {
-		data.pods = a.pods
-		data.podHistory = a.podHistory
-	}
-	if v.nodes != before.nodes {
-		data.nodes = a.nodes
-	}
-	if v.events != before.events {
-		data.events = a.events
-	}
-	if v.namespaces != before.namespaces {
-		data.namespaces = a.namespaces
-	}
-	if v.deployments != before.deployments {
-		data.deployments = a.deployments
-	}
+func (a *app) mergeWatched(data *service.Snapshot, before service.Versions) {
+	service.MergeWatched(data, a.Snapshot, a.versions, before)
 }
 
 func (a *app) applyChanges(b k8s.ResourceChanges) {
-	next := a.resources
-	if b.Pods != nil {
-		next.pods = b.Pods
-		next.podHistory = b.PodHistory
-		a.versions.pods++
-	}
-	if b.Nodes != nil {
-		next.nodes = b.Nodes
-		a.versions.nodes++
-	}
-	if b.Events != nil {
-		next.events = b.Events
-		a.versions.events++
-	}
-	if b.Namespaces != nil {
-		next.namespaces = b.Namespaces
-		a.versions.namespaces++
-	}
-	if b.Deployments != nil {
-		next.deployments = &appsv1.DeploymentList{Items: b.Deployments}
-		a.versions.deployments++
-	}
+	next := service.ApplyChanges(a.Snapshot, &a.versions, b)
 	// 单个资源恢复时，保留其他尚未同步成功的错误。
 	var failed []string
 	for _, name := range strings.Split(a.notifications.failed, "、") {
@@ -105,22 +61,22 @@ func (a *app) invalidatePodDetails(pods []corev1.Pod) {
 	}
 	current := make(map[string]*corev1.Pod, len(pods))
 	for i := range pods {
-		current[podKey(&pods[i])] = &pods[i]
+		current[domain.PodKey(&pods[i])] = &pods[i]
 	}
-	for i := range a.pods {
-		old := &a.pods[i]
-		key := podKey(old)
+	for i := range a.Pods {
+		old := &a.Pods[i]
+		key := domain.PodKey(old)
 		p := current[key]
 		replaced := p == nil || old.UID != p.UID
 		if key == a.yamlCache.key && (replaced || old.ResourceVersion != p.ResourceVersion) {
-			a.yamlCache = podDetailCache{}
+			a.yamlCache.clear()
 		}
 		if replaced {
 			delete(a.podSel, key)
 			delete(a.podUsage, key)
 			delete(a.trends, key)
 			if key == logKey {
-				a.logCache = podDetailCache{}
+				a.resetLogs()
 			}
 			if key == a.yamlEdit.key {
 				a.cancelPodYAMLEdit()
@@ -143,11 +99,11 @@ func (a *app) monitorHealth(ctx context.Context) {
 					return
 				}
 				before, client, revision := a.versions, a.client, a.notifications.revision
-				next := a.resources
+				next := a.Snapshot
 				go func() {
 					poll, cancel := context.WithTimeout(ctx, 5*time.Second)
 					defer cancel()
-					failed := next.loadHealth(poll, client)
+					failed := next.LoadHealth(poll, client)
 					a.win.Update(func() {
 						if ctx.Err() != nil || revision != a.notifications.revision {
 							return

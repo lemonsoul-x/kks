@@ -2,6 +2,7 @@ package deck
 
 import (
 	"image/color"
+	"kks/internal/ui/kit"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -18,7 +19,7 @@ func TestSelectionBackgroundStays(t *testing.T) {
 	tt.SetScale(1)
 	tt.SetDark(false)
 	tt.Frame()
-	pod := &a.pods[0]
+	pod := &a.Pods[0]
 	name, _ := tt.Find(pod.Name)
 	// 取行内上方留白带（行高 46pt，居中文字上方仍有约 18pt 纯背景），避免跨平台字体宽度差异撞到列文字。
 	y := int(name.Y+name.H/2) - 18
@@ -29,7 +30,7 @@ func TestSelectionBackgroundStays(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	want := lightPal.hover
+	want := kit.LightPal.Hover
 	for _, x := range []int{230, 240} {
 		if got := tt.Image().RGBAAt(x, y); got != (color.RGBA{want.R, want.G, want.B, want.A}) {
 			t.Fatalf("菜单开着时 x=%d 应保持高亮：%v，期望 %v", x, got, want)
@@ -44,7 +45,7 @@ func TestSelectionBackgroundStays(t *testing.T) {
 	head, _ := tt.Find("Pod")
 	tt.Move(head.X, head.Y-30)
 	tt.Frame()
-	want = lightPal.selected
+	want = kit.LightPal.Selected
 	for _, x := range []int{230, 700, 1200, 1400} {
 		if got := tt.Image().RGBAAt(x, y); got != (color.RGBA{want.R, want.G, want.B, want.A}) {
 			t.Fatalf("选中后 x=%d 行背景不是选中色：%v，期望 %v", x, got, want)
@@ -56,7 +57,7 @@ func TestSelectionBackgroundStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	plain := lightPal.card
+	plain := kit.LightPal.Card
 	if got := tt.Image().RGBAAt(1200, y); got != (color.RGBA{plain.R, plain.G, plain.B, plain.A}) {
 		t.Fatalf("取消选择后行应回到普通底色：%v，期望 %v", got, plain)
 	}

@@ -1,4 +1,4 @@
-// Package i18n 以中文原文为消息键。新增语言只需在 locales 下添加同结构的 JSON 并重新构建。
+// Package i18n 以中文原文为消息键。默认语言仅保存与原文不同的文案，其他语言按 en.json 的键翻译。
 package i18n
 
 import (

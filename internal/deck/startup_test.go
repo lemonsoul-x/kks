@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"kks/internal/k8s"
+	"kks/internal/ui/kit"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	"kks/internal/service"
 )
 
 func TestWelcome(t *testing.T) {
@@ -63,11 +65,11 @@ users:
 		t.Fatal(err)
 	}
 	t.Setenv("KUBECONFIG", path)
-	if configPaths()[0] != path {
+	if service.ConfigPaths()[0] != path {
 		t.Fatal("未优先检查环境变量")
 	}
-	a.localConfigs = discoverConfigs([]string{invalid, dir, path, path, filepath.Join(dir, "missing")})
-	if len(a.localConfigs) != 1 || a.localConfigs[0].name != "K3s · local" {
+	a.localConfigs = service.DiscoverConfigs([]string{invalid, dir, path, path, filepath.Join(dir, "missing")})
+	if len(a.localConfigs) != 1 || a.localConfigs[0].Name != "K3s · local" {
 		t.Fatal(a.localConfigs)
 	}
 	tt := ui.NewTester(a.view, 900, 600)
@@ -76,7 +78,7 @@ users:
 	if !tt.HasText("直接连接") || !tt.HasText("K3s · local") {
 		t.Fatal(tt.Texts())
 	}
-	a.connectConfig(a.localConfigs[0].path)
+	a.connectConfig(a.localConfigs[0].Path)
 	data, err := os.ReadFile(a.cacheFile)
 	if err != nil || string(data) != path {
 		t.Fatal("缓存应只包含路径", err)
@@ -139,17 +141,17 @@ func TestRefreshAll(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 900, 600)
 	a.search = "api"
-	a.pods = nil
-	a.nodes = nil
-	a.namespaces = nil
-	a.events = nil
+	a.Pods = nil
+	a.Nodes = nil
+	a.Namespaces = nil
+	a.Events = nil
 	a.clusters = nil
-	a.deployments = nil
+	a.Deployments = nil
 	a.yamlCache.key, a.logCache.key = "old", "old"
 	if err := tt.Click("刷新全部数据"); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.pods) == 0 || len(a.nodes) == 0 || len(a.namespaces) == 0 || len(a.events) == 0 || len(a.clusters) == 0 || a.deployments == nil {
+	if len(a.Pods) == 0 || len(a.Nodes) == 0 || len(a.Namespaces) == 0 || len(a.Events) == 0 || len(a.clusters) == 0 || a.Deployments == nil {
 		t.Fatal("未重新获取所有资源")
 	}
 	if a.search != "api" || a.router.Path() != "/overview" || a.yamlCache.key != "" || a.logCache.key != "" {
@@ -183,13 +185,13 @@ func TestWelcomeIconStable(t *testing.T) {
 
 func TestLocalConfigHover(t *testing.T) {
 	a := newWindowApp()
-	a.localConfigs = []localConfig{{"Kubernetes · local", "/config"}, {"K3s · default", "/k3s.yaml"}}
+	a.localConfigs = []service.LocalConfig{{Name: "Kubernetes · local", Path: "/config"}, {Name: "K3s · default", Path: "/k3s.yaml"}}
 	tt := ui.NewTester(a.view, 900, 600)
 	tt.SetScale(1)
 	tt.Advance(time.Second)
 	tt.Frame()
-	first, _ := tt.Find(a.localConfigs[0].name)
-	second, _ := tt.Find(a.localConfigs[1].name)
+	first, _ := tt.Find(a.localConfigs[0].Name)
+	second, _ := tt.Find(a.localConfigs[1].Name)
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	pixel := func() uint32 { r, _, _, _ := tt.Image().At(230, int(first.Y)+5).RGBA(); return r }
 	before := pixel()
@@ -198,13 +200,13 @@ func TestLocalConfigHover(t *testing.T) {
 	if pixel() == before {
 		t.Fatal("悬停应高亮配置")
 	}
-	button, _ := tt.Find("直接连接 " + a.localConfigs[0].name)
+	button, _ := tt.Find("直接连接 " + a.localConfigs[0].Name)
 	tt.Move(button.X+10, button.Y+10)
 	settle()
 	if pixel() == before {
 		t.Fatal("移到连接按钮时应保持高亮")
 	}
-	if r, _ := tt.Find(a.localConfigs[1].name); r != second {
+	if r, _ := tt.Find(a.localConfigs[1].Name); r != second {
 		t.Fatal("不应推移相邻配置")
 	}
 	tt.Move(5, 5)
@@ -215,9 +217,9 @@ func TestLocalConfigHover(t *testing.T) {
 }
 
 func TestNoticeTheme(t *testing.T) {
-	for _, p := range []*pal{&lightPal, &darkPal} {
+	for _, p := range []*kit.Palette{&kit.LightPal, &kit.DarkPal} {
 		a := newApp()
-		a.setDark(p.dark)
+		a.setDark(p.Dark)
 		a.notice = "缓存已清除"
 		tt := ui.NewTester(a.view, 900, 600)
 		tt.SetScale(1)
@@ -228,8 +230,8 @@ func TestNoticeTheme(t *testing.T) {
 			t.Fatal("没有提示")
 		}
 		got := tt.Image().RGBAAt(int(r.X)-5, int(r.Y+r.H/2))
-		if got.R != p.sheet.R || got.G != p.sheet.G || got.B != p.sheet.B {
-			t.Errorf("深色=%v 提示背景 %v，预期 %v", p.dark, got, p.sheet)
+		if got.R != p.Sheet.R || got.G != p.Sheet.G || got.B != p.Sheet.B {
+			t.Errorf("深色=%v 提示背景 %v，预期 %v", p.Dark, got, p.Sheet)
 		}
 	}
 }
@@ -273,7 +275,7 @@ func TestMetricsCache(t *testing.T) {
 	a.restoreConfig(dir, nil)
 	a.client = &testMetricsClient{ClusterClient: k8s.NewMockCluster("one")}
 	now := time.Now()
-	a.samples = []usageSample{{At: now.Add(-2 * time.Hour), CPU: .4}, {At: now.Add(-time.Minute), CPU: .3, Mem: .6}}
+	a.samples = []service.UsageSample{{At: now.Add(-2 * time.Hour), CPU: .4}, {At: now.Add(-time.Minute), CPU: .3, Mem: .6}}
 	a.saveSamples()
 	b := newWindowApp()
 	b.restoreConfig(dir, nil)
@@ -297,10 +299,10 @@ func TestMetricsCache(t *testing.T) {
 func TestPodActionCancel(t *testing.T) {
 	a := newApp()
 	a.ensurePods(nil)
-	p := a.pods[0]
+	p := a.Pods[0]
 	other := p
 	other.Namespace = "other"
-	a.pods = append(a.pods, other)
+	a.Pods = append(a.Pods, other)
 	a.openPage("/pod/other/" + p.Name)
 	a.podAction = podActionState{confirm: true, action: "删除", title: "删除 Pod", plan: k8s.PodAction{Message: "other/" + p.Name}}
 	tt := ui.NewTester(a.view, 900, 600)
@@ -320,7 +322,7 @@ func TestPodListActions(t *testing.T) {
 	a.ensurePods(nil)
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	a.openPage("/pods")
-	pod := &a.pods[0]
+	pod := &a.Pods[0]
 	pod.UID = "test-uid"
 	for i := range pod.OwnerReferences {
 		pod.OwnerReferences[i].Controller = new(true)
@@ -368,9 +370,9 @@ func TestPodSelection(t *testing.T) {
 	tt := ui.NewTester(a.view, 1440, 900)
 	// 找一个 Job 的 Pod：重启/停止不支持，删除可以，用于验证禁用。
 	var job *corev1.Pod
-	for i := range a.pods {
-		if strings.Contains(a.pods[i].Name, "job") {
-			job = &a.pods[i]
+	for i := range a.Pods {
+		if strings.Contains(a.Pods[i].Name, "job") {
+			job = &a.Pods[i]
 			break
 		}
 	}
@@ -452,7 +454,7 @@ func TestPodSelection(t *testing.T) {
 		t.Fatal("取消选择应清空选区并回到筛选栏")
 	}
 	// 右键菜单里的全选。
-	if err := tt.RightClick(a.pods[0].Name + " " + a.pods[0].Namespace); err != nil {
+	if err := tt.RightClick(a.Pods[0].Name + " " + a.Pods[0].Namespace); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -460,7 +462,7 @@ func TestPodSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got, want := len(a.selectedPods()), len(a.pods); got != want {
+	if got, want := len(a.selectedPods()), len(a.Pods); got != want {
 		t.Fatalf("全选应选中 %d 个，实际 %d", want, got)
 	}
 	if err := tt.Click("取消选择"); err != nil {
@@ -479,14 +481,14 @@ func TestPodBatchActions(t *testing.T) {
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	a.openPage("/pods")
 	for i := 0; i < 2; i++ {
-		a.pods[i].UID = "test-uid"
-		for j := range a.pods[i].OwnerReferences {
-			a.pods[i].OwnerReferences[j].Controller = new(true)
-			a.pods[i].OwnerReferences[j].UID = "owner"
+		a.Pods[i].UID = "test-uid"
+		for j := range a.Pods[i].OwnerReferences {
+			a.Pods[i].OwnerReferences[j].Controller = new(true)
+			a.Pods[i].OwnerReferences[j].UID = "owner"
 		}
 	}
 	tt := ui.NewTester(a.view, 1440, 900)
-	first, second := &a.pods[0], &a.pods[1]
+	first, second := &a.Pods[0], &a.Pods[1]
 	// 菜单里选中第一个，再勾上第二个。
 	if err := tt.RightClick(first.Name + " " + first.Namespace); err != nil {
 		t.Fatal(err)
@@ -568,11 +570,11 @@ clusters:
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
-		if a.client != nil || a.mgr != nil || !tt.HasText("选择配置文件") || len(a.localConfigs) == 0 || a.localConfigs[0].path != path || !tt.HasText("上次使用 · Kubernetes · private") {
+		if a.client != nil || a.mgr != nil || !tt.HasText("选择配置文件") || len(a.localConfigs) == 0 || a.localConfigs[0].Path != path || !tt.HasText("上次使用 · Kubernetes · private") {
 			t.Fatal(tt.Texts())
 		}
 		for _, cfg := range a.localConfigs[1:] {
-			if cfg.path == path {
+			if cfg.Path == path {
 				t.Fatal("重复配置")
 			}
 		}

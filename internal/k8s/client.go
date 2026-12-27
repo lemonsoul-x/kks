@@ -20,7 +20,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
-	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/yaml"
 
 	"kks/internal/i18n"
@@ -49,8 +48,6 @@ type ClusterClient interface {
 	PodLogs(ctx context.Context, ns, name string, opts PodLogsOptions) (io.ReadCloser, error)
 	// PodYAML 返回 Pod 的 YAML 清单。
 	PodYAML(ctx context.Context, ns, name string) (string, error)
-	// Close 释放资源。
-	Close()
 }
 
 // ClusterUsage 是集群当前的实时资源用量（各节点用量之和，metrics-server 口径）。
@@ -102,11 +99,6 @@ func (c *clusterClient) Config() Config { return c.cfg }
 // Kubernetes 实现 ClusterClient。
 func (c *clusterClient) Kubernetes() kubernetes.Interface { return c.client }
 
-// PodLogs 实现 ClusterClient：从真实集群流式读取日志。
-func (c *clusterClient) PodLogs(ctx context.Context, ns, name string, opts PodLogsOptions) (io.ReadCloser, error) {
-	return PodLogs(ctx, c, ns, name, opts)
-}
-
 // PodYAML 实现 ClusterClient：拉取 Pod 并序列化为 YAML。
 func (c *clusterClient) PodYAML(ctx context.Context, ns, name string) (string, error) {
 	return PodYAML(ctx, c, ns, name)
@@ -137,17 +129,9 @@ type NodeUsageSource interface {
 	NodeUsageMap(ctx context.Context) (map[string]ClusterUsage, error)
 }
 
-// nodeMetricsList 对应 metrics.k8s.io 的 NodeMetricsList，只声明用到的用量字段。
-type nodeMetricsList struct {
-	Items []struct {
-		Metadata struct {
-			Name string `json:"name"`
-		} `json:"metadata"`
-		Usage struct {
-			CPU    *resource.Quantity `json:"cpu"`
-			Memory *resource.Quantity `json:"memory"`
-		} `json:"usage"`
-	} `json:"items"`
+type nodeMetric struct {
+	Metadata struct{ Name string }
+	Usage    struct{ CPU, Memory *resource.Quantity }
 }
 
 // NodeUsageMap 实现 NodeUsageSource：按节点名称返回各节点的 CPU/内存实时用量。
@@ -174,15 +158,7 @@ func (c *clusterClient) NodeUsageMap(ctx context.Context) (map[string]ClusterUsa
 }
 
 // fetchNodeMetricsItems 尝试从 metrics.k8s.io 读取节点指标；不可用或为空时返回 nil, nil 由调用方回退 kubelet summary。
-func (c *clusterClient) fetchNodeMetricsItems(ctx context.Context) ([]struct {
-	Metadata struct {
-		Name string `json:"name"`
-	} `json:"metadata"`
-	Usage struct {
-		CPU    *resource.Quantity `json:"cpu"`
-		Memory *resource.Quantity `json:"memory"`
-	} `json:"usage"`
-}, error) {
+func (c *clusterClient) fetchNodeMetricsItems(ctx context.Context) ([]nodeMetric, error) {
 	raw, err := c.client.CoreV1().RESTClient().Get().
 		AbsPath("/apis/metrics.k8s.io/v1beta1/nodes").SetHeader("Accept", "application/json").DoRaw(ctx)
 	if apierrors.IsNotFound(err) || apierrors.IsServiceUnavailable(err) {
@@ -194,7 +170,7 @@ func (c *clusterClient) fetchNodeMetricsItems(ctx context.Context) ([]struct {
 	if err != nil {
 		return nil, err
 	}
-	var list nodeMetricsList
+	var list struct{ Items []nodeMetric }
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return nil, fmt.Errorf(i18n.T("解析节点指标: %w"), err)
 	}
@@ -410,32 +386,9 @@ func (c *clusterClient) summaryMetrics(ctx context.Context) (ClusterUsage, error
 	return u, nil
 }
 
-// Close 实现 ClusterClient。typed client 本身无连接池需手动释放，
-// 这里预留扩展点。
-func (c *clusterClient) Close() {}
-
-// Loader 负责从 kubeconfig 加载集群。
-type Loader struct {
-	// KubeconfigPath 为空时使用默认规则（~/.kube/config 及 KUBECONFIG 环境变量）。
-	KubeconfigPath string
-	// Context 指定使用哪个 context；为空时使用 current-context。
-	Context string
-}
-
 // Load 加载单个集群（当前 context 或指定 context）。
-func (l *Loader) Load() (ClusterClient, error) {
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	if l.KubeconfigPath != "" {
-		rules.ExplicitPath = l.KubeconfigPath
-	}
-	overrides := &clientcmd.ConfigOverrides{}
-	if l.Context != "" {
-		overrides.CurrentContext = l.Context
-	}
-
-	clientCfg := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, overrides)
-
-	// 解析原始配置以拿到 context 名与 namespace。
+func (m *Manager) Load() (ClusterClient, error) {
+	clientCfg := m.clientConfig(m.current)
 	raw, err := clientCfg.RawConfig()
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("加载 kubeconfig: %w"), err)
@@ -451,7 +404,7 @@ func (l *Loader) Load() (ClusterClient, error) {
 		return nil, fmt.Errorf(i18n.T("创建 client: %w"), err)
 	}
 
-	ctxName := l.Context
+	ctxName := m.current
 	if ctxName == "" {
 		ctxName = raw.CurrentContext
 	}
@@ -465,7 +418,7 @@ func (l *Loader) Load() (ClusterClient, error) {
 
 	return &clusterClient{
 		restConfig:     restCfg,
-		kubeconfigPath: l.KubeconfigPath,
+		kubeconfigPath: m.path,
 		cfg: Config{
 			Name:      ctxName,
 			Account:   raw.Contexts[ctxName].AuthInfo,
@@ -474,21 +427,4 @@ func (l *Loader) Load() (ClusterClient, error) {
 		},
 		client: cs,
 	}, nil
-}
-
-// ListContexts 列出 kubeconfig 中所有可用的 context（供多集群切换用）。
-func (l *Loader) ListContexts() ([]string, error) {
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	if l.KubeconfigPath != "" {
-		rules.ExplicitPath = l.KubeconfigPath
-	}
-	raw, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{}).RawConfig()
-	if err != nil {
-		return nil, fmt.Errorf(i18n.T("加载 kubeconfig: %w"), err)
-	}
-	names := make([]string, 0, len(raw.Contexts))
-	for name := range raw.Contexts {
-		names = append(names, name)
-	}
-	return names, nil
 }

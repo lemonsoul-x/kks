@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"kks/internal/service"
 )
 
 func shotPath(name string) string {
@@ -102,7 +103,7 @@ func TestScreenshot(t *testing.T) {
 func TestWelcomeScreenshot(t *testing.T) {
 	a := newWindowApp()
 	a.restoreConfig(t.TempDir(), nil)
-	a.localConfigs = []localConfig{{"Kubernetes · docker-desktop", "~/.kube/config"}, {"K3s · default", "/etc/rancher/k3s/k3s.yaml"}}
+	a.localConfigs = []service.LocalConfig{{Name: "Kubernetes · docker-desktop", Path: "~/.kube/config"}, {Name: "K3s · default", Path: "/etc/rancher/k3s/k3s.yaml"}}
 	tt := ui.NewTester(a.view, 900, 600)
 	tt.Advance(time.Second)
 	tt.Frame()
