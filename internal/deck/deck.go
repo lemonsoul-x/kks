@@ -833,18 +833,40 @@ func (a *app) namespaceList(c *ui.Context, p *kit.Palette) {
 	})
 }
 
+const (
+	defaultWinWidth  = 1440
+	defaultWinHeight = 900
+	minWinWidth      = 900
+	minWinHeight     = 600
+)
+
+// initialWindowSize 根据主屏可用工作区计算首次启动窗口尺寸，避免高 DPI 屏幕下默认尺寸超出任务栏。
+func initialWindowSize(work mygo.Rectangle) (width, height int) {
+	width, height = defaultWinWidth, defaultWinHeight
+	if work.Width > 0 {
+		availW := max(work.Width-32, min(minWinWidth, work.Width))
+		width = min(width, availW)
+	}
+	if work.Height > 0 {
+		availH := max(work.Height-24, min(minWinHeight, work.Height))
+		height = min(height, availH)
+	}
+	return width, height
+}
+
 // Run 启动 KKS：主窗口就绪后创建窗口，进入事件循环。
 func Run() {
 	a := newWindowApp()
 	a.restoreConfig(os.UserCacheDir())
 	a.detecting = a.mgr == nil
 	mygo.App.WhenReady(func() {
+		width, height := initialWindowSize(mygo.Screen.PrimaryDisplay().WorkArea)
 		opts := mygo.WindowOptions{
 			Title:     "KKS",
-			Width:     1440,
-			Height:    900,
-			MinWidth:  900,
-			MinHeight: 600,
+			Width:     width,
+			Height:    height,
+			MinWidth:  minWinWidth,
+			MinHeight: minWinHeight,
 			StateKey:  "main",
 			// 原生窗口按钮与 54pt 的工具栏垂直对齐。
 			TitleBarStyle:        mygo.TitleBarHidden,

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -70,4 +71,50 @@ func absF(v float64) float64 {
 		return -v
 	}
 	return v
+}
+
+func TestSidebarFitsWithoutScroll(t *testing.T) {
+	// 覆盖默认尺寸（1440×900）与 Windows 1080p@125% 工作区自适应后的客户区高度（792-8=784）。
+	for _, h := range []int{900, 784} {
+		a := newLoadedApp()
+		tt := ui.NewTester(a.view, 1440, h)
+		tt.SetTitleBar(ui.TitleBar{Height: 54, Right: 138, Bottom: 54})
+		settleView(tt)
+		overview := mustFind(t, tt, "概览")
+		settings := mustFind(t, tt, "设置")
+		// 底部状态栏占 32pt，最后一项「设置」按钮底边应完全落在状态栏上方。
+		if bottom := settings.Y + settings.H; bottom > float32(h-32) {
+			t.Errorf("高度 %d 下侧边栏末项底边 %.1f 超出状态栏顶部 %d", h, bottom, h-32)
+		}
+		// 尝试在侧边栏内向下滚动，若无溢出则首项位置应完全不变。
+		tt.Move(overview.X, overview.Y)
+		tt.Scroll(overview.X, overview.Y, 0, 200)
+		tt.Frame()
+		after := mustFind(t, tt, "概览")
+		if after.Y != overview.Y {
+			t.Errorf("高度 %d 下侧边栏不应产生纵向滚动：概览 Y %.1f → %.1f", h, overview.Y, after.Y)
+		}
+	}
+}
+
+func TestInitialWindowSize(t *testing.T) {
+	cases := []struct {
+		name         string
+		work         mygo.Rectangle
+		wantW, wantH int
+	}{
+		{"空工作区回退默认尺寸", mygo.Rectangle{}, 1440, 900},
+		{"2K 100% 保持默认尺寸", mygo.Rectangle{Width: 2560, Height: 1392}, 1440, 900},
+		{"2K 150% 高度贴合工作区", mygo.Rectangle{Width: 1707, Height: 912}, 1440, 888},
+		{"1080p 125% Windows 笔记本", mygo.Rectangle{Width: 1536, Height: 816}, 1440, 792},
+		{"1080p 150% Windows 笔记本", mygo.Rectangle{Width: 1280, Height: 672}, 1248, 648},
+		{"略高于最小尺寸时下限保底", mygo.Rectangle{Width: 910, Height: 610}, 900, 600},
+		{"极小屏幕不超过工作区", mygo.Rectangle{Width: 800, Height: 550}, 800, 550},
+	}
+	for _, tc := range cases {
+		w, h := initialWindowSize(tc.work)
+		if w != tc.wantW || h != tc.wantH {
+			t.Errorf("%s: work=%+v 得 %dx%d，期望 %dx%d", tc.name, tc.work, w, h, tc.wantW, tc.wantH)
+		}
+	}
 }

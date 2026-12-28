@@ -274,7 +274,7 @@ var navGroups = []struct {
 func (a *app) sidebar(c *ui.Context, p *kit.Palette) {
 	// 展开度 0=收起 1=展开：宽度、发丝线宽度与文字透明度都跟随这一个动画值。
 	// 两态共用同一棵树，图标与集群徽标位置在动画全程严格不动，收起时文字被滚动区裁掉。
-	s := ui.Scroll(c).Shrink(0).Padding(12, 12, 14, 12).Gap(13)
+	s := ui.Scroll(c).Shrink(0).Padding(8, 12, 8, 12).Gap(7)
 	open := float32(0)
 	if !a.sidebarCollapsed {
 		open = 1
@@ -288,7 +288,7 @@ func (a *app) sidebar(c *ui.Context, p *kit.Palette) {
 				// 发丝线随展开度从 24pt 居中加宽到与内容同宽；收起态与展开态都保留分组分隔。
 				ui.Box(c).Height(1).Width(24 + 157*open).AlignSelf(ui.Center).Background(p.Hair)
 			}
-			groupBox := ui.Column(c).Gap(2)
+			groupBox := ui.Column(c).Gap(1)
 			groupBox.Children(func() {
 				if group.title != "" && open > 0 {
 					// 标题高度随展开度收放（Collapsible 的做法：套一层按上一帧内容高度裁剪的壳），
@@ -302,9 +302,9 @@ func (a *app) sidebar(c *ui.Context, p *kit.Palette) {
 								Opacity(open).Padding(0, 10, 2, 10)
 						})
 						if open < 1 {
-							// 负 bottom margin 同步抵消标题槽与按钮间残留的 Gap(2)：
-							// 不抵消的话，open 归零移除节点那一刻，每个分组会瞬跳 2pt。
-							title.ClipY().Height(open*inner.Bounds().H).Margin(0, 0, -2*(1-open), 0)
+							// 负 bottom margin 同步抵消标题槽与按钮间残留的 Gap(1)：
+							// 不抵消的话，open 归零移除节点那一刻，每个分组会瞬跳 1pt。
+							title.ClipY().Height(open*inner.Bounds().H).Margin(0, 0, -1*(1-open), 0)
 						}
 					})
 				}
@@ -347,7 +347,7 @@ func (a *app) navButton(c *ui.Context, p *kit.Palette, item navItem, group ui.El
 	col, weight := p.Mute, 500
 	bg := p.Active.Alpha(0)
 	selected := false
-	b := ui.ButtonBase(c.Key(item.label)).Row().Height(32).Radius(navRadius).
+	b := ui.ButtonBase(c.Key(item.label)).Row().Height(28).Radius(navRadius).
 		AlignItems(ui.Center).Label(i18n.T(item.label)).Disabled(item.route == "").
 		Padding(0, 10).Gap(10).Justify(ui.Start)
 	if a.sidebarCollapsed {
@@ -376,7 +376,7 @@ func (a *app) navButton(c *ui.Context, p *kit.Palette, item navItem, group ui.El
 				pill.Background(p.Active)
 			}
 		}
-		ui.Icon(c, item.icon.SVG(p)).Size(18, 18).Shrink(0).TextColor(col)
+		ui.Icon(c, item.icon.SVG(p)).Size(17, 17).Shrink(0).TextColor(col)
 		if open > 0 {
 			// 标签随展开度淡入淡出；收起时超出滚动区被裁掉，图标位置不变。
 			ui.Text(c, i18n.T(item.label)).FontSize(13).FontWeight(weight).TextColor(col).NoWrap().Opacity(open)
