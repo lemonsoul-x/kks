@@ -654,7 +654,9 @@ func (a *App) settings(c *ui.Context, p *kit.Palette) {
 					ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.Ink)
 					ui.Text(c, hint).FontSize(12).TextColor(p.Mute)
 				})
-				ui.Row(c).Shrink(0).Gap(8).Children(controls)
+				if controls != nil {
+					ui.Row(c).Shrink(0).Gap(8).Children(controls)
+				}
 			})
 		}
 		ui.Box(c).Grow(1).MinHeight(0).Children(func() {
@@ -723,12 +725,13 @@ func (a *App) settings(c *ui.Context, p *kit.Palette) {
 						})
 					})
 					ui.Box(c).Height(1).Background(p.Hair2)
-					setting(i18n.T("系统权限"), a.notificationHint(), func() {
-						if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+					var permissionControls func()
+					if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+						permissionControls = func() {
 							kit.Btn(c, p, i18n.T("系统设置")).OnClick(a.openNotificationSettings)
 						}
-						kit.Btn(c, p, i18n.T("发送测试通知")).OnClick(func() { a.desktop("/test", i18n.T("测试通知"), service.LevelInfo) })
-					})
+					}
+					setting(i18n.T("系统权限"), a.notificationHint(), permissionControls)
 				})
 				group(i18n.T("软件更新"), kit.FigUpdate, func() {
 					hint, isErr, isAvail := a.UpdateStatusHint()

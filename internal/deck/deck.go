@@ -886,8 +886,8 @@ func Run() {
 		if runtime.GOOS == "darwin" && !a.Panel.Hidden {
 			a.Panel.Hidden = !a.installMenuBar()
 		}
-		a.win.OnFocus(func() { a.checkNotificationPermission(false) })
-		a.checkNotificationPermission(false)
+		a.win.OnFocus(func() { a.checkNotificationPermission() })
+		a.checkNotificationPermission()
 		updateCtx, cancelUpdate := context.WithCancel(context.Background())
 		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 		mygo.App.OnQuitCanceled(func() { a.quitting = false })

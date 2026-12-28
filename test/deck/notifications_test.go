@@ -178,6 +178,9 @@ func TestNotificationLevelSettingUI(t *testing.T) {
 	a.OpenPage("/settings")
 	tt := ui.NewTester(a.View, 1180, 760)
 	requireText(t, tt, "通知等级")
+	if _, ok := tt.Find("发送测试通知"); ok {
+		t.Fatal("设置页不应再显示发送测试通知按钮")
+	}
 	for _, tc := range []struct {
 		label, want string
 	}{

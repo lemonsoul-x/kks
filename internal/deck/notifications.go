@@ -67,17 +67,11 @@ func (s *notificationState) modeHint() string                 { return service.N
 // 系统通知可能出现在锁屏上，只传入简短摘要，原始错误留在应用内。
 func (a *App) desktop(route, summary string, level service.AlertLevel) {
 	s := &a.Notifications
-	test := route == "/test"
-	if test {
-		route = "/settings"
-	}
-	if a.win == nil || !test && !s.Allows(level) {
+	if a.win == nil || !s.Allows(level) {
 		return
 	}
 	if !mygo.NotificationsSupported() {
-		if test {
-			a.Notice = a.notificationHint()
-		} else if a.Notice == "" {
+		if a.Notice == "" {
 			a.Notice = summary
 		}
 		return
@@ -106,7 +100,7 @@ func (a *App) desktop(route, summary string, level service.AlertLevel) {
 	})
 	go func() {
 		err := n.ShowContext(ctx)
-		if ctx.Err() != nil || err == nil && !test && runtime.GOOS != "darwin" {
+		if ctx.Err() != nil || err == nil && runtime.GOOS != "darwin" {
 			return
 		}
 		w.Update(func() {
@@ -115,12 +109,10 @@ func (a *App) desktop(route, summary string, level service.AlertLevel) {
 			}
 			switch {
 			case err == nil:
-				a.checkNotificationPermission(test)
+				a.checkNotificationPermission()
 			case errors.Is(err, mygo.ErrNotificationsDenied):
-				a.checkNotificationPermission(test)
+				a.checkNotificationPermission()
 				a.Notice = i18n.T("请在系统设置的「通知」中允许 KKS 发送通知")
-			case test:
-				a.Notice = i18n.T("发送失败，") + a.notificationHint()
 			case a.Notice == "":
 				a.Notice = summary
 			}
