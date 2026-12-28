@@ -8,11 +8,11 @@ import (
 	"kks/internal/i18n"
 )
 
-// Column 定义表格列：固定宽度用 W，其余列按 Grow 分配剩余空间，并保留最小宽度 Min。
+// Column 定义表格列：固定宽度用 W，其余列按 Grow 分配剩余空间，并保留最小宽度 Min（可选 Max 上限）。
 type Column struct {
-	Title, Sort  string
-	W, Grow, Min float32
-	Descending   bool
+	Title, Sort       string
+	W, Grow, Min, Max float32
+	Descending        bool
 }
 
 const (
@@ -37,7 +37,11 @@ func ColCell(e ui.Element, cols []Column, i int) ui.Element {
 	if cols[i].W > 0 {
 		return e.Width(cols[i].W).Shrink(0)
 	}
-	return e.Grow(cols[i].Grow).Basis(0).MinWidth(cols[i].Min)
+	e = e.Grow(cols[i].Grow).Basis(0).MinWidth(cols[i].Min)
+	if cols[i].Max > 0 {
+		e = e.MaxWidth(cols[i].Max)
+	}
+	return e
 }
 
 // TableCell 渲染单行省略文本单元格并附加完整内容提示。

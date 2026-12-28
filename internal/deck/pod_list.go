@@ -42,20 +42,21 @@ func (a *app) podStatusHint(p *corev1.Pod) string {
 
 // ============ Pod 列表页 ============
 
-// podCols 的最小宽度收着定：1440 默认窗口下整行（含两列用量）刚好不触发横向滚动，
-// 名称列靠省略号兜底，完整名字在提示与详情页。
+// podCols 的最小宽度收着定：1440 默认窗口下整行（含两列用量）刚好不触发横向滚动；
+// 状态与数值列定宽防宽屏拉空，同时留足常见长状态胶囊（如 CrashLoopBackOff）与英文表头宽度，
+// 命名空间与节点温和弹性并设上限，多余宽度优先让给 Pod 名称。
 var podCols = []kit.Column{
 	{W: kit.TableMarkW},
-	{Title: "名称", Sort: "name", Grow: 3, Min: 200},
-	{Title: "命名空间", Sort: "ns", Grow: 1.5, Min: 100},
-	{Title: "节点", Grow: 1.5, Min: 90},
-	{Title: "状态", Sort: "status", Grow: 2, Min: 132},
-	{Title: "就绪", W: 50},
-	{Title: "重启", Sort: "restarts", W: 56, Descending: true},
+	{Title: "名称", Sort: "name", Grow: 2.8, Min: 184},
+	{Title: "命名空间", Sort: "ns", Grow: 1, Min: 92, Max: 136},
+	{Title: "节点", Grow: 1.1, Min: 92, Max: 164},
+	{Title: "状态", Sort: "status", W: 136},
+	{Title: "就绪", W: 48},
+	{Title: "重启", Sort: "restarts", W: 58, Descending: true},
 	// CPU/内存是 metrics-server 的实时用量（kubectl top 口径），没采到时显示 —。
-	{Title: "CPU", Sort: "cpu", W: 52, Descending: true},
-	{Title: "内存", Sort: "mem", W: 58, Descending: true},
-	{Title: "创建", Sort: "age", W: 72, Descending: true},
+	{Title: "CPU", Sort: "cpu", W: 54, Descending: true},
+	{Title: "内存", Sort: "mem", W: 62, Descending: true},
+	{Title: "创建", Sort: "age", W: 68, Descending: true},
 	{Title: "操作", W: 48},
 }
 
