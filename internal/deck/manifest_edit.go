@@ -25,9 +25,9 @@ func toKitDiffLines(lines []k8s.DiffLine) []kit.DiffLine {
 }
 
 // objectYAMLPanel 是 Deployment / Node 等标准对象共用的 YAML 查看与在线编辑面板。
-func (a *app) objectYAMLPanel(c *ui.Context, p *kit.Palette, kind, ns, name string, raw string) {
+func (a *App) objectYAMLPanel(c *ui.Context, p *kit.Palette, kind, ns, name string, raw string) {
 	editKey := kind + "/" + ns + "/" + name
-	if a.resEdit.active && a.resEdit.key == editKey {
+	if a.ResEdit.Active && a.ResEdit.Key == editKey {
 		a.resourceYAMLEditPanel(c, p)
 		return
 	}
@@ -36,10 +36,10 @@ func (a *app) objectYAMLPanel(c *ui.Context, p *kit.Palette, kind, ns, name stri
 		ui.Text(c, kind+" YAML").FontSize(12).FontWeight(600).TextColor(p.Mute).Grow(1)
 		if kit.Btn(c, p, i18n.T("复制 YAML")).Clicked() {
 			c.WriteClipboard(raw)
-			a.notice = i18n.T("YAML 已复制")
+			a.Notice = i18n.T("YAML 已复制")
 		}
 		kit.Btn(c, p, i18n.T("编辑")).OnClick(func() {
-			a.beginResourceYAMLEdit(c, kind, ns, name, raw, nil)
+			a.BeginResourceYAMLEdit(c, kind, ns, name, raw, nil)
 		})
 	})
 	a.yamlView(c, p, raw, "")
@@ -47,145 +47,145 @@ func (a *app) objectYAMLPanel(c *ui.Context, p *kit.Palette, kind, ns, name stri
 
 // 编辑后立即废弃上次校验，改回原文也需要重新校验。
 type yamlCheck struct {
-	draft, note string
+	Draft, note string
 }
 
 func (v *yamlCheck) valid(draft string) bool {
-	if v.draft != draft {
+	if v.Draft != draft {
 		*v = yamlCheck{}
 	}
-	return v.draft != ""
+	return v.Draft != ""
 }
 
-type yamlEditor struct {
-	active, confirm      bool
-	key, original, draft string
+type YAMLEditor struct {
+	Active, Confirm      bool
+	Key, original, Draft string
 	focus                ui.Handle
 	hl                   kit.YAMLHighlighter
-	check                yamlCheck
-	errors               []string
+	Check                yamlCheck
+	Errors               []string
 	busyLabel            string
 	seq                  uint64
 }
 
-func (e *yamlEditor) start(label string) uint64 {
+func (e *YAMLEditor) start(label string) uint64 {
 	e.seq++
 	e.busyLabel = label
 	return e.seq
 }
 
 // 关闭编辑器或发起新请求后，旧回调不能改写当前草稿。
-func (e *yamlEditor) finish(seq uint64) bool {
-	if !e.active || e.seq != seq {
+func (e *YAMLEditor) finish(seq uint64) bool {
+	if !e.Active || e.seq != seq {
 		return false
 	}
 	e.busyLabel = ""
 	return true
 }
 
-func (e *yamlEditor) panel(c *ui.Context, p *kit.Palette, cfg kit.YAMLEditorConfig) {
-	cfg.Draft, cfg.Original = &e.draft, e.original
+func (e *YAMLEditor) panel(c *ui.Context, p *kit.Palette, cfg kit.YAMLEditorConfig) {
+	cfg.Draft, cfg.Original = &e.Draft, e.original
 	cfg.Focus, cfg.Highlighter = &e.focus, &e.hl
-	cfg.BusyLabel, cfg.Errors = e.busyLabel, e.errors
-	cfg.Checked = e.check.valid(e.draft)
+	cfg.BusyLabel, cfg.Errors = e.busyLabel, e.Errors
+	cfg.Checked = e.Check.valid(e.Draft)
 	if cfg.Checked {
-		cfg.SuccessNote += e.check.note
+		cfg.SuccessNote += e.Check.note
 	}
 	kit.YAMLEditorPanel(c, p, cfg)
 }
 
 type resourceYAMLEditState struct {
-	yamlEditor
+	YAMLEditor
 	kind, namespace, name string
 	diffLines             []k8s.DiffLine
 	onApplied             func()
 }
 
-func (a *app) beginResourceYAMLEdit(c *ui.Context, kind, ns, name, rawYAML string, onApplied func()) {
+func (a *App) BeginResourceYAMLEdit(c *ui.Context, kind, ns, name, rawYAML string, onApplied func()) {
 	editable := k8s.EditableResourceYAML(rawYAML)
-	a.resEdit = resourceYAMLEditState{
-		yamlEditor: yamlEditor{active: true, key: kind + "/" + ns + "/" + name, original: editable, draft: editable, seq: a.resEdit.seq + 1},
+	a.ResEdit = resourceYAMLEditState{
+		YAMLEditor: YAMLEditor{Active: true, Key: kind + "/" + ns + "/" + name, original: editable, Draft: editable, seq: a.ResEdit.seq + 1},
 		kind:       kind, namespace: ns, name: name,
 		onApplied: onApplied,
 	}
 	if c != nil {
-		a.resEdit.focus.Focus(c)
+		a.ResEdit.focus.Focus(c)
 	}
 }
 
-func (a *app) cancelResourceYAMLEdit() {
-	a.resEdit = resourceYAMLEditState{yamlEditor: yamlEditor{seq: a.resEdit.seq + 1}}
+func (a *App) cancelResourceYAMLEdit() {
+	a.ResEdit = resourceYAMLEditState{YAMLEditor: YAMLEditor{seq: a.ResEdit.seq + 1}}
 }
 
 // resourceYAMLEditPanel 渲染通用资源 YAML 编辑器（语法高亮、服务端 Dry-Run 与 Diff 确认应用）。
-func (a *app) resourceYAMLEditPanel(c *ui.Context, p *kit.Palette) {
-	st := &a.resEdit
+func (a *App) resourceYAMLEditPanel(c *ui.Context, p *kit.Palette) {
+	st := &a.ResEdit
 	st.panel(c, p, kit.YAMLEditorConfig{
 		Title:       i18n.T("编辑") + " " + st.kind + " YAML",
-		EditorKey:   "res-yaml-editor:" + st.key,
+		EditorKey:   "res-yaml-editor:" + st.Key,
 		EditorLabel: i18n.T("编辑资源 YAML"),
 		CheckTip:    i18n.T("执行语法与服务端 Dry-Run 校验"),
 		ApplyTip:    i18n.T("校验通过后预览变更差异并应用到集群 · ⌘S"),
 		OnCancel:    a.cancelResourceYAMLEdit,
 		OnReset: func() {
-			st.draft = st.original
-			st.check = yamlCheck{}
-			st.errors = nil
+			st.Draft = st.original
+			st.Check = yamlCheck{}
+			st.Errors = nil
 		},
 		OnCheck: func() { a.checkResourceYAML(false) },
 		OnApply: func() { a.checkResourceYAML(true) },
 	})
 }
 
-func (a *app) checkResourceYAML(openConfirm bool) {
-	st := &a.resEdit
+func (a *App) checkResourceYAML(openConfirm bool) {
+	st := &a.ResEdit
 	if st.busyLabel != "" {
 		return
 	}
-	draft := st.draft
-	st.errors = nil
-	st.check = yamlCheck{}
+	draft := st.Draft
+	st.Errors = nil
+	st.Check = yamlCheck{}
 	if _, err := k8s.ParseManifestDocuments(draft); err != nil {
-		st.errors = domain.SplitErrorLines(err.Error())
+		st.Errors = domain.SplitErrorLines(err.Error())
 		return
 	}
 	ns := st.namespace
 	seq := st.start(i18n.T("正在执行服务端校验…"))
-	a.runClusterTask(20*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	a.RunClusterTask(20*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		_, err := k8s.ApplyManifestYAML(ctx, client, ns, draft, true)
 		return func() {
 			if !st.finish(seq) {
 				return
 			}
 			if err != nil {
-				a.resEdit.errors = domain.SplitErrorLines(err.Error())
+				a.ResEdit.Errors = domain.SplitErrorLines(err.Error())
 				return
 			}
-			a.resEdit.check = yamlCheck{draft, i18n.T("服务端 Dry-Run 校验通过")}
+			a.ResEdit.Check = yamlCheck{draft, i18n.T("服务端 Dry-Run 校验通过")}
 			if openConfirm {
-				a.resEdit.diffLines = k8s.YAMLDiff(a.resEdit.original, draft)
-				a.resEdit.confirm = true
+				a.ResEdit.diffLines = k8s.YAMLDiff(a.ResEdit.original, draft)
+				a.ResEdit.Confirm = true
 			}
 		}
 	})
 }
 
-func (a *app) confirmResourceYAMLApply(c *ui.Context, p *kit.Palette) {
-	st := &a.resEdit
-	if !st.confirm {
+func (a *App) confirmResourceYAMLApply(c *ui.Context, p *kit.Palette) {
+	st := &a.ResEdit
+	if !st.Confirm {
 		return
 	}
 	clusterName := ""
-	if a.client != nil {
-		clusterName = a.client.Config().Name
+	if a.Client != nil {
+		clusterName = a.Client.Config().Name
 	}
 	target := st.kind + "/" + st.name
 	if st.namespace != "" {
 		target = st.kind + " · " + st.namespace + "/" + st.name
 	}
-	added, removed := k8s.YAMLChangeStats(st.original, st.draft)
+	added, removed := k8s.YAMLChangeStats(st.original, st.Draft)
 	kit.YAMLDiffConfirmDialog(c, p, kit.YAMLDiffConfirmConfig{
-		Open:         &st.confirm,
+		Open:         &st.Confirm,
 		Title:        fmt.Sprintf(i18n.T("确认应用变更 · %s"), clusterName),
 		Message:      fmt.Sprintf(i18n.T("%s · +%d / -%d 行（服务端 Dry-Run 已通过）"), target, added, removed),
 		DiffLines:    toKitDiffLines(st.diffLines),
@@ -194,11 +194,11 @@ func (a *app) confirmResourceYAMLApply(c *ui.Context, p *kit.Palette) {
 	})
 }
 
-func (a *app) executeResourceYAMLApply() {
-	st := &a.resEdit
-	draft, ns, key, onApplied := st.draft, st.namespace, st.key, st.onApplied
+func (a *App) executeResourceYAMLApply() {
+	st := &a.ResEdit
+	draft, ns, key, onApplied := st.Draft, st.namespace, st.Key, st.onApplied
 	seq := st.start(i18n.T("正在应用到集群…"))
-	a.runClusterTask(30*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	a.RunClusterTask(30*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		items, err := k8s.ApplyManifestYAML(ctx, client, ns, draft, false)
 		return func() {
 			a.recordAudit(key, "应用 YAML", err)
@@ -206,17 +206,17 @@ func (a *app) executeResourceYAMLApply() {
 				return
 			}
 			if err != nil {
-				a.resEdit.errors = domain.SplitErrorLines(err.Error())
-				a.notice = i18n.T("应用 YAML 失败：") + domain.FirstLine(err.Error())
+				a.ResEdit.Errors = domain.SplitErrorLines(err.Error())
+				a.Notice = i18n.T("应用 YAML 失败：") + domain.FirstLine(err.Error())
 				return
 			}
 			a.cancelResourceYAMLEdit()
 			if len(items) > 0 {
-				a.notice = i18n.T("已应用：") + items[0].Summary()
+				a.Notice = i18n.T("已应用：") + items[0].Summary()
 			} else {
-				a.notice = i18n.T("YAML 已应用")
+				a.Notice = i18n.T("YAML 已应用")
 			}
-			a.refreshResources(false)
+			a.RefreshResources(false)
 			if onApplied != nil {
 				onApplied()
 			}
@@ -226,49 +226,49 @@ func (a *app) executeResourceYAMLApply() {
 
 // ============ 全局「应用 YAML / 创建资源」弹窗 ============
 
-type applyYAMLModalState struct {
-	open         bool
+type ApplyYAMLModalState struct {
+	Open         bool
 	namespace    string
-	draft        string
+	Draft        string
 	focus        ui.Handle
 	busy         bool
 	busyLabel    string
-	checked      bool
+	Checked      bool
 	checkedDraft string
-	items        []k8s.ManifestApplyItem
-	errors       []string
+	Items        []k8s.ManifestApplyItem
+	Errors       []string
 
 	hl kit.YAMLHighlighter
 }
 
-func (a *app) openApplyYAMLModal(c *ui.Context) {
-	ns := a.overviewNamespace
-	if ns == "" || ns == allNamespaces {
+func (a *App) OpenApplyYAMLModal(c *ui.Context) {
+	ns := a.OverviewNamespace
+	if ns == "" || ns == AllNamespaces {
 		ns = "default"
-		if a.client != nil && a.client.Config().Namespace != "" {
-			ns = a.client.Config().Namespace
+		if a.Client != nil && a.Client.Config().Namespace != "" {
+			ns = a.Client.Config().Namespace
 		}
 	}
-	a.applyModal = applyYAMLModalState{
-		open:      true,
+	a.ApplyModal = ApplyYAMLModalState{
+		Open:      true,
 		namespace: ns,
-		draft:     a.applyModal.draft,
+		Draft:     a.ApplyModal.Draft,
 	}
 	if c != nil {
-		a.applyModal.focus.Focus(c)
+		a.ApplyModal.focus.Focus(c)
 	}
 }
 
-func (a *app) applyYAMLModal(c *ui.Context, p *kit.Palette) {
-	st := &a.applyModal
-	if !st.open {
+func (a *App) applyYAMLModal(c *ui.Context, p *kit.Palette) {
+	st := &a.ApplyModal
+	if !st.Open {
 		return
 	}
-	ui.DialogBase(c, &st.open, func(back, panel ui.Element) {
+	ui.DialogBase(c, &st.Open, func(back, panel ui.Element) {
 		kit.StyleModalDialog(c, p, back, panel, 720)
-		if st.checked && st.draft != st.checkedDraft {
-			st.checked = false
-			st.items = nil
+		if st.Checked && st.Draft != st.checkedDraft {
+			st.Checked = false
+			st.Items = nil
 		}
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
@@ -291,10 +291,10 @@ func (a *app) applyYAMLModal(c *ui.Context, p *kit.Palette) {
 				ui.Text(c, st.busyLabel).FontSize(12).TextColor(p.Mute)
 			}
 		})
-		ranges := st.hl.RangesFor(st.draft, p)
+		ranges := st.hl.RangesFor(st.Draft, p)
 		ui.Column(c).Height(300).Radius(9).Background(p.Card).Border(1, p.Hair2).Clip().Children(func() {
 			c.Key("apply-yaml-modal-editor")
-			ui.TextAreaBase(c, &st.draft).
+			ui.TextAreaBase(c, &st.Draft).
 				Grow(1).MinHeight(0).Padding(10, 12).
 				Font(kit.CodeFont).FontSize(11.5).LineHeight(1.5).TextColor(p.Ink2).
 				NoWrap().
@@ -304,37 +304,37 @@ func (a *app) applyYAMLModal(c *ui.Context, p *kit.Palette) {
 				Disabled(st.busy).
 				Bind(&st.focus)
 		})
-		if len(st.errors) > 0 {
+		if len(st.Errors) > 0 {
 			ui.Column(c).Gap(4).Padding(8, 12).Radius(8).Background(p.Card.Mix(p.Signal, .08)).Border(1, p.Signal.Alpha(.28)).Children(func() {
-				for _, msg := range st.errors {
+				for _, msg := range st.Errors {
 					ui.Text(c, "• "+msg).Font(kit.CodeFont).FontSize(11).TextColor(p.Signal)
 				}
 			})
-		} else if st.checked && len(st.items) > 0 {
+		} else if st.Checked && len(st.Items) > 0 {
 			ui.Column(c).Gap(4).Padding(8, 12).Radius(8).Background(p.Card.Mix(p.Good, .08)).Border(1, p.Good.Alpha(.28)).Children(func() {
-				ui.Text(c, fmt.Sprintf(i18n.T("服务端 Dry-Run 通过，将处理 %d 个资源："), len(st.items))).FontSize(12).FontWeight(600).TextColor(p.Good)
-				for _, it := range st.items {
+				ui.Text(c, fmt.Sprintf(i18n.T("服务端 Dry-Run 通过，将处理 %d 个资源："), len(st.Items))).FontSize(12).FontWeight(600).TextColor(p.Good)
+				for _, it := range st.Items {
 					ui.Text(c, "• "+it.Summary()+" → "+it.Action).Font(kit.CodeFont).FontSize(11).TextColor(p.Ink2)
 				}
 			})
 		}
 		ui.Row(c).Justify(ui.End).Gap(8).Padding(2, 0, 0, 0).Children(func() {
-			kit.Btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { st.open = false })
-			kit.Btn(c, p, i18n.T("预检 (Dry-Run)")).Disabled(st.busy || strings.TrimSpace(st.draft) == "").OnClick(func() {
+			kit.Btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { st.Open = false })
+			kit.Btn(c, p, i18n.T("预检 (Dry-Run)")).Disabled(st.busy || strings.TrimSpace(st.Draft) == "").OnClick(func() {
 				a.runApplyYAMLModal(true)
 			})
-			kit.PrimaryBtn(c, p, i18n.T("应用到集群")).Disabled(st.busy || strings.TrimSpace(st.draft) == "").Tooltip(i18n.T("直接将清单应用到当前集群")).OnClick(func() {
+			kit.PrimaryBtn(c, p, i18n.T("应用到集群")).Disabled(st.busy || strings.TrimSpace(st.Draft) == "").Tooltip(i18n.T("直接将清单应用到当前集群")).OnClick(func() {
 				a.runApplyYAMLModal(false)
 			})
 		})
 	})
 }
 
-func (a *app) pickYAMLFileForApply() {
+func (a *App) pickYAMLFileForApply() {
 	if a.win == nil {
 		return
 	}
-	win, client := a.win, a.client
+	win, client := a.win, a.Client
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:  win,
@@ -346,65 +346,65 @@ func (a *app) pickYAMLFileForApply() {
 		}
 		raw, readErr := os.ReadFile(paths[0])
 		win.Update(func() {
-			if a.client != client || !a.applyModal.open {
+			if a.Client != client || !a.ApplyModal.Open {
 				return
 			}
 			if readErr != nil {
-				a.applyModal.errors = []string{i18n.T("读取文件失败：") + readErr.Error()}
+				a.ApplyModal.Errors = []string{i18n.T("读取文件失败：") + readErr.Error()}
 				return
 			}
-			a.applyModal.draft = string(raw)
-			a.applyModal.errors = nil
-			a.applyModal.checked = false
-			a.applyModal.items = nil
+			a.ApplyModal.Draft = string(raw)
+			a.ApplyModal.Errors = nil
+			a.ApplyModal.Checked = false
+			a.ApplyModal.Items = nil
 		})
 	}()
 }
 
-func (a *app) runApplyYAMLModal(dryRun bool) {
-	st := &a.applyModal
-	st.errors = nil
-	st.checked = false
-	st.items = nil
-	if _, err := k8s.ParseManifestDocuments(st.draft); err != nil {
-		st.errors = domain.SplitErrorLines(err.Error())
+func (a *App) runApplyYAMLModal(dryRun bool) {
+	st := &a.ApplyModal
+	st.Errors = nil
+	st.Checked = false
+	st.Items = nil
+	if _, err := k8s.ParseManifestDocuments(st.Draft); err != nil {
+		st.Errors = domain.SplitErrorLines(err.Error())
 		return
 	}
-	draft, ns := st.draft, st.namespace
+	draft, ns := st.Draft, st.namespace
 	st.busy = true
 	if dryRun {
 		st.busyLabel = i18n.T("正在执行服务端 Dry-Run 校验…")
 	} else {
 		st.busyLabel = i18n.T("正在应用清单到集群…")
 	}
-	a.runClusterTask(30*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	a.RunClusterTask(30*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		items, applyErr := k8s.ApplyManifestYAML(ctx, client, ns, draft, dryRun)
 		return func() {
-			a.applyModal.busy = false
-			a.applyModal.busyLabel = ""
+			a.ApplyModal.busy = false
+			a.ApplyModal.busyLabel = ""
 			if applyErr != nil {
-				a.applyModal.errors = domain.SplitErrorLines(applyErr.Error())
+				a.ApplyModal.Errors = domain.SplitErrorLines(applyErr.Error())
 				if !dryRun {
 					a.recordAudit(ns+"/manifest", "应用 YAML 清单", applyErr)
 				}
 				return
 			}
 			if dryRun {
-				a.applyModal.checked = true
-				a.applyModal.checkedDraft = draft
-				a.applyModal.items = items
+				a.ApplyModal.Checked = true
+				a.ApplyModal.checkedDraft = draft
+				a.ApplyModal.Items = items
 				return
 			}
 			for _, it := range items {
 				a.recordAudit(it.Summary(), "应用 YAML 清单", nil)
 			}
-			a.applyModal.open = false
-			a.applyModal.draft = ""
-			a.applyModal.items = nil
-			a.notice = fmt.Sprintf(i18n.T("已成功应用 %d 个资源"), len(items))
-			a.refreshResources(false)
-			if a.browser != nil {
-				a.loadBrowser(a.browser.route, a.browser.kind, a.browser.namespace, a.browser.query)
+			a.ApplyModal.Open = false
+			a.ApplyModal.Draft = ""
+			a.ApplyModal.Items = nil
+			a.Notice = fmt.Sprintf(i18n.T("已成功应用 %d 个资源"), len(items))
+			a.RefreshResources(false)
+			if a.Browser != nil {
+				a.LoadBrowser(a.Browser.route, a.Browser.Kind, a.Browser.Namespace, a.Browser.Query)
 			}
 		}
 	})

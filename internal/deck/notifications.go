@@ -15,17 +15,17 @@ import (
 
 type notificationState struct {
 	permission  string
-	mode        string
+	Mode        string
 	ctx         context.Context
-	cancel      context.CancelFunc
-	revision    uint64
-	failed      string
+	Cancel      context.CancelFunc
+	Revision    uint64
+	Failed      string
 	initialized bool
 }
 
-func (a *app) notificationHint() string {
-	if a.notifications.permission != "" {
-		return a.notifications.permission
+func (a *App) notificationHint() string {
+	if a.Notifications.permission != "" {
+		return a.Notifications.permission
 	}
 	switch runtime.GOOS {
 	case "darwin":
@@ -38,52 +38,52 @@ func (a *app) notificationHint() string {
 }
 
 func (s *notificationState) reset() {
-	if s.cancel != nil {
-		s.cancel()
-		s.cancel = nil
+	if s.Cancel != nil {
+		s.Cancel()
+		s.Cancel = nil
 	}
-	s.revision++
+	s.Revision++
 }
 
-func (a *app) setNotificationMode(mode string) {
-	s := &a.notifications
-	if s.mode == mode {
+func (a *App) SetNotificationMode(mode string) {
+	s := &a.Notifications
+	if s.Mode == mode {
 		return
 	}
 	s.reset()
-	s.mode = mode
+	s.Mode = mode
 	if mode == service.NotifyOff && a.win != nil {
 		mygo.ClearNotifications()
 	}
-	if a.cacheFile != "" && service.SaveSetting(a.cacheFile+".notifications", mode) != nil {
-		a.notice = i18n.T("通知设置已生效，但无法保存")
+	if a.CacheFile != "" && service.SaveSetting(a.CacheFile+".notifications", mode) != nil {
+		a.Notice = i18n.T("通知设置已生效，但无法保存")
 	}
 }
 
-func (s *notificationState) minLevel() service.AlertLevel     { return service.MinAlertLevel(s.mode) }
-func (s *notificationState) allows(l service.AlertLevel) bool { return service.AllowsAlert(s.mode, l) }
-func (s *notificationState) modeHint() string                 { return service.NotifyModeHint(s.mode) }
+func (s *notificationState) minLevel() service.AlertLevel     { return service.MinAlertLevel(s.Mode) }
+func (s *notificationState) Allows(l service.AlertLevel) bool { return service.AllowsAlert(s.Mode, l) }
+func (s *notificationState) modeHint() string                 { return service.NotifyModeHint(s.Mode) }
 
 // 系统通知可能出现在锁屏上，只传入简短摘要，原始错误留在应用内。
-func (a *app) desktop(route, summary string, level service.AlertLevel) {
-	s := &a.notifications
+func (a *App) desktop(route, summary string, level service.AlertLevel) {
+	s := &a.Notifications
 	test := route == "/test"
 	if test {
 		route = "/settings"
 	}
-	if a.win == nil || !test && !s.allows(level) {
+	if a.win == nil || !test && !s.Allows(level) {
 		return
 	}
 	if !mygo.NotificationsSupported() {
 		if test {
-			a.notice = a.notificationHint()
-		} else if a.notice == "" {
-			a.notice = summary
+			a.Notice = a.notificationHint()
+		} else if a.Notice == "" {
+			a.Notice = summary
 		}
 		return
 	}
-	if s.cancel == nil {
-		s.ctx, s.cancel = context.WithCancel(context.Background())
+	if s.Cancel == nil {
+		s.ctx, s.Cancel = context.WithCancel(context.Background())
 	}
 	ctx, w := s.ctx, a.win
 	n := mygo.NewNotification(mygo.NotificationOptions{
@@ -99,8 +99,8 @@ func (a *app) desktop(route, summary string, level service.AlertLevel) {
 		}
 		w.Focus()
 		w.Update(func() {
-			if ctx.Err() == nil && a.client != nil {
-				a.openPage(route)
+			if ctx.Err() == nil && a.Client != nil {
+				a.OpenPage(route)
 			}
 		})
 	})
@@ -118,25 +118,25 @@ func (a *app) desktop(route, summary string, level service.AlertLevel) {
 				a.checkNotificationPermission(test)
 			case errors.Is(err, mygo.ErrNotificationsDenied):
 				a.checkNotificationPermission(test)
-				a.notice = i18n.T("请在系统设置的「通知」中允许 KKS 发送通知")
+				a.Notice = i18n.T("请在系统设置的「通知」中允许 KKS 发送通知")
 			case test:
-				a.notice = i18n.T("发送失败，") + a.notificationHint()
-			case a.notice == "":
-				a.notice = summary
+				a.Notice = i18n.T("发送失败，") + a.notificationHint()
+			case a.Notice == "":
+				a.Notice = summary
 			}
 		})
 	}()
 }
 
-func (a *app) connected(data service.Snapshot, failed []string) {
+func (a *App) Connected(data service.Snapshot, failed []string) {
 	data.ObservedAt = time.Now()
 	a.Snapshot = data
 	defer a.updateMenu()
-	if a.notifications.initialized && a.notifications.failed == service.HealthFailures(failed) {
+	if a.Notifications.initialized && a.Notifications.Failed == service.HealthFailures(failed) {
 		return
 	}
-	a.notifications.initialized = true
-	a.notifications.failed = service.HealthFailures(failed)
+	a.Notifications.initialized = true
+	a.Notifications.Failed = service.HealthFailures(failed)
 	if len(failed) > 0 {
 		a.desktop("/clusters", i18n.T("集群资源读取失败：")+service.FailureNames(failed), service.LevelCritical)
 	} else {
@@ -144,30 +144,30 @@ func (a *app) connected(data service.Snapshot, failed []string) {
 	}
 }
 
-func (a *app) updateHealth(next service.Snapshot, failed []string, manual bool) {
+func (a *App) UpdateHealth(next service.Snapshot, failed []string, manual bool) {
 	next.ObservedAt = time.Now()
-	s := &a.notifications
+	s := &a.Notifications
 	if len(a.Pods) > 0 && (len(next.Pods) == 0 || &a.Pods[0] != &next.Pods[0]) {
 		a.invalidatePodDetails(next.Pods)
 	}
-	if a.PodsLoaded && s.mode != service.NotifyOff {
+	if a.PodsLoaded && s.Mode != service.NotifyOff {
 		old := a.Snapshot
-		if strings.Contains(s.failed, "事件") {
+		if strings.Contains(s.Failed, "事件") {
 			old.Events = next.Events
 		}
 		if msg, level, route := service.HealthChangesFor(old, next, s.minLevel()); msg != "" {
 			a.desktop(route, msg, level)
-			if a.notice == "" {
-				a.notice = msg
+			if a.Notice == "" {
+				a.Notice = msg
 			}
 		}
 	}
 	a.Snapshot = next
 	defer a.updateMenu()
 	key := service.HealthFailures(failed)
-	if key != s.failed {
-		s.failed = key
-		if manual || s.mode == service.NotifyOff {
+	if key != s.Failed {
+		s.Failed = key
+		if manual || s.Mode == service.NotifyOff {
 			return
 		}
 		if key != "" {
@@ -178,12 +178,12 @@ func (a *app) updateHealth(next service.Snapshot, failed []string, manual bool) 
 	}
 }
 
-func (a *app) openNotificationSettings() {
+func (a *App) openNotificationSettings() {
 	url := "x-apple.systempreferences:com.apple.preference.notifications"
 	if runtime.GOOS == "windows" {
 		url = "ms-settings:notifications"
 	}
 	if err := mygo.Shell.OpenExternal(url); err != nil {
-		a.notice = i18n.T("请在系统设置中打开通知设置")
+		a.Notice = i18n.T("请在系统设置中打开通知设置")
 	}
 }

@@ -94,6 +94,16 @@ type clusterClient struct {
 	restMapper *restmapper.DeferredDiscoveryRESTMapper
 }
 
+// NewClusterClient 使用给定的配置与底层客户端构造 ClusterClient。
+func NewClusterClient(cfg Config, client kubernetes.Interface, restConfig *rest.Config, kubeconfigPath string) ClusterClient {
+	return &clusterClient{
+		cfg:            cfg,
+		client:         client,
+		restConfig:     restConfig,
+		kubeconfigPath: kubeconfigPath,
+	}
+}
+
 // Config 实现 ClusterClient。
 func (c *clusterClient) Config() Config { return c.cfg }
 

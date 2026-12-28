@@ -25,7 +25,7 @@ type networkSamples struct {
 }
 
 // 网络计数不在 Metrics API 中，仅在查看指标时读取当前 Pod 所在节点。
-func (a *app) sampleNetwork(c *ui.Context, pod *core.Pod) {
+func (a *App) sampleNetwork(c *ui.Context, pod *core.Pod) {
 	if pod.Spec.NodeName == "" || pod.Spec.HostNetwork || a.win == nil {
 		return
 	}
@@ -41,18 +41,18 @@ func (a *app) sampleNetwork(c *ui.Context, pod *core.Pod) {
 		return
 	}
 	s.busy = true
-	client, win := a.client, a.win
+	client, win := a.Client, a.win
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		point, err := k8s.ReadPodTraffic(ctx, client, pod)
 		win.Update(func() {
-			if a.network != s || client != a.client {
+			if a.network != s || client != a.Client {
 				return
 			}
 			s.busy = false
 			s.err = err
-			s.next = time.Now().Add(max(a.sampleInterval, service.MinSampleInterval))
+			s.next = time.Now().Add(max(a.SampleInterval, service.MinSampleInterval))
 			if err != nil {
 				return
 			}
@@ -68,7 +68,7 @@ func (a *app) sampleNetwork(c *ui.Context, pod *core.Pod) {
 	}()
 }
 
-func (a *app) podNetworkCard(c *ui.Context, p *kit.Palette, pod *core.Pod, now time.Time, span time.Duration) {
+func (a *App) podNetworkCard(c *ui.Context, p *kit.Palette, pod *core.Pod, now time.Time, span time.Duration) {
 	kit.Card(c, p, i18n.T("网络吞吐"), func() {
 		if pod.Spec.NodeName == "" {
 			kit.PanelNote(c, p, i18n.T("Pod 尚未调度"), p.Mute)

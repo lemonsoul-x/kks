@@ -9,10 +9,10 @@ import (
 	"kks/internal/ui/pages"
 )
 
-func (a *app) startForward(pod corev1.Pod) {
-	a.forwards.Start(a.client, pod, a.runAfter, service.ForwardCallbacks{
+func (a *App) startForward(pod corev1.Pod) {
+	a.Forwards.Start(a.Client, pod, a.runAfter, service.ForwardCallbacks{
 		OnAudit:  a.recordAudit,
-		OnNotice: func(msg string) { a.notice = msg },
+		OnNotice: func(msg string) { a.Notice = msg },
 		OnAlert: func(route, summary string, warning bool) {
 			lvl := service.LevelInfo
 			if warning {
@@ -23,10 +23,10 @@ func (a *app) startForward(pod corev1.Pod) {
 	})
 }
 
-func (a *app) forwardPage(c *ui.Context, p *kit.Palette) {
+func (a *App) forwardPage(c *ui.Context, p *kit.Palette) {
 	pages.RenderForward(c, p, pages.ForwardProps{
 		Pods:    a.Pods,
-		State:   &a.forwards,
+		State:   &a.Forwards,
 		OnStart: a.startForward,
 	})
 }

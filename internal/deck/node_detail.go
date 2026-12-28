@@ -26,7 +26,7 @@ type nodeDetailState struct {
 	eventState ui.ListState
 }
 
-func (a *app) nodeByName(name string) *corev1.Node {
+func (a *App) nodeByName(name string) *corev1.Node {
 	for i := range a.Nodes {
 		if a.Nodes[i].Name == name {
 			return &a.Nodes[i]
@@ -35,20 +35,20 @@ func (a *app) nodeByName(name string) *corev1.Node {
 	return nil
 }
 
-func (a *app) ensureNodeUsage() {
+func (a *App) ensureNodeUsage() {
 	st := &a.nodeDet
-	if st.usageBusy || a.client == nil {
+	if st.usageBusy || a.Client == nil {
 		return
 	}
 	if time.Since(st.usageAt) < 15*time.Second && st.usage != nil {
 		return
 	}
-	src, ok := a.client.(k8s.NodeUsageSource)
+	src, ok := a.Client.(k8s.NodeUsageSource)
 	if !ok {
 		return
 	}
 	st.usageBusy = true
-	a.runClusterTask(10*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	a.RunClusterTask(10*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		m, err := src.NodeUsageMap(ctx)
 		return func() {
 			a.nodeDet.usageBusy = false
@@ -60,7 +60,7 @@ func (a *app) ensureNodeUsage() {
 	})
 }
 
-func (a *app) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
+func (a *App) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 	name := r.Param("name")
 	node := a.nodeByName(name)
 	st := &a.nodeDet
@@ -68,7 +68,7 @@ func (a *app) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 		st.tab = 0
 		st.name = name
 		st.showLabels = false
-		if a.resEdit.active && a.resEdit.key != "Node//"+name {
+		if a.ResEdit.Active && a.ResEdit.Key != "Node//"+name {
 			a.cancelResourceYAMLEdit()
 		}
 	}
@@ -77,7 +77,7 @@ func (a *app) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 		if node == nil {
 			ui.Row(c).Padding(16, kit.PageListInset).AlignItems(ui.Center).Gap(12).Children(func() {
 				ui.Text(c, i18n.T("未找到节点：")+name).FontSize(17).FontWeight(700).TextColor(p.Ink2).Grow(1)
-				kit.Btn(c, p, i18n.T("返回列表")).OnClick(func() { a.openPage("/nodes") })
+				kit.Btn(c, p, i18n.T("返回列表")).OnClick(func() { a.OpenPage("/nodes") })
 			})
 			return
 		}
@@ -157,7 +157,7 @@ func (a *app) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 	})
 }
 
-func (a *app) nodeOverviewPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
+func (a *App) nodeOverviewPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
 	live, hasLive := a.nodeDet.usage[node.Name]
 	pages.RenderNodeOverview(c, p, pages.NodeOverviewProps{
 		Node:         node,
@@ -169,7 +169,7 @@ func (a *app) nodeOverviewPanel(c *ui.Context, p *kit.Palette, node *corev1.Node
 	})
 }
 
-func (a *app) nodeYAMLPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
+func (a *App) nodeYAMLPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
 	cp := node.DeepCopy()
 	cp.APIVersion = "v1"
 	cp.Kind = "Node"
@@ -178,7 +178,7 @@ func (a *app) nodeYAMLPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
 	a.objectYAMLPanel(c, p, "Node", "", node.Name, string(rawBytes))
 }
 
-func (a *app) nodeEventsPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
+func (a *App) nodeEventsPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
 	a.eventsPanel(c, p, i18n.T("节点事件"), i18n.T("该节点暂无事件"), &a.nodeDet.eventState, func(ev *corev1.Event) bool {
 		return ev.InvolvedObject.Kind == "Node" && ev.InvolvedObject.Name == node.Name
 	})

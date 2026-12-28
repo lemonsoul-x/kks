@@ -23,17 +23,17 @@ import (
 
 const maxStreamLogLines = 8000
 
-func (a *app) currentLogOpts(aggregated bool) domain.LogFetchOpts {
-	tail := a.logTail
+func (a *App) currentLogOpts(aggregated bool) domain.LogFetchOpts {
+	tail := a.LogTail
 	if tail <= 0 {
 		tail = 500
 	}
 	return domain.LogFetchOpts{
 		Tail:       tail,
-		Since:      a.logSince,
-		Previous:   a.logPrevious,
+		Since:      a.LogSince,
+		Previous:   a.LogPrevious,
 		Timestamps: a.logShowTimestamps || aggregated,
-		Follow:     a.logFollow && !a.logPrevious,
+		Follow:     a.logFollow && !a.LogPrevious,
 	}
 }
 
@@ -43,12 +43,12 @@ type logStreamState struct {
 	connecting bool
 }
 
-func (a *app) resetLogs() {
+func (a *App) resetLogs() {
 	a.stopLogStream()
-	a.logCache.clear()
+	a.LogCache.Clear()
 }
 
-func (a *app) stopLogStream() {
+func (a *App) stopLogStream() {
 	if a.logStream.cancel != nil {
 		a.logStream.cancel()
 		a.logStream.cancel = nil
@@ -58,14 +58,14 @@ func (a *app) stopLogStream() {
 }
 
 // ensureLogStream 在真集群单容器开启 Follow 时维持一条实时流式日志连接。
-func (a *app) ensureLogStream(ns, name, container string, opts domain.LogFetchOpts) (string, error, bool) {
+func (a *App) ensureLogStream(ns, name, container string, opts domain.LogFetchOpts) (string, error, bool) {
 	key := ns + "/" + name + "#" + container + "|" + opts.CacheTag()
 	if a.logStream.key != key {
 		a.resetLogs()
 		ctx, cancel := context.WithCancel(context.Background())
 		a.logStream = logStreamState{key: key, cancel: cancel, connecting: true}
-		a.logCache.key = key
-		client, win := a.client, a.win
+		a.LogCache.Key = key
+		client, win := a.Client, a.win
 		go func() {
 			rc, err := client.PodLogs(ctx, ns, name, opts.K8sOptions(container, true))
 			if err != nil {
@@ -73,11 +73,11 @@ func (a *app) ensureLogStream(ns, name, container string, opts domain.LogFetchOp
 					return
 				}
 				win.Update(func() {
-					if ctx.Err() != nil || a.logStream.key != key || a.client != client {
+					if ctx.Err() != nil || a.logStream.key != key || a.Client != client {
 						return
 					}
 					a.logStream.connecting = false
-					a.logCache = podDetailCache{key: key, err: err}
+					a.LogCache = PodDetailCache{Key: key, Err: err}
 					a.recordAudit(ns+"/"+name, "读取日志", err)
 				})
 				return
@@ -97,11 +97,11 @@ func (a *app) ensureLogStream(ns, name, container string, opts domain.LogFetchOp
 					text = strings.Join(lines, "\n") + "\n"
 				}
 				win.Update(func() {
-					if ctx.Err() != nil || a.logStream.key != key || a.client != client {
+					if ctx.Err() != nil || a.logStream.key != key || a.Client != client {
 						return
 					}
 					a.logStream.connecting = false
-					a.logCache = podDetailCache{key: key, text: text, err: finalErr}
+					a.LogCache = PodDetailCache{Key: key, Text: text, Err: finalErr}
 				})
 				dirty = false
 			}
@@ -133,13 +133,13 @@ func (a *app) ensureLogStream(ns, name, container string, opts domain.LogFetchOp
 			}
 		}()
 	}
-	if a.logCache.key == key {
-		return a.logCache.text, a.logCache.err, a.logStream.connecting
+	if a.LogCache.Key == key {
+		return a.LogCache.Text, a.LogCache.Err, a.logStream.connecting
 	}
 	return "", nil, a.logStream.connecting
 }
 
-func (a *app) exportLogs(defaultName, content string) {
+func (a *App) exportLogs(defaultName, content string) {
 	if a.win == nil {
 		return
 	}
@@ -157,22 +157,22 @@ func (a *app) exportLogs(defaultName, content string) {
 		writeErr := os.WriteFile(path, []byte(content), 0644)
 		win.Update(func() {
 			if writeErr != nil {
-				a.notice = i18n.T("导出日志失败：") + writeErr.Error()
+				a.Notice = i18n.T("导出日志失败：") + writeErr.Error()
 				return
 			}
-			a.notice = i18n.T("日志已导出")
+			a.Notice = i18n.T("日志已导出")
 		})
 	}()
 }
 
 // filteredLogs 是要显示的日志行，默认最新的在前，可切换为正序（便于阅读堆栈）。
-func (a *app) filteredLogs(text string) []string {
-	return kit.FilterLogLines(text, a.logSearch, a.logLevel, a.logChronological)
+func (a *App) filteredLogs(text string) []string {
+	return kit.FilterLogLines(text, a.LogSearch, a.LogLevel, a.LogChronological)
 }
 
-const allLogContainers = "全部容器"
+const AllLogContainers = "全部容器"
 
-func (a *app) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
+func (a *App) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 	ns, podName := pod.Namespace, pod.Name
 	containers := make([]string, 0, len(pod.Spec.InitContainers)+len(pod.Spec.Containers)+len(pod.Spec.EphemeralContainers))
 	add := func(name string) {
@@ -190,16 +190,16 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 	}
 	options := containers
 	if len(containers) > 1 {
-		options = append([]string{allLogContainers}, containers...)
+		options = append([]string{AllLogContainers}, containers...)
 	}
-	if len(options) > 0 && !slices.Contains(options, a.logContainer) {
-		a.logContainer = options[0]
+	if len(options) > 0 && !slices.Contains(options, a.LogContainer) {
+		a.LogContainer = options[0]
 		a.resetLogs()
 	}
-	if a.logTail <= 0 {
-		a.logTail = 500
+	if a.LogTail <= 0 {
+		a.LogTail = 500
 	}
-	aggregated := a.logContainer == allLogContainers && len(containers) > 1
+	aggregated := a.LogContainer == AllLogContainers && len(containers) > 1
 	opts := a.currentLogOpts(aggregated)
 	var logText string
 	var logErr error
@@ -209,10 +209,10 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 		a.stopLogStream()
 		logText, logErr, logLoading = a.podAllLogsOpts(ns, podName, containers, opts)
 	case a.win != nil && opts.Follow && !opts.Previous:
-		logText, logErr, logLoading = a.ensureLogStream(ns, podName, a.logContainer, opts)
+		logText, logErr, logLoading = a.ensureLogStream(ns, podName, a.LogContainer, opts)
 	default:
 		a.stopLogStream()
-		logText, logErr, logLoading = a.podLogsOpts(ns, podName, a.logContainer, opts)
+		logText, logErr, logLoading = a.podLogsOpts(ns, podName, a.LogContainer, opts)
 	}
 	var lines []string
 	if logErr == nil && logText != "" {
@@ -221,25 +221,25 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 	ui.Row(c).Gap(10).Padding(10, kit.DiagnosticInset, 8, kit.DiagnosticInset).
 		AlignItems(ui.Center).Shrink(0).Children(func() {
 		if len(options) > 1 {
-			selected := a.logContainer
+			selected := a.LogContainer
 			if kit.DropDown(c, p, &selected, options, i18n.T("日志容器")).Changed() {
-				a.logContainer = selected
+				a.LogContainer = selected
 				a.resetLogs()
 			}
 		}
-		kit.SearchField(c, p, &a.logSearch, i18n.T("搜索日志"), i18n.T("搜索日志"))
-		kit.Seg(c, p, &a.logLevel, i18n.T("全部"), i18n.T("仅警告/错误")).Label(i18n.T("日志级别"))
+		kit.SearchField(c, p, &a.LogSearch, i18n.T("搜索日志"), i18n.T("搜索日志"))
+		kit.Seg(c, p, &a.LogLevel, i18n.T("全部"), i18n.T("仅警告/错误")).Label(i18n.T("日志级别"))
 		ui.Box(c).Grow(1).MinWidth(0)
 		orderLabel := i18n.T("最新在前")
-		if a.logChronological {
+		if a.LogChronological {
 			orderLabel = i18n.T("最早在前")
 		}
 		if kit.Btn(c, p, orderLabel).Tooltip(i18n.T("切换日志排序")).Clicked() {
-			a.logChronological = !a.logChronological
+			a.LogChronological = !a.LogChronological
 		}
 		if kit.Btn(c, p, i18n.T("复制")).Disabled(len(lines) == 0).Tooltip(i18n.T("复制当前显示的日志")).Clicked() {
 			c.WriteClipboard(kit.FormatLogsForCopy(lines, aggregated))
-			a.notice = fmt.Sprintf(i18n.T("已复制 %d 行日志"), len(lines))
+			a.Notice = fmt.Sprintf(i18n.T("已复制 %d 行日志"), len(lines))
 		}
 		kit.Btn(c, p, i18n.T("导出")).Disabled(len(lines) == 0).Tooltip(i18n.T("导出当前显示的日志到文件")).OnClick(func() {
 			a.exportLogs(fmt.Sprintf("%s-%s.log", ns, podName), kit.FormatLogsForCopy(lines, aggregated))
@@ -248,15 +248,15 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 	ui.Row(c).Wrap().Gap(8).Padding(0, kit.DiagnosticInset, 9, kit.DiagnosticInset).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Hair2).
 		AlignItems(ui.Center).Shrink(0).Children(func() {
-		kit.ToggleChip(c, p, i18n.T("上次容器"), a.logPrevious, false, i18n.T("查看容器上一次终止前的日志（--previous）"), func() {
-			a.logPrevious = !a.logPrevious
+		kit.ToggleChip(c, p, i18n.T("上次容器"), a.LogPrevious, false, i18n.T("查看容器上一次终止前的日志（--previous）"), func() {
+			a.LogPrevious = !a.LogPrevious
 			a.resetLogs()
 		})
 		followLabel := i18n.T("实时跟踪")
-		if !a.logFollow || a.logPrevious {
+		if !a.logFollow || a.LogPrevious {
 			followLabel = i18n.T("已暂停")
 		}
-		kit.ToggleChip(c, p, followLabel, a.logFollow && !a.logPrevious, a.logPrevious, i18n.T("开启或暂停实时流式跟踪日志（Follow）"), func() {
+		kit.ToggleChip(c, p, followLabel, a.logFollow && !a.LogPrevious, a.LogPrevious, i18n.T("开启或暂停实时流式跟踪日志（Follow）"), func() {
 			a.logFollow = !a.logFollow
 			a.resetLogs()
 		})
@@ -268,18 +268,18 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 				}
 			}
 		}
-		selectLogOption(i18n.T("日志行数"), fmt.Sprintf(i18n.T("%d 行"), a.logTail), &a.logTail,
+		selectLogOption(i18n.T("日志行数"), fmt.Sprintf(i18n.T("%d 行"), a.LogTail), &a.LogTail,
 			[]string{i18n.T("200 行"), i18n.T("500 行"), i18n.T("1000 行"), i18n.T("5000 行")}, []int64{200, 500, 1000, 5000})
 		sinceOpts := []string{i18n.T("全部时间"), i18n.T("最近 15 分钟"), i18n.T("最近 1 小时"), i18n.T("最近 6 小时")}
 		sinceVals := []int64{0, 900, 3600, 21600}
-		sinceLabel := sinceOpts[max(0, slices.Index(sinceVals, a.logSince))]
-		selectLogOption(i18n.T("日志时间范围"), sinceLabel, &a.logSince, sinceOpts, sinceVals)
+		sinceLabel := sinceOpts[max(0, slices.Index(sinceVals, a.LogSince))]
+		selectLogOption(i18n.T("日志时间范围"), sinceLabel, &a.LogSince, sinceOpts, sinceVals)
 		kit.ToggleChip(c, p, i18n.T("时间戳"), a.logShowTimestamps || aggregated, aggregated, i18n.T("显示服务端 RFC3339 时间戳"), func() {
 			a.logShowTimestamps = !a.logShowTimestamps
 			a.resetLogs()
 		})
-		kit.ToggleChip(c, p, i18n.T("自动换行"), a.logWrap, false, i18n.T("切换长日志自动换行"), func() {
-			a.logWrap = !a.logWrap
+		kit.ToggleChip(c, p, i18n.T("自动换行"), a.LogWrap, false, i18n.T("切换长日志自动换行"), func() {
+			a.LogWrap = !a.LogWrap
 		})
 		ui.Box(c).Grow(1)
 		kit.Btn(c, p, i18n.T("刷新")).Tooltip(i18n.T("重新拉取日志")).OnClick(a.resetLogs)
@@ -296,7 +296,7 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 		kit.PanelNote(c, p, i18n.T("（无日志输出）"), p.Mute)
 		return
 	}
-	logList(c, p, &a.logState, lines, a.logSearch, aggregated, a.logWrap)
+	logList(c, p, &a.logState, lines, a.LogSearch, aggregated, a.LogWrap)
 }
 
 func logList(c *ui.Context, p *kit.Palette, state *ui.ListState, lines []string, search string, aggregated, wrap bool) {
@@ -317,9 +317,9 @@ func logList(c *ui.Context, p *kit.Palette, state *ui.ListState, lines []string,
 	})
 }
 
-func (a *app) podLogsOpts(ns, name, container string, opts domain.LogFetchOpts) (string, error, bool) {
-	client := a.client
-	return a.cachedDetail(&a.logCache, ns, name+"#"+container+"|"+opts.CacheTag(), func(ctx context.Context) (string, error) {
+func (a *App) podLogsOpts(ns, name, container string, opts domain.LogFetchOpts) (string, error, bool) {
+	client := a.Client
+	return a.cachedDetail(&a.LogCache, ns, name+"#"+container+"|"+opts.CacheTag(), func(ctx context.Context) (string, error) {
 		raw, err := service.ReadContainerLogs(ctx, client, ns, name, container, opts)
 		if err != nil {
 			return "", err
@@ -339,9 +339,9 @@ func (a *app) podLogsOpts(ns, name, container string, opts domain.LogFetchOpts) 
 	})
 }
 
-func (a *app) podAllLogsOpts(ns, name string, containers []string, opts domain.LogFetchOpts) (string, error, bool) {
-	client := a.client
-	return a.cachedDetail(&a.logCache, ns, name+"#"+allLogContainers+"|"+opts.CacheTag(), func(ctx context.Context) (string, error) {
+func (a *App) podAllLogsOpts(ns, name string, containers []string, opts domain.LogFetchOpts) (string, error, bool) {
+	client := a.Client
+	return a.cachedDetail(&a.LogCache, ns, name+"#"+AllLogContainers+"|"+opts.CacheTag(), func(ctx context.Context) (string, error) {
 		return service.FetchAllContainerLogs(ctx, client, ns, name, containers, opts)
 	})
 }

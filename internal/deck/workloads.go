@@ -25,7 +25,7 @@ import (
 // ============ 通用扩缩容弹窗 ============
 
 type scaleModalState struct {
-	open      bool
+	Open      bool
 	busy      bool
 	kind      string
 	namespace string
@@ -36,9 +36,9 @@ type scaleModalState struct {
 	onDone    func()
 }
 
-func (a *app) openScaleModal(kind, ns, name string, current int32, onDone func()) {
-	a.scaleModal = scaleModalState{
-		open:      true,
+func (a *App) openScaleModal(kind, ns, name string, current int32, onDone func()) {
+	a.ScaleModal = scaleModalState{
+		Open:      true,
 		kind:      kind,
 		namespace: ns,
 		name:      name,
@@ -48,12 +48,12 @@ func (a *app) openScaleModal(kind, ns, name string, current int32, onDone func()
 	}
 }
 
-func (a *app) scaleDialog(c *ui.Context, p *kit.Palette) {
-	st := &a.scaleModal
-	if !st.open {
+func (a *App) scaleDialog(c *ui.Context, p *kit.Palette) {
+	st := &a.ScaleModal
+	if !st.Open {
 		return
 	}
-	ui.DialogBase(c, &st.open, func(back, panel ui.Element) {
+	ui.DialogBase(c, &st.Open, func(back, panel ui.Element) {
 		kit.StyleModalDialog(c, p, back, panel, 420)
 		ui.Text(c, fmt.Sprintf(i18n.T("扩缩容 %s"), st.kind)).FontSize(16).FontWeight(700).TextColor(p.Ink)
 		ui.Text(c, fmt.Sprintf("%s/%s · %s %d", st.namespace, st.name, i18n.T("当前副本数"), st.current)).FontSize(12.5).TextColor(p.Ink2)
@@ -80,7 +80,7 @@ func (a *app) scaleDialog(c *ui.Context, p *kit.Palette) {
 			ui.Text(c, st.err).FontSize(12).TextColor(p.Signal)
 		}
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-			kit.Btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { st.open = false })
+			kit.Btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { st.Open = false })
 			kit.PrimaryBtn(c, p, i18n.T("确认扩缩容")).Disabled(st.busy).OnClick(func() {
 				n, err := strconv.Atoi(strings.TrimSpace(st.input))
 				if err != nil || n < 0 {
@@ -90,18 +90,18 @@ func (a *app) scaleDialog(c *ui.Context, p *kit.Palette) {
 				st.err = ""
 				st.busy = true
 				kind, ns, name, onDone := st.kind, st.namespace, st.name, st.onDone
-				a.runClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+				a.RunClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 					err := k8s.ScaleWorkload(ctx, client, kind, ns, name, int32(n))
 					return func() {
-						a.scaleModal.busy = false
+						a.ScaleModal.busy = false
 						a.recordAudit(ns+"/"+name, "扩缩容 "+kind, err)
 						if err != nil {
-							a.scaleModal.err = err.Error()
+							a.ScaleModal.err = err.Error()
 							return
 						}
-						a.scaleModal.open = false
-						a.notice = fmt.Sprintf(i18n.T("%s/%s 副本数已调整为 %d"), kind, name, n)
-						a.refreshResources(false)
+						a.ScaleModal.Open = false
+						a.Notice = fmt.Sprintf(i18n.T("%s/%s 副本数已调整为 %d"), kind, name, n)
+						a.RefreshResources(false)
 						if onDone != nil {
 							onDone()
 						}
@@ -115,7 +115,7 @@ func (a *app) scaleDialog(c *ui.Context, p *kit.Palette) {
 // ============ 通用危险/运维操作二次确认弹窗 ============
 
 type genericConfirmState struct {
-	open        bool
+	Open        bool
 	busy        bool
 	destructive bool
 	title       string
@@ -127,9 +127,9 @@ type genericConfirmState struct {
 	onDone      func()
 }
 
-func (a *app) openGenericConfirm(title, message, buttonLabel string, destructive bool, auditKey, auditAction string, run func(context.Context, k8s.ClusterClient) (string, error), onDone func()) {
-	a.genericConfirm = genericConfirmState{
-		open:        true,
+func (a *App) openGenericConfirm(title, message, buttonLabel string, destructive bool, auditKey, auditAction string, run func(context.Context, k8s.ClusterClient) (string, error), onDone func()) {
+	a.GenericConfirm = genericConfirmState{
+		Open:        true,
 		destructive: destructive,
 		title:       title,
 		message:     message,
@@ -141,12 +141,12 @@ func (a *app) openGenericConfirm(title, message, buttonLabel string, destructive
 	}
 }
 
-func (a *app) confirmGenericAction(c *ui.Context) {
-	st := &a.genericConfirm
-	if !st.open {
+func (a *App) confirmGenericAction(c *ui.Context) {
+	st := &a.GenericConfirm
+	if !st.Open {
 		return
 	}
-	if ui.AlertDialogWith(c, &st.open, st.title, st.message,
+	if ui.AlertDialogWith(c, &st.Open, st.title, st.message,
 		ui.AlertButton{Label: i18n.T("取消")},
 		ui.AlertButton{Label: st.buttonLabel, Destructive: st.destructive}) != 1 {
 		return
@@ -157,23 +157,23 @@ func (a *app) confirmGenericAction(c *ui.Context) {
 	runFn, onDone := st.run, st.onDone
 	auditKey, auditAction := st.auditKey, st.auditAction
 	st.busy = true
-	a.runClusterTask(30*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	a.RunClusterTask(30*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		msg, err := runFn(ctx, client)
 		return func() {
-			a.genericConfirm = genericConfirmState{}
+			a.GenericConfirm = genericConfirmState{}
 			if auditKey != "" && auditAction != "" {
 				a.recordAudit(auditKey, auditAction, err)
 			}
 			if err != nil {
-				a.notice = i18n.T("操作失败：") + domain.FirstLine(err.Error())
+				a.Notice = i18n.T("操作失败：") + domain.FirstLine(err.Error())
 				return
 			}
 			if msg != "" {
-				a.notice = msg
+				a.Notice = msg
 			} else {
-				a.notice = i18n.T("操作已提交")
+				a.Notice = i18n.T("操作已提交")
 			}
-			a.refreshResources(false)
+			a.RefreshResources(false)
 			if onDone != nil {
 				onDone()
 			}
@@ -183,51 +183,51 @@ func (a *app) confirmGenericAction(c *ui.Context) {
 
 // ============ 新建命名空间弹窗 ============
 
-type createNSModalState struct {
-	open bool
+type CreateNSModalState struct {
+	Open bool
 	busy bool
-	name string
+	Name string
 	err  string
 }
 
-func (a *app) createNSDialog(c *ui.Context, p *kit.Palette) {
-	st := &a.createNSModal
-	if !st.open {
+func (a *App) createNSDialog(c *ui.Context, p *kit.Palette) {
+	st := &a.CreateNSModal
+	if !st.Open {
 		return
 	}
-	ui.DialogBase(c, &st.open, func(back, panel ui.Element) {
+	ui.DialogBase(c, &st.Open, func(back, panel ui.Element) {
 		kit.StyleModalDialog(c, p, back, panel, 420)
 		ui.Text(c, i18n.T("新建命名空间")).FontSize(16).FontWeight(700).TextColor(p.Ink)
 		ui.Text(c, i18n.T("命名空间名称只能包含小写字母、数字和连字符（DNS-1123 标签）。")).FontSize(12).TextColor(p.Mute)
-		kit.FilterControl(ui.TextInputBase(c, &st.name).Placeholder("e.g. staging"), p).
+		kit.FilterControl(ui.TextInputBase(c, &st.Name).Placeholder("e.g. staging"), p).
 			FillWidth().Padding(0, 10).FontSize(13).TextColor(p.Ink).
 			Label(i18n.T("命名空间名称"))
 		if st.err != "" {
 			ui.Text(c, st.err).FontSize(12).TextColor(p.Signal)
 		}
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-			kit.Btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { st.open = false })
+			kit.Btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { st.Open = false })
 			kit.PrimaryBtn(c, p, i18n.T("创建")).Disabled(st.busy).OnClick(func() {
-				st.name = strings.TrimSpace(st.name)
-				if st.name == "" {
+				st.Name = strings.TrimSpace(st.Name)
+				if st.Name == "" {
 					st.err = i18n.T("请输入命名空间名称")
 					return
 				}
 				st.err = ""
 				st.busy = true
-				nsName := st.name
-				a.runClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+				nsName := st.Name
+				a.RunClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 					_, err := k8s.CreateNamespace(ctx, client, nsName)
 					return func() {
-						a.createNSModal.busy = false
+						a.CreateNSModal.busy = false
 						a.recordAudit(nsName, "创建命名空间", err)
 						if err != nil {
-							a.createNSModal.err = err.Error()
+							a.CreateNSModal.err = err.Error()
 							return
 						}
-						a.createNSModal = createNSModalState{}
-						a.notice = fmt.Sprintf(i18n.T("已创建命名空间 %s"), nsName)
-						a.refreshResources(false)
+						a.CreateNSModal = CreateNSModalState{}
+						a.Notice = fmt.Sprintf(i18n.T("已创建命名空间 %s"), nsName)
+						a.RefreshResources(false)
 					}
 				})
 			})
@@ -256,7 +256,7 @@ type deploymentDetailState struct {
 	eventState   ui.ListState
 }
 
-func (a *app) deploymentByKey(key string) *appsv1.Deployment {
+func (a *App) deploymentByKey(key string) *appsv1.Deployment {
 	if a.Deployments == nil {
 		return nil
 	}
@@ -269,7 +269,7 @@ func (a *app) deploymentByKey(key string) *appsv1.Deployment {
 	return nil
 }
 
-func (a *app) podsOfDeployment(dep *appsv1.Deployment) []*corev1.Pod {
+func (a *App) podsOfDeployment(dep *appsv1.Deployment) []*corev1.Pod {
 	var out []*corev1.Pod
 	var sel labels.Selector
 	if dep.Spec.Selector != nil {
@@ -291,14 +291,14 @@ func (a *app) podsOfDeployment(dep *appsv1.Deployment) []*corev1.Pod {
 	return out
 }
 
-func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
+func (a *App) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 	ns, name := r.Param("namespace"), r.Param("name")
 	key := ns + "/" + name
 	dep := a.deploymentByKey(key)
 	st := &a.depDetail
 	if st.key != key {
 		*st = deploymentDetailState{key: key}
-		if a.resEdit.active && a.resEdit.key != "Deployment/"+key {
+		if a.ResEdit.Active && a.ResEdit.Key != "Deployment/"+key {
 			a.cancelResourceYAMLEdit()
 		}
 	}
@@ -306,7 +306,7 @@ func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 		if dep == nil {
 			ui.Row(c).Padding(16, kit.PageListInset).AlignItems(ui.Center).Gap(12).Children(func() {
 				ui.Text(c, i18n.T("未找到部署：")+key).FontSize(17).FontWeight(700).TextColor(p.Ink2).Grow(1)
-				kit.Btn(c, p, i18n.T("返回列表")).OnClick(func() { a.openPage("/deployments") })
+				kit.Btn(c, p, i18n.T("返回列表")).OnClick(func() { a.OpenPage("/deployments") })
 			})
 			return
 		}
@@ -358,7 +358,7 @@ func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 							return "", err
 						}
 						return fmt.Sprintf(i18n.T("已删除 Deployment/%s"), dep.Name), nil
-					}, func() { a.openPage("/deployments") },
+					}, func() { a.OpenPage("/deployments") },
 				)
 			})
 			detailCloseButton(c, p).OnClick(a.closeDetail)
@@ -381,7 +381,7 @@ func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 	})
 }
 
-func (a *app) deploymentOverviewPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment, desired int32) {
+func (a *App) deploymentOverviewPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment, desired int32) {
 	pods := a.podsOfDeployment(dep)
 	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Scroll(c).Fill().Padding(6, 0, kit.CardGap, 0).ScrollbarInsets(12, 0, 0).Gap(kit.CardGap).Children(func() {
@@ -430,9 +430,9 @@ func (a *app) deploymentOverviewPanel(c *ui.Context, p *kit.Palette, dep *appsv1
 					}
 					ui.Row(c).Justify(ui.End).Padding(0, 0, 4, 0).Children(func() {
 						kit.Btn(c, p, i18n.T("在 Pod 列表查看 ↗")).OnClick(func() {
-							a.namespace, a.search, a.resourceSearch = dep.Namespace, dep.Name, dep.Name
-							a.status = ""
-							a.openPage("/pods")
+							a.Namespace, a.Search, a.resourceSearch = dep.Namespace, dep.Name, dep.Name
+							a.Status = ""
+							a.OpenPage("/pods")
 						})
 					})
 					for _, pod := range pods {
@@ -446,10 +446,10 @@ func (a *app) deploymentOverviewPanel(c *ui.Context, p *kit.Palette, dep *appsv1
 }
 
 // linkedPodRow 是 Deployment / Node 概览页共用的可点击关联 Pod 行。
-func (a *app) linkedPodRow(c *ui.Context, p *kit.Palette, pd *corev1.Pod, rightMeta string) {
+func (a *App) linkedPodRow(c *ui.Context, p *kit.Palette, pd *corev1.Pod, rightMeta string) {
 	col := pages.PodStatusColor(p, *pd)
 	row := ui.ButtonBase(c).Row().FillWidth().Height(40).Padding(0, 10).Radius(8).Gap(10).AlignItems(ui.Center).
-		Label(pd.Name).OnClick(func() { a.openPage("/pod/" + pd.Namespace + "/" + pd.Name) })
+		Label(pd.Name).OnClick(func() { a.OpenPage("/pod/" + pd.Namespace + "/" + pd.Name) })
 	if row.Hovered() {
 		row.Background(p.Hover)
 	}
@@ -462,7 +462,7 @@ func (a *app) linkedPodRow(c *ui.Context, p *kit.Palette, pd *corev1.Pod, rightM
 	})
 }
 
-func (a *app) deploymentYAMLPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment) {
+func (a *App) deploymentYAMLPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment) {
 	cp := dep.DeepCopy()
 	cp.APIVersion = "apps/v1"
 	cp.Kind = "Deployment"
@@ -471,14 +471,14 @@ func (a *app) deploymentYAMLPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Dep
 	a.objectYAMLPanel(c, p, "Deployment", dep.Namespace, dep.Name, string(rawBytes))
 }
 
-func (a *app) loadDeploymentLogs(dep *appsv1.Deployment) {
+func (a *App) loadDeploymentLogs(dep *appsv1.Deployment) {
 	st := &a.depDetail
 	key := dep.Namespace + "/" + dep.Name
 	st.logLoading = true
 	st.logErr = nil
 	st.logLoadedKey = key
 	pods := a.podsOfDeployment(dep)
-	a.runClusterTask(20*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	a.RunClusterTask(20*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		text, err := service.FetchMultiPodLogs(ctx, client, pods)
 		return func() {
 			if a.depDetail.key != key {
@@ -491,7 +491,7 @@ func (a *app) loadDeploymentLogs(dep *appsv1.Deployment) {
 	})
 }
 
-func (a *app) deploymentAggregatedLogsPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment) {
+func (a *App) deploymentAggregatedLogsPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment) {
 	st := &a.depDetail
 	key := dep.Namespace + "/" + dep.Name
 	if st.logLoadedKey != key && !st.logLoading {
@@ -516,7 +516,7 @@ func (a *app) deploymentAggregatedLogsPanel(c *ui.Context, p *kit.Palette, dep *
 		}
 		if kit.Btn(c, p, i18n.T("复制")).Disabled(len(lines) == 0).Clicked() {
 			c.WriteClipboard(kit.FormatLogsForCopy(lines, true))
-			a.notice = fmt.Sprintf(i18n.T("已复制 %d 行日志"), len(lines))
+			a.Notice = fmt.Sprintf(i18n.T("已复制 %d 行日志"), len(lines))
 		}
 		kit.Btn(c, p, i18n.T("导出")).Disabled(len(lines) == 0).OnClick(func() {
 			a.exportLogs(fmt.Sprintf("%s-%s-all.log", dep.Namespace, dep.Name), kit.FormatLogsForCopy(lines, true))
@@ -537,13 +537,13 @@ func (a *app) deploymentAggregatedLogsPanel(c *ui.Context, p *kit.Palette, dep *
 	logList(c, p, &st.logListState, lines, st.logSearch, true, true)
 }
 
-func (a *app) loadDeploymentRevisions(dep *appsv1.Deployment) {
+func (a *App) loadDeploymentRevisions(dep *appsv1.Deployment) {
 	st := &a.depDetail
 	key := dep.Namespace + "/" + dep.Name
 	st.revLoading = true
 	st.revErr = nil
 	st.revLoadedKey = key
-	a.runClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	a.RunClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		revs, err := k8s.DeploymentRevisions(ctx, client, dep.Namespace, dep.Name)
 		return func() {
 			if a.depDetail.key != key {
@@ -556,7 +556,7 @@ func (a *app) loadDeploymentRevisions(dep *appsv1.Deployment) {
 	})
 }
 
-func (a *app) deploymentRevisionsPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment) {
+func (a *App) deploymentRevisionsPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment) {
 	st := &a.depDetail
 	key := dep.Namespace + "/" + dep.Name
 	if st.revLoadedKey != key && !st.revLoading {
@@ -620,7 +620,7 @@ func (a *app) deploymentRevisionsPanel(c *ui.Context, p *kit.Palette, dep *appsv
 	})
 }
 
-func (a *app) deploymentEventsPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment) {
+func (a *App) deploymentEventsPanel(c *ui.Context, p *kit.Palette, dep *appsv1.Deployment) {
 	podNames := map[string]bool{}
 	for _, pod := range a.podsOfDeployment(dep) {
 		podNames[pod.Name] = true

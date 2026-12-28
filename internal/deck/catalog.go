@@ -19,13 +19,13 @@ import (
 )
 
 type resourceBrowser struct {
-	route, namespace, query string
-	kind                    k8s.ResourceType
-	rows                    []domain.ResourceRow
+	route, Namespace, Query string
+	Kind                    k8s.ResourceType
+	Rows                    []domain.ResourceRow
 	list                    ui.ListState
-	err                     error
+	Err                     error
 	cancel                  context.CancelFunc
-	selected                *domain.ResourceRow
+	Selected                *domain.ResourceRow
 	manifest                string
 
 	// Secret 按需解密状态
@@ -42,24 +42,24 @@ type resourceBrowser struct {
 	endpoints []k8s.ServiceEndpoint
 }
 
-func (a *app) closeBrowser() {
-	if a.browser != nil && a.browser.cancel != nil {
-		a.browser.cancel()
+func (a *App) closeBrowser() {
+	if a.Browser != nil && a.Browser.cancel != nil {
+		a.Browser.cancel()
 	}
-	a.browser = nil
+	a.Browser = nil
 }
 
-func (a *app) loadBrowser(route string, kind k8s.ResourceType, ns, query string) {
+func (a *App) LoadBrowser(route string, kind k8s.ResourceType, ns, query string) {
 	a.closeBrowser()
-	b := &resourceBrowser{route: route, kind: kind, namespace: ns, query: query}
-	a.browser = b
-	if a.client == nil {
-		b.err = fmt.Errorf("%s", i18n.T("请先连接集群"))
+	b := &resourceBrowser{route: route, Kind: kind, Namespace: ns, Query: query}
+	a.Browser = b
+	if a.Client == nil {
+		b.Err = fmt.Errorf("%s", i18n.T("请先连接集群"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	b.cancel = cancel
-	client := a.client
+	client := a.Client
 	a.background(func() func() {
 		defer cancel()
 		objs, err := kind.List(ctx, client, ns)
@@ -68,10 +68,10 @@ func (a *app) loadBrowser(route string, kind k8s.ResourceType, ns, query string)
 			rows[i] = domain.DescribeResource(kind, obj)
 		}
 		return func() {
-			if a.browser != b {
+			if a.Browser != b {
 				return
 			}
-			b.rows, b.err, b.cancel = rows, err, nil
+			b.Rows, b.Err, b.cancel = rows, err, nil
 			if err != nil {
 				a.desktop(route, i18n.T("读取资源列表失败"), service.LevelWarning)
 			}
@@ -79,17 +79,17 @@ func (a *app) loadBrowser(route string, kind k8s.ResourceType, ns, query string)
 	})
 }
 
-func (a *app) loadSecretDetail(b *resourceBrowser, row *domain.ResourceRow) {
-	if b.secretLoading || a.client == nil {
+func (a *App) loadSecretDetail(b *resourceBrowser, row *domain.ResourceRow) {
+	if b.secretLoading || a.Client == nil {
 		return
 	}
 	b.secretLoading = true
 	b.secretErr = nil
-	kind, ns, name := b.kind, row.Obj.GetNamespace(), row.Obj.GetName()
-	a.runClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	kind, ns, name := b.Kind, row.Obj.GetNamespace(), row.Obj.GetName()
+	a.RunClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		obj, err := kind.Get(ctx, client, ns, name)
 		return func() {
-			if a.browser != b {
+			if a.Browser != b {
 				return
 			}
 			b.secretLoading = false
@@ -125,9 +125,9 @@ func (a *app) loadSecretDetail(b *resourceBrowser, row *domain.ResourceRow) {
 	})
 }
 
-func (a *app) ensureServiceEndpoints(b *resourceBrowser, row *domain.ResourceRow) {
+func (a *App) ensureServiceEndpoints(b *resourceBrowser, row *domain.ResourceRow) {
 	key := row.Obj.GetNamespace() + "/" + row.Obj.GetName()
-	if b.epKey == key || b.epLoading || a.client == nil {
+	if b.epKey == key || b.epLoading || a.Client == nil {
 		return
 	}
 	b.epKey = key
@@ -135,10 +135,10 @@ func (a *app) ensureServiceEndpoints(b *resourceBrowser, row *domain.ResourceRow
 	b.epErr = nil
 	b.endpoints = nil
 	ns, name := row.Obj.GetNamespace(), row.Obj.GetName()
-	a.runClusterTask(10*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+	a.RunClusterTask(10*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 		eps, err := k8s.ListServiceEndpoints(ctx, client, ns, name)
 		return func() {
-			if a.browser != b || b.epKey != key {
+			if a.Browser != b || b.epKey != key {
 				return
 			}
 			b.epLoading = false
@@ -152,7 +152,7 @@ var resourceCols = []kit.Column{
 	{Title: "名称", Grow: 3, Min: 180}, {Title: "命名空间", Grow: 1.5, Min: 98}, {Title: "摘要", Grow: 3, Min: 164}, {Title: "创建", W: 76},
 }
 
-func (a *app) workloadTabs(c *ui.Context, p *kit.Palette, active int) {
+func (a *App) workloadTabs(c *ui.Context, p *kit.Palette, active int) {
 	kinds := domain.CatalogPages["/workloads"].Kinds
 	labels := make([]string, 0, len(kinds)+1)
 	labels = append(labels, "Deployment")
@@ -169,60 +169,60 @@ func (a *app) workloadTabs(c *ui.Context, p *kit.Palette, active int) {
 				return
 			}
 			if i == 0 {
-				a.openPage("/deployments")
+				a.OpenPage("/deployments")
 				return
 			}
 			kind := kinds[i-1]
-			a.openPage("/workloads")
-			a.loadBrowser("/workloads", kind, "", "")
+			a.OpenPage("/workloads")
+			a.LoadBrowser("/workloads", kind, "", "")
 		}, labels...)
 	})
 }
 
-func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
+func (a *App) catalog(c *ui.Context, p *kit.Palette, route string) {
 	page := domain.CatalogPages[route]
-	if a.browser == nil || a.browser.route != route {
-		a.loadBrowser(route, page.Kinds[0], "", "")
+	if a.Browser == nil || a.Browser.route != route {
+		a.LoadBrowser(route, page.Kinds[0], "", "")
 	}
-	b := a.browser
+	b := a.Browser
 	ui.Column(c).Fill().Children(func() {
-		if b.selected != nil && !a.resEdit.active && c.Shortcut(0, ui.KeyEscape) {
-			b.selected = nil
+		if b.Selected != nil && !a.ResEdit.Active && c.Shortcut(0, ui.KeyEscape) {
+			b.Selected = nil
 			b.manifest = ""
 			b.secretDecoded = nil
 			b.secretRevealed = nil
 			b.secretFullYAML = ""
 		}
-		if b.selected != nil {
+		if b.Selected != nil {
 			a.catalogDetail(c, p, route, page.Title, page.Kinds[0], b)
 			return
 		}
-		rows := b.rows
-		if q := strings.ToLower(strings.TrimSpace(b.query)); q != "" {
+		rows := b.Rows
+		if q := strings.ToLower(strings.TrimSpace(b.Query)); q != "" {
 			rows = nil
-			for _, r := range b.rows {
+			for _, r := range b.Rows {
 				if strings.Contains(strings.ToLower(r.Name+" "+r.Obj.GetNamespace()+" "+r.Summary), q) {
 					rows = append(rows, r)
 				}
 			}
 		}
 		sub := fmt.Sprintf(i18n.T("%d 个"), len(rows))
-		if b.kind.Helm() {
+		if b.Kind.Helm() {
 			sub = fmt.Sprintf(i18n.T("%d 条发布记录"), len(rows))
 		}
 		group := i18n.T("资源")
-		if isExtraResourceRoute(route) {
+		if IsExtraResourceRoute(route) {
 			group = i18n.T("配置与扩展")
 		}
 		kit.PageHead(c, p, group, i18n.T(page.Title), sub, func() {
-			if !b.kind.Helm() {
-				kit.Btn(c, p, i18n.T("应用 YAML")).OnClick(func() { a.openApplyYAMLModal(c) })
+			if !b.Kind.Helm() {
+				kit.Btn(c, p, i18n.T("应用 YAML")).OnClick(func() { a.OpenApplyYAMLModal(c) })
 			}
 		})
 		if route == "/workloads" {
 			active := 1
 			for i, k := range page.Kinds {
-				if k == b.kind {
+				if k == b.Kind {
 					active = i + 1
 					break
 				}
@@ -230,29 +230,29 @@ func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
 			a.workloadTabs(c, p, active)
 		}
 		ui.Row(c).Padding(6, 20, 12, 20).Gap(12).AlignItems(ui.Center).Children(func() {
-			kit.SearchField(c, p, &b.query, i18n.T("搜索名称、命名空间或摘要"), i18n.T("搜索")+i18n.T(page.Title))
+			kit.SearchField(c, p, &b.Query, i18n.T("搜索名称、命名空间或摘要"), i18n.T("搜索")+i18n.T(page.Title))
 			if len(page.Kinds) > 1 && route != "/workloads" {
 				names := make([]string, len(page.Kinds))
 				for i, k := range page.Kinds {
 					names[i] = k.Name
 				}
-				name := b.kind.Name
+				name := b.Kind.Name
 				if kit.DropDown(c, p, &name, names, i18n.T("资源类型")).Changed() {
 					for _, k := range page.Kinds {
 						if k.Name == name {
-							a.loadBrowser(route, k, "", "")
+							a.LoadBrowser(route, k, "", "")
 							break
 						}
 					}
 				}
-			} else if len(page.Kinds) == 1 && b.kind != page.Kinds[0] {
-				kit.Btn(c, p, i18n.T("返回定义")).OnClick(func() { a.loadBrowser(route, page.Kinds[0], "", "") })
-				kit.Clip(ui.Text(c, b.kind.Name).FontSize(13).TextColor(p.Ink2)).MinWidth(0).Shrink(1)
+			} else if len(page.Kinds) == 1 && b.Kind != page.Kinds[0] {
+				kit.Btn(c, p, i18n.T("返回定义")).OnClick(func() { a.LoadBrowser(route, page.Kinds[0], "", "") })
+				kit.Clip(ui.Text(c, b.Kind.Name).FontSize(13).TextColor(p.Ink2)).MinWidth(0).Shrink(1)
 			}
-			if !b.kind.Global {
-				sel := b.namespace
+			if !b.Kind.Global {
+				sel := b.Namespace
 				if filterSelect(c, p, &sel, a.namespaceOptions(), i18n.T("筛选命名空间")) {
-					a.loadBrowser(route, b.kind, sel, b.query)
+					a.LoadBrowser(route, b.Kind, sel, b.Query)
 				}
 			}
 		})
@@ -260,11 +260,11 @@ func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
 			kit.PanelNote(c, p, i18n.T("正在加载…"), p.Mute)
 			return
 		}
-		if b.err != nil {
+		if b.Err != nil {
 			ui.Column(c).Margin(0, 20).Padding(18).Gap(12).Radius(11).Background(p.Card).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, i18n.T("无法读取 ")+b.kind.Name).FontSize(14).FontWeight(600).TextColor(p.Signal)
-				ui.Text(c, b.err.Error()).FontSize(12).TextColor(p.Ink2).FillWidth().MaxLines(4).Ellipsis("…").Tooltip(b.err.Error())
-				kit.Btn(c, p, i18n.T("重试")).OnClick(func() { a.loadBrowser(route, b.kind, b.namespace, b.query) })
+				ui.Text(c, i18n.T("无法读取 ")+b.Kind.Name).FontSize(14).FontWeight(600).TextColor(p.Signal)
+				ui.Text(c, b.Err.Error()).FontSize(12).TextColor(p.Ink2).FillWidth().MaxLines(4).Ellipsis("…").Tooltip(b.Err.Error())
+				kit.Btn(c, p, i18n.T("重试")).OnClick(func() { a.LoadBrowser(route, b.Kind, b.Namespace, b.Query) })
 			})
 			return
 		}
@@ -274,10 +274,10 @@ func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
 			kit.TableRow(c, p).Label(i18n.T("查看 ") + r.Obj.GetNamespace() + "/" + r.Obj.GetName()).OnClick(func() {
 				data, err := yaml.Marshal(r.Obj.Object)
 				if err != nil {
-					a.notice = err.Error()
+					a.Notice = err.Error()
 					return
 				}
-				b.selected = &r
+				b.Selected = &r
 				b.manifest = string(data)
 				b.secretDecoded = nil
 				b.secretRevealed = nil
@@ -297,30 +297,30 @@ func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
 	})
 }
 
-func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle string, defaultKind k8s.ResourceType, b *resourceBrowser) {
-	sel := b.selected
+func (a *App) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle string, defaultKind k8s.ResourceType, b *resourceBrowser) {
+	sel := b.Selected
 	ns, name := sel.Obj.GetNamespace(), sel.Obj.GetName()
-	editKey := b.kind.Name + "/" + ns + "/" + name
-	editing := a.resEdit.active && a.resEdit.key == editKey
+	editKey := b.Kind.Name + "/" + ns + "/" + name
+	editing := a.ResEdit.Active && a.ResEdit.Key == editKey
 
 	ui.Row(c).AlignItems(ui.Center).Padding(14, 20).Gap(8).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			kit.Kicker(c, p, i18n.T(pageTitle)+" · "+b.kind.Name)
+			kit.Kicker(c, p, i18n.T(pageTitle)+" · "+b.Kind.Name)
 			kit.Clip(ui.Text(c, sel.Name).FontSize(22).FontWeight(700).TextColor(p.Ink)).Tooltip(sel.Name)
 		})
 		if !editing {
-			switch b.kind.Resource {
+			switch b.Kind.Resource {
 			case "statefulsets", "replicasets":
 				cur, _, _ := unstructured.NestedInt64(sel.Obj.Object, "spec", "replicas")
 				kit.Btn(c, p, i18n.T("扩缩容")).OnClick(func() {
-					a.openScaleModal(b.kind.Name, ns, name, int32(cur), func() {
-						a.loadBrowser(route, b.kind, b.namespace, b.query)
+					a.openScaleModal(b.Kind.Name, ns, name, int32(cur), func() {
+						a.LoadBrowser(route, b.Kind, b.Namespace, b.Query)
 					})
 				})
 			}
-			if b.kind.Resource == "statefulsets" || b.kind.Resource == "daemonsets" {
+			if b.Kind.Resource == "statefulsets" || b.Kind.Resource == "daemonsets" {
 				kit.Btn(c, p, i18n.T("滚动重启")).OnClick(func() {
-					kindName := b.kind.Name
+					kindName := b.Kind.Name
 					a.openGenericConfirm(
 						fmt.Sprintf(i18n.T("滚动重启 %s · %s"), kindName, name),
 						fmt.Sprintf(i18n.T("%s/%s\n将触发滚动重建该工作负载的 Pod。"), ns, name),
@@ -330,11 +330,11 @@ func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle stri
 								return "", err
 							}
 							return fmt.Sprintf(i18n.T("已触发 %s/%s 滚动重启"), kindName, name), nil
-						}, func() { a.loadBrowser(route, b.kind, b.namespace, b.query) },
+						}, func() { a.LoadBrowser(route, b.Kind, b.Namespace, b.Query) },
 					)
 				})
 			}
-			if b.kind.Resource == "cronjobs" {
+			if b.Kind.Resource == "cronjobs" {
 				suspended, _, _ := unstructured.NestedBool(sel.Obj.Object, "spec", "suspend")
 				kit.Btn(c, p, i18n.T("立即触发")).OnClick(func() {
 					a.openGenericConfirm(
@@ -366,37 +366,37 @@ func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle stri
 								return "", err
 							}
 							return fmt.Sprintf(i18n.T("已对 CronJob/%s 执行%s"), name, suspLabel), nil
-						}, func() { a.loadBrowser(route, b.kind, b.namespace, b.query) },
+						}, func() { a.LoadBrowser(route, b.Kind, b.Namespace, b.Query) },
 					)
 				})
 			}
-			if b.kind == defaultKind && route == "/custom" {
+			if b.Kind == defaultKind && route == "/custom" {
 				kit.Btn(c, p, i18n.T("查看实例")).OnClick(func() {
 					kind, err := k8s.CustomType(sel.Obj)
 					if err != nil {
-						a.notice = err.Error()
+						a.Notice = err.Error()
 						return
 					}
-					a.loadBrowser(route, kind, "", "")
+					a.LoadBrowser(route, kind, "", "")
 				})
 			}
-			if !b.kind.Helm() {
+			if !b.Kind.Helm() {
 				editYAML := b.manifest
-				if b.kind.Resource == "secrets" && b.secretFullYAML != "" {
+				if b.Kind.Resource == "secrets" && b.secretFullYAML != "" {
 					editYAML = b.secretFullYAML
 				}
-				editDisabled := b.kind.Resource == "secrets" && b.secretFullYAML == ""
+				editDisabled := b.Kind.Resource == "secrets" && b.secretFullYAML == ""
 				eb := kit.Btn(c, p, i18n.T("编辑")).Disabled(editDisabled)
 				if editDisabled {
 					eb.Tooltip(i18n.T("请先点击「解密查看」加载完整 Secret 后再编辑"))
 				}
 				eb.OnClick(func() {
-					a.beginResourceYAMLEdit(c, b.kind.Name, ns, name, editYAML, func() {
-						a.loadBrowser(route, b.kind, b.namespace, b.query)
+					a.BeginResourceYAMLEdit(c, b.Kind.Name, ns, name, editYAML, func() {
+						a.LoadBrowser(route, b.Kind, b.Namespace, b.Query)
 					})
 				})
 				kit.Btn(c, p, i18n.T("删除")).TextColor(p.Signal).OnClick(func() {
-					kind := b.kind
+					kind := b.Kind
 					target := name
 					if ns != "" {
 						target = ns + "/" + name
@@ -411,25 +411,25 @@ func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle stri
 							}
 							return fmt.Sprintf(i18n.T("已删除 %s/%s"), kind.Name, name), nil
 						}, func() {
-							b.selected = nil
+							b.Selected = nil
 							b.manifest = ""
-							a.loadBrowser(route, b.kind, b.namespace, b.query)
+							a.LoadBrowser(route, b.Kind, b.Namespace, b.Query)
 						},
 					)
 				})
 			}
 			if kit.Btn(c, p, i18n.T("复制 YAML")).Clicked() {
 				text := b.manifest
-				if b.kind.Resource == "secrets" && b.secretFullYAML != "" {
+				if b.Kind.Resource == "secrets" && b.secretFullYAML != "" {
 					text = b.secretFullYAML
 				}
 				c.WriteClipboard(text)
-				a.notice = i18n.T("YAML 已复制")
+				a.Notice = i18n.T("YAML 已复制")
 			}
 		}
 		kit.Btn(c, p, i18n.T("返回列表")).OnClick(func() {
 			a.cancelResourceYAMLEdit()
-			b.selected = nil
+			b.Selected = nil
 			b.manifest = ""
 		})
 	})
@@ -448,10 +448,10 @@ func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle stri
 	})
 }
 
-func (a *app) catalogStructuredCard(c *ui.Context, p *kit.Palette, b *resourceBrowser, sel *domain.ResourceRow) {
-	switch b.kind.Resource {
+func (a *App) catalogStructuredCard(c *ui.Context, p *kit.Palette, b *resourceBrowser, sel *domain.ResourceRow) {
+	switch b.Kind.Resource {
 	case "secrets":
-		if b.kind.Helm() {
+		if b.Kind.Helm() {
 			return
 		}
 		ui.Column(c).Margin(0, 20, 10, 20).Padding(14, 18).Gap(10).Radius(11).Background(p.Card).Border(1, p.Hair2).Shrink(0).Children(func() {
@@ -502,7 +502,7 @@ func (a *app) catalogStructuredCard(c *ui.Context, p *kit.Palette, b *resourceBr
 							})
 							if kit.Btn(c, p, i18n.T("复制")).Clicked() {
 								c.WriteClipboard(plain)
-								a.notice = fmt.Sprintf(i18n.T("已复制 %s"), keyName)
+								a.Notice = fmt.Sprintf(i18n.T("已复制 %s"), keyName)
 							}
 						})
 					}
@@ -511,7 +511,7 @@ func (a *app) catalogStructuredCard(c *ui.Context, p *kit.Palette, b *resourceBr
 		})
 
 	case "configmaps":
-		if b.kind.Helm() {
+		if b.Kind.Helm() {
 			return
 		}
 		data, _ := sel.Obj.Object["data"].(map[string]any)
@@ -531,7 +531,7 @@ func (a *app) catalogStructuredCard(c *ui.Context, p *kit.Palette, b *resourceBr
 						kit.Clip(ui.Text(c, preview).Font(kit.CodeFont).FontSize(11.5).TextColor(p.Ink2)).Grow(1).MinWidth(0).Tooltip(val)
 						if kit.Btn(c, p, i18n.T("复制")).Clicked() {
 							c.WriteClipboard(val)
-							a.notice = fmt.Sprintf(i18n.T("已复制 %s"), keyName)
+							a.Notice = fmt.Sprintf(i18n.T("已复制 %s"), keyName)
 						}
 					})
 				}
@@ -582,7 +582,7 @@ func (a *app) catalogStructuredCard(c *ui.Context, p *kit.Palette, b *resourceBr
 									tns = sel.Obj.GetNamespace()
 								}
 								kit.Btn(c, p, i18n.T("查看 Pod")).OnClick(func() {
-									a.openPage("/pod/" + tns + "/" + item.TargetName)
+									a.OpenPage("/pod/" + tns + "/" + item.TargetName)
 								})
 							}
 						})
@@ -680,7 +680,7 @@ func (a *app) catalogStructuredCard(c *ui.Context, p *kit.Palette, b *resourceBr
 					for _, pn := range mountedPods {
 						podName := pn
 						kit.Btn(c, p, podName).OnClick(func() {
-							a.openPage("/pod/" + sel.Obj.GetNamespace() + "/" + podName)
+							a.OpenPage("/pod/" + sel.Obj.GetNamespace() + "/" + podName)
 						})
 					}
 				})

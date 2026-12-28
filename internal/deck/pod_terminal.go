@@ -15,21 +15,21 @@ import (
 )
 
 type podShell struct {
-	term                             *myterminal.Terminal
+	Term                             *myterminal.Terminal
 	key, container, command, message string
 	mode                             int
 	uid                              types.UID
 }
 
 func (s *podShell) close() {
-	if s.term != nil {
-		s.term.Close()
-		s.term = nil
+	if s.Term != nil {
+		s.Term.Close()
+		s.Term = nil
 	}
 }
 
-func (a *app) connectShell(pod *core.Pod) {
-	s := &a.shell
+func (a *App) connectShell(pod *core.Pod) {
+	s := &a.Shell
 	s.message = ""
 	key := domain.PodKey(pod)
 	container := s.container
@@ -38,9 +38,9 @@ func (a *app) connectShell(pod *core.Pod) {
 		action = "附加进程"
 	}
 	var term *myterminal.Terminal
-	conn, err := k8s.OpenPodTerminal(a.client, pod, s.container, s.command, s.mode == 1, func(err error) {
+	conn, err := k8s.OpenPodTerminal(a.Client, pod, s.container, s.command, s.mode == 1, func(err error) {
 		a.runAfter(func() {
-			if term == nil || s.term != term {
+			if term == nil || s.Term != term {
 				return
 			}
 			a.recordAudit(key, "结束"+action+" · "+container, err)
@@ -61,12 +61,12 @@ func (a *app) connectShell(pod *core.Pod) {
 		a.recordAudit(key, action+" · "+container, err)
 		return
 	}
-	s.term = term
+	s.Term = term
 	a.recordAudit(key, "发起"+action+" · "+container, nil)
 }
 
-func (a *app) podTerminal(c *ui.Context, p *kit.Palette, pod *core.Pod) {
-	s := &a.shell
+func (a *App) podTerminal(c *ui.Context, p *kit.Palette, pod *core.Pod) {
+	s := &a.Shell
 	if s.key != domain.PodKey(pod) || s.uid != pod.UID {
 		s.close()
 		*s = podShell{key: domain.PodKey(pod), uid: pod.UID, command: "/bin/sh", container: s.container}
@@ -79,11 +79,11 @@ func (a *app) podTerminal(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 			}
 		}
 	}
-	if s.term == nil && !slices.Contains(names, s.container) && len(names) > 0 {
+	if s.Term == nil && !slices.Contains(names, s.container) && len(names) > 0 {
 		s.container = names[0]
 	}
 	ui.Row(c).Wrap().AlignItems(ui.Center).Gap(10).Padding(12, 16).Children(func() {
-		if s.term != nil {
+		if s.Term != nil {
 			ui.Text(c, s.container).TextColor(p.Ink).FontSize(13).Grow(1).SingleLine()
 			label := i18n.T("断开连接")
 			if s.message != "" {
@@ -111,10 +111,10 @@ func (a *app) podTerminal(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 	if s.message != "" {
 		ui.Text(c, s.message).FontSize(12).TextColor(p.Ink2).MaxLines(3).Tooltip(s.message).Margin(0, 16, 8, 16)
 	}
-	if s.term != nil {
+	if s.Term != nil {
 		theme := terminalTheme(p)
-		s.term.SetTheme(theme, theme)
-		myterminal.View(c, s.term).Grow(1).MinHeight(0).Margin(4, 12, 12, 12)
+		s.Term.SetTheme(theme, theme)
+		myterminal.View(c, s.Term).Grow(1).MinHeight(0).Margin(4, 12, 12, 12)
 		return
 	}
 	note := i18n.T("选择容器和命令解释器后连接，离开当前 Pod 将断开会话。")

@@ -19,34 +19,34 @@ import (
 
 type updateState struct {
 	checking          bool
-	modalOpen         bool
-	autoCheck         bool
-	includePrerelease bool
-	skippedVersion    string
-	hasChecked        bool
-	lastResult        service.UpdateResult
+	ModalOpen         bool
+	AutoCheck         bool
+	IncludePrerelease bool
+	SkippedVersion    string
+	HasChecked        bool
+	LastResult        service.UpdateResult
 	lastErr           string
 	revision          uint64
 
 	// 测试钩子：默认走真实 GitHub Releases、mygo.App.Version 与系统浏览器。
-	checker          *service.UpdateChecker
-	currentVersionFn func() string
-	openURLFn        func(string) error
+	Checker          *service.UpdateChecker
+	CurrentVersionFn func() string
+	OpenURLFn        func(string) error
 }
 
-func (a *app) appVersion() string {
+func (a *App) appVersion() string {
 	v := ""
-	if a.update.currentVersionFn != nil {
-		v = a.update.currentVersionFn()
+	if a.Update.CurrentVersionFn != nil {
+		v = a.Update.CurrentVersionFn()
 	} else {
 		v = mygo.App.Version()
 	}
 	return service.DisplayVersion(v)
 }
 
-func (a *app) updateChecker() *service.UpdateChecker {
-	if a.update.checker != nil {
-		return a.update.checker
+func (a *App) updateChecker() *service.UpdateChecker {
+	if a.Update.Checker != nil {
+		return a.Update.Checker
 	}
 	return &service.UpdateChecker{
 		Repo: service.DefaultUpdateRepo,
@@ -57,48 +57,48 @@ func (a *app) updateChecker() *service.UpdateChecker {
 	}
 }
 
-func (a *app) releasesPageURL() string {
+func (a *App) releasesPageURL() string {
 	repo := service.DefaultUpdateRepo
-	if a.update.checker != nil && strings.TrimSpace(a.update.checker.Repo) != "" {
-		repo = strings.TrimSpace(a.update.checker.Repo)
+	if a.Update.Checker != nil && strings.TrimSpace(a.Update.Checker.Repo) != "" {
+		repo = strings.TrimSpace(a.Update.Checker.Repo)
 	}
 	return "https://github.com/" + repo + "/releases"
 }
 
-func (a *app) openExternalURL(raw string) {
+func (a *App) openExternalURL(raw string) {
 	if !service.IsSafeExternalURL(raw) {
-		a.notice = i18n.T("无效的外部链接")
+		a.Notice = i18n.T("无效的外部链接")
 		return
 	}
 	open := mygo.Shell.OpenExternal
-	if a.update.openURLFn != nil {
-		open = a.update.openURLFn
+	if a.Update.OpenURLFn != nil {
+		open = a.Update.OpenURLFn
 	}
 	if err := open(raw); err != nil {
-		a.notice = i18n.T("无法打开浏览器：") + err.Error()
+		a.Notice = i18n.T("无法打开浏览器：") + err.Error()
 	}
 }
 
 // hasAvailableUpdate 判断是否存在未跳过的新版本可供提示。
-func (a *app) hasAvailableUpdate() bool {
-	res := a.update.lastResult
+func (a *App) HasAvailableUpdate() bool {
+	res := a.Update.LastResult
 	if !res.HasUpdate || res.Latest == nil {
 		return false
 	}
-	return a.update.skippedVersion == "" || a.update.skippedVersion != res.Latest.TagName
+	return a.Update.SkippedVersion == "" || a.Update.SkippedVersion != res.Latest.TagName
 }
 
 // checkForUpdates 异步查询 GitHub Release 检查更新；manual=true 表示用户手动触发。
-func (a *app) checkForUpdates(manual bool) {
-	if a.update.checking {
+func (a *App) CheckForUpdates(manual bool) {
+	if a.Update.checking {
 		return
 	}
-	a.update.checking = true
-	a.update.lastErr = ""
-	a.update.revision++
-	rev := a.update.revision
+	a.Update.checking = true
+	a.Update.lastErr = ""
+	a.Update.revision++
+	rev := a.Update.revision
 	curVer := a.appVersion()
-	includePre := a.update.includePrerelease
+	includePre := a.Update.IncludePrerelease
 	checker := a.updateChecker()
 
 	a.background(func() func() {
@@ -106,87 +106,87 @@ func (a *app) checkForUpdates(manual bool) {
 		defer cancel()
 		res, err := checker.Check(ctx, curVer, includePre)
 		return func() {
-			if a.update.revision != rev {
+			if a.Update.revision != rev {
 				return
 			}
-			a.update.checking = false
-			a.update.hasChecked = true
+			a.Update.checking = false
+			a.Update.HasChecked = true
 			if err != nil {
-				a.update.lastErr = err.Error()
+				a.Update.lastErr = err.Error()
 				if manual {
-					a.notice = i18n.T("检查更新失败：") + err.Error()
+					a.Notice = i18n.T("检查更新失败：") + err.Error()
 				}
 				return
 			}
-			a.update.lastErr = ""
-			a.update.lastResult = res
+			a.Update.lastErr = ""
+			a.Update.LastResult = res
 			if res.HasUpdate && res.Latest != nil {
 				if manual {
-					a.update.modalOpen = true
+					a.Update.ModalOpen = true
 					return
 				}
-				if a.update.skippedVersion != res.Latest.TagName {
+				if a.Update.SkippedVersion != res.Latest.TagName {
 					a.desktop("/settings", fmt.Sprintf(i18n.T("发现新版本 %s"), service.DisplayVersion(res.Latest.Version)), service.LevelInfo)
 				}
 				return
 			}
 			if manual {
-				a.notice = fmt.Sprintf(i18n.T("当前已是最新版本（%s）"), service.DisplayVersion(res.CurrentVersion))
+				a.Notice = fmt.Sprintf(i18n.T("当前已是最新版本（%s）"), service.DisplayVersion(res.CurrentVersion))
 			}
 		}
 	})
 }
 
-func (a *app) setAutoUpdate(on bool) {
-	if a.update.autoCheck == on {
+func (a *App) SetAutoUpdate(on bool) {
+	if a.Update.AutoCheck == on {
 		return
 	}
-	a.update.autoCheck = on
-	if a.cacheFile != "" && service.SaveSetting(a.cacheFile+".autoupdate", strconv.FormatBool(on)) != nil {
-		a.notice = i18n.T("更新设置已生效，但无法保存")
+	a.Update.AutoCheck = on
+	if a.CacheFile != "" && service.SaveSetting(a.CacheFile+".autoupdate", strconv.FormatBool(on)) != nil {
+		a.Notice = i18n.T("更新设置已生效，但无法保存")
 	}
 }
 
-func (a *app) setIncludePrerelease(on bool) {
-	if a.update.includePrerelease == on {
+func (a *App) SetIncludePrerelease(on bool) {
+	if a.Update.IncludePrerelease == on {
 		return
 	}
-	a.update.includePrerelease = on
-	if a.cacheFile != "" && service.SaveSetting(a.cacheFile+".prerelease", strconv.FormatBool(on)) != nil {
-		a.notice = i18n.T("更新设置已生效，但无法保存")
+	a.Update.IncludePrerelease = on
+	if a.CacheFile != "" && service.SaveSetting(a.CacheFile+".prerelease", strconv.FormatBool(on)) != nil {
+		a.Notice = i18n.T("更新设置已生效，但无法保存")
 	}
 }
 
-func (a *app) skipLatestUpdate() {
-	latest := a.update.lastResult.Latest
+func (a *App) skipLatestUpdate() {
+	latest := a.Update.LastResult.Latest
 	if latest == nil {
-		a.update.modalOpen = false
+		a.Update.ModalOpen = false
 		return
 	}
-	a.update.skippedVersion = latest.TagName
-	a.update.modalOpen = false
-	if a.cacheFile != "" && service.SaveSetting(a.cacheFile+".skipped-update", latest.TagName) != nil {
-		a.notice = i18n.T("已跳过此版本，但无法保存记录")
+	a.Update.SkippedVersion = latest.TagName
+	a.Update.ModalOpen = false
+	if a.CacheFile != "" && service.SaveSetting(a.CacheFile+".skipped-update", latest.TagName) != nil {
+		a.Notice = i18n.T("已跳过此版本，但无法保存记录")
 		return
 	}
-	a.notice = fmt.Sprintf(i18n.T("已跳过版本 %s"), service.DisplayVersion(latest.Version))
+	a.Notice = fmt.Sprintf(i18n.T("已跳过版本 %s"), service.DisplayVersion(latest.Version))
 }
 
-func (a *app) updateStatusHint() (text string, isErr bool, isAvail bool) {
+func (a *App) UpdateStatusHint() (text string, isErr bool, isAvail bool) {
 	cur := a.appVersion()
-	if a.update.checking {
+	if a.Update.checking {
 		return fmt.Sprintf(i18n.T("当前版本 %s · 正在检查 GitHub Release…"), cur), false, false
 	}
-	if a.update.lastErr != "" {
-		return fmt.Sprintf(i18n.T("当前版本 %s · 检查失败：%s"), cur, a.update.lastErr), true, false
+	if a.Update.lastErr != "" {
+		return fmt.Sprintf(i18n.T("当前版本 %s · 检查失败：%s"), cur, a.Update.lastErr), true, false
 	}
-	if !a.update.hasChecked {
+	if !a.Update.HasChecked {
 		return fmt.Sprintf(i18n.T("当前版本 %s · 通过 GitHub Release 检查新版本"), cur), false, false
 	}
-	res := a.update.lastResult
+	res := a.Update.LastResult
 	if res.HasUpdate && res.Latest != nil {
 		ver := service.DisplayVersion(res.Latest.Version)
-		if a.update.skippedVersion == res.Latest.TagName {
+		if a.Update.SkippedVersion == res.Latest.TagName {
 			return fmt.Sprintf(i18n.T("当前版本 %s · 发现新版本 %s（已跳过）"), cur, ver), false, false
 		}
 		return fmt.Sprintf(i18n.T("当前版本 %s · 发现新版本 %s"), cur, ver), false, true
@@ -197,17 +197,17 @@ func (a *app) updateStatusHint() (text string, isErr bool, isAvail bool) {
 	return fmt.Sprintf(i18n.T("当前版本 %s · 已是最新版本"), cur), false, false
 }
 
-func (a *app) updateModal(c *ui.Context, p *kit.Palette) {
-	st := &a.update
-	if !st.modalOpen || st.lastResult.Latest == nil {
+func (a *App) updateModal(c *ui.Context, p *kit.Palette) {
+	st := &a.Update
+	if !st.ModalOpen || st.LastResult.Latest == nil {
 		return
 	}
-	res := st.lastResult
+	res := st.LastResult
 	latest := res.Latest
 	nextVer := service.DisplayVersion(latest.Version)
 	curVer := service.DisplayVersion(res.CurrentVersion)
 
-	ui.DialogBase(c, &st.modalOpen, func(back, panel ui.Element) {
+	ui.DialogBase(c, &st.ModalOpen, func(back, panel ui.Element) {
 		kit.StyleModalDialog(c, p, back, panel, 560)
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Image(c, kit.Mascot.SVG(p)).Size(36, 36).Shrink(0)
@@ -265,19 +265,19 @@ func (a *app) updateModal(c *ui.Context, p *kit.Palette) {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			kit.Btn(c, p, i18n.T("跳过此版本")).OnClick(a.skipLatestUpdate)
 			ui.Box(c).Grow(1)
-			kit.Btn(c, p, i18n.T("稍后再说")).OnClick(func() { st.modalOpen = false })
+			kit.Btn(c, p, i18n.T("稍后再说")).OnClick(func() { st.ModalOpen = false })
 			if asset := res.RecommendedAsset; asset != nil {
 				kit.Btn(c, p, i18n.T("前往 Release 页面")).OnClick(func() {
 					a.openExternalURL(latest.HTMLURL)
 				})
 				kit.PrimaryBtn(c, p, i18n.T("下载安装包")).OnClick(func() {
 					a.openExternalURL(asset.DownloadURL)
-					st.modalOpen = false
+					st.ModalOpen = false
 				})
 			} else {
 				kit.PrimaryBtn(c, p, i18n.T("前往下载")).OnClick(func() {
 					a.openExternalURL(latest.HTMLURL)
-					st.modalOpen = false
+					st.ModalOpen = false
 				})
 			}
 		})

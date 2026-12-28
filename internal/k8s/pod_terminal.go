@@ -23,6 +23,16 @@ type PodTerminal struct {
 	sizes  chan remotecommand.TerminalSize
 }
 
+// NewPodTerminal 使用既有连接和上下文构造 PodTerminal。
+func NewPodTerminal(conn net.Conn, ctx context.Context, cancel context.CancelFunc) *PodTerminal {
+	return &PodTerminal{
+		Conn:   conn,
+		ctx:    ctx,
+		cancel: cancel,
+		sizes:  make(chan remotecommand.TerminalSize, 1),
+	}
+}
+
 func (t *PodTerminal) Close() error { t.cancel(); return t.Conn.Close() }
 func (t *PodTerminal) Resize(cols, rows int) error {
 	size := remotecommand.TerminalSize{Width: uint16(cols), Height: uint16(rows)}

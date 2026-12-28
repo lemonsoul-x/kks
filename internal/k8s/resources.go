@@ -16,12 +16,12 @@ import (
 	"kks/internal/i18n"
 )
 
-// listPageSize 是分页查询的单页大小：大集群分块拉取，避免单次响应过大。
-const listPageSize = 500
+// ListPageSize 是分页查询的单页大小：大集群分块拉取，避免单次响应过大。
+const ListPageSize = 500
 
-// listPages 按 continue token 循环拉取分页列表，items 逐页收条目。
-func listPages[L interface{ GetContinue() string }](ctx context.Context, fetch func(context.Context, metav1.ListOptions) (L, error), items func(L)) error {
-	opts := metav1.ListOptions{Limit: listPageSize}
+// ListPages 按 continue token 循环拉取分页列表，items 逐页收条目。
+func ListPages[L interface{ GetContinue() string }](ctx context.Context, fetch func(context.Context, metav1.ListOptions) (L, error), items func(L)) error {
+	opts := metav1.ListOptions{Limit: ListPageSize}
 	for {
 		page, err := fetch(ctx, opts)
 		if err != nil {
@@ -35,7 +35,7 @@ func listPages[L interface{ GetContinue() string }](ctx context.Context, fetch f
 }
 
 func collectPages[L interface{ GetContinue() string }](ctx context.Context, fetch func(context.Context, metav1.ListOptions) (L, error), out L, appendPage func(L, L)) (L, error) {
-	err := listPages(ctx, fetch, func(page L) { appendPage(out, page) })
+	err := ListPages(ctx, fetch, func(page L) { appendPage(out, page) })
 	if err != nil {
 		var zero L
 		return zero, err
@@ -79,7 +79,7 @@ func ListDeploymentDetails(ctx context.Context, c ClusterClient, ns string) (*ap
 // ListEvents 列出指定命名空间的事件（按时间降序）。
 func ListEvents(ctx context.Context, c ClusterClient, ns string) (*corev1.EventList, error) {
 	el := &corev1.EventList{}
-	err := listPages(ctx, c.Kubernetes().CoreV1().Events(ns).List, func(page *corev1.EventList) {
+	err := ListPages(ctx, c.Kubernetes().CoreV1().Events(ns).List, func(page *corev1.EventList) {
 		el.Items = append(el.Items, page.Items...)
 	})
 	if err != nil {

@@ -20,14 +20,14 @@ type podInsights struct {
 	metricContainer string
 	podMetricErr    error
 	network         *networkSamples
-	shell           podShell
-	trends          map[string][]service.PodPoint
+	Shell           podShell
+	Trends          map[string][]service.PodPoint
 	period          int
 	audit           []service.AuditEntry
 }
 
-func (a *app) containerCards(c *ui.Context, p *kit.Palette, pod *core.Pod) {
-	live := a.podUsageOf(pod).Containers
+func (a *App) containerCards(c *ui.Context, p *kit.Palette, pod *core.Pod) {
+	live := a.PodUsageOf(pod).Containers
 	kit.CardRow(c, func() {
 		kit.Card(c, p, i18n.T("容器"), func() {
 			if pod.Status.Message != "" {
@@ -101,24 +101,24 @@ func (a *app) containerCards(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 								}
 								if tcp != 0 && pod.Status.Phase == core.PodRunning {
 									kit.FactLink(c, p, i18n.T("端口"), strings.Join(ports, i18n.T("、")), p.Ink2, i18n.T("配置 TCP 端口转发"), func() {
-										a.forwards.Pod = domain.PodKey(pod)
-										a.forwards.Remote = fmt.Sprint(tcp)
-										a.forwards.Local = ""
-										a.openPage("/forward")
+										a.Forwards.Pod = domain.PodKey(pod)
+										a.Forwards.Remote = fmt.Sprint(tcp)
+										a.Forwards.Local = ""
+										a.OpenPage("/forward")
 									})
 								} else {
 									kit.Fact(c, p, i18n.T("端口"), strings.Join(ports, i18n.T("、")), p.Ink2)
 								}
 							})
 							ui.Row(c).Width(158).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(6).Children(func() {
-								kit.Btn(c, p, i18n.T("查看日志")).OnClick(func() { a.logContainer = ct.Name; a.detailTab = 2 })
+								kit.Btn(c, p, i18n.T("查看日志")).OnClick(func() { a.LogContainer = ct.Name; a.DetailTab = 2 })
 								if cs.State.Running != nil {
 									kit.Btn(c, p, i18n.T("进入终端")).OnClick(func() {
-										if a.shell.container != ct.Name {
-											a.shell.close()
+										if a.Shell.container != ct.Name {
+											a.Shell.close()
 										}
-										a.shell.container = ct.Name
-										a.detailTab = 6
+										a.Shell.container = ct.Name
+										a.DetailTab = 6
 									})
 								}
 							})
@@ -131,13 +131,13 @@ func (a *app) containerCards(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 }
 
 // 复用全局采样，不因打开页签额外请求集群。重建同名 Pod 时隔离旧实例的曲线。
-func (a *app) capturePodMetrics(now time.Time) {
-	a.trends = service.CapturePodMetrics(a.Pods, a.podUsage, a.trends, now)
+func (a *App) CapturePodMetrics(now time.Time) {
+	a.Trends = service.CapturePodMetrics(a.Pods, a.PodUsage, a.Trends, now)
 }
 
-func (a *app) podMetricsPanel(c *ui.Context, p *kit.Palette, pod *core.Pod) {
+func (a *App) podMetricsPanel(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 	a.sampleNetwork(c, pod)
-	pts := a.trends[domain.PodKey(pod)]
+	pts := a.Trends[domain.PodKey(pod)]
 	if len(pts) > 0 && pts[0].UID != pod.UID {
 		pts = nil
 	}
@@ -217,14 +217,14 @@ func (a *app) podMetricsPanel(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 }
 
 // 本地只保留操作类型和结果，不保存日志、终端输入或清单内容。
-func (a *app) recordAudit(key, action string, err error) {
+func (a *App) recordAudit(key, action string, err error) {
 	a.audit = service.RecordAudit(a.audit, key, action, err)
 }
 
-func (a *app) podAuditPanel(c *ui.Context, p *kit.Palette, pod *core.Pod) {
+func (a *App) podAuditPanel(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 	label := ""
-	if a.client != nil {
-		cfg := a.client.Config()
+	if a.Client != nil {
+		cfg := a.Client.Config()
 		label = cfg.Name
 		if cfg.Account != "" {
 			label += " · " + cfg.Account

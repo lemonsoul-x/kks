@@ -4,8 +4,8 @@ package deck
 
 import "kks/internal/i18n"
 
-func (a *app) checkNotificationPermission(test bool) {
+func (a *App) checkNotificationPermission(test bool) {
 	if test {
-		a.notice = i18n.T("测试通知已提交给系统")
+		a.Notice = i18n.T("测试通知已提交给系统")
 	}
 }

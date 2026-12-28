@@ -32,8 +32,8 @@ func (r ResourceType) APIVersion() string {
 	return ""
 }
 
-// ensureTypeMeta 补齐列表项或单对象缺失的 apiVersion 与 kind，保证序列化后的 YAML 可直接编辑并 Apply。
-func (r ResourceType) ensureTypeMeta(obj *unstructured.Unstructured) {
+// EnsureTypeMeta 补齐列表项或单对象缺失的 apiVersion 与 kind，保证序列化后的 YAML 可直接编辑并 Apply。
+func (r ResourceType) EnsureTypeMeta(obj *unstructured.Unstructured) {
 	if obj.GetAPIVersion() == "" {
 		if v := r.APIVersion(); v != "" {
 			obj.SetAPIVersion(v)
@@ -117,7 +117,7 @@ func (r ResourceType) List(ctx context.Context, client ClusterClient, ns string)
 			obj = meta
 		} else {
 			obj.SetManagedFields(nil)
-			r.ensureTypeMeta(&obj)
+			r.EnsureTypeMeta(&obj)
 		}
 		out = append(out, obj)
 	}
@@ -175,7 +175,7 @@ func (r ResourceType) Get(ctx context.Context, client ClusterClient, ns, name st
 		return nil, fmt.Errorf(i18n.T("解析资源失败：%w"), err)
 	}
 	obj.SetManagedFields(nil)
-	r.ensureTypeMeta(&obj)
+	r.EnsureTypeMeta(&obj)
 	return &obj, nil
 }
 

@@ -28,7 +28,7 @@ type mapState struct {
 	lines        []mapLine
 
 	folded, expanded map[string]bool
-	opening          map[string]float32
+	Opening          map[string]float32
 }
 
 type mapLine struct {
@@ -38,18 +38,18 @@ type mapLine struct {
 }
 
 // 仅在地图可见时补充未被主窗口监听的资源，刷新时继续显示上一份快照。
-func (a *app) mapGraph(c *ui.Context) *service.Graph {
-	m := &a.topology
+func (a *App) mapGraph(c *ui.Context) *service.Graph {
+	m := &a.Topology
 	if m.data == nil {
 		m.data = &k8s.Topology{}
 		m.folded = map[string]bool{}
 		m.expanded = map[string]bool{}
 	}
 	const interval = 30 * time.Second
-	if !m.loading && time.Since(m.loaded) >= interval && a.client != nil {
+	if !m.loading && time.Since(m.loaded) >= interval && a.Client != nil {
 		m.loading = true
 		prev := m.data
-		a.runClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
+		a.RunClusterTask(15*time.Second, func(ctx context.Context, client k8s.ClusterClient) func() {
 			data := k8s.ReadTopology(ctx, client)
 			return func() {
 				if m.data == prev {
@@ -61,7 +61,7 @@ func (a *app) mapGraph(c *ui.Context) *service.Graph {
 			}
 		})
 	}
-	if !m.loading && a.client != nil {
+	if !m.loading && a.Client != nil {
 		c.After(time.Until(m.loaded.Add(interval)))
 	}
 	if m.graph == nil || m.observed != a.ObservedAt {
@@ -72,8 +72,8 @@ func (a *app) mapGraph(c *ui.Context) *service.Graph {
 	return m.graph
 }
 
-func (a *app) mapNotice(c *ui.Context, p *kit.Palette) {
-	m := &a.topology
+func (a *App) mapNotice(c *ui.Context, p *kit.Palette) {
+	m := &a.Topology
 	if len(m.data.Missing) > 0 {
 		s := i18n.T("部分资源未加载 · ") + strings.Join(m.data.Missing, i18n.T("、"))
 		ui.Text(c, s).FontSize(12).TextColor(p.Warn).SingleLine().Tooltip(s).Margin(4, 20)
@@ -106,47 +106,47 @@ func mapKind(k string) (kit.ThemeIcon, string) {
 	return kit.FigDeployment, k
 }
 
-func (a *app) openMapRef(id service.GraphRef) {
+func (a *App) openMapRef(id service.GraphRef) {
 	switch id.Kind {
 	case "Pod":
-		a.detailTab = 4
-		a.openPage("/pod/" + id.Namespace + "/" + id.Name)
+		a.DetailTab = 4
+		a.OpenPage("/pod/" + id.Namespace + "/" + id.Name)
 		return
 	case "Node":
-		a.openPage("/nodes")
+		a.OpenPage("/nodes")
 		return
 	case "Deployment":
-		a.openPage("/deployments")
+		a.OpenPage("/deployments")
 		return
 	}
 	for route, page := range domain.CatalogPages {
 		for _, kind := range page.Kinds {
 			if kind.Name == id.Kind {
-				a.openPage(route)
-				a.loadBrowser(route, kind, id.Namespace, id.Name)
+				a.OpenPage(route)
+				a.LoadBrowser(route, kind, id.Namespace, id.Name)
 				return
 			}
 		}
 	}
-	a.topology.Query = id.Name
-	a.topology.Namespace = id.Namespace
-	a.topology.Health = 0
-	a.topology.Group = 0
-	delete(a.topology.folded, "0/"+id.Namespace)
-	a.topology.lines = nil
-	a.openPage("/map")
+	a.Topology.Query = id.Name
+	a.Topology.Namespace = id.Namespace
+	a.Topology.Health = 0
+	a.Topology.Group = 0
+	delete(a.Topology.folded, "0/"+id.Namespace)
+	a.Topology.lines = nil
+	a.OpenPage("/map")
 }
 
 const mapHeight = 56
 
-type mapCard struct {
-	id service.GraphRef
+type MapCard struct {
+	ID service.GraphRef
 	// 横向使用画布宽度的比例，纵向使用固定点数。
-	x, y, w float32
+	X, Y, W float32
 	more    int
 }
 
-type mapWire struct{ start, end int }
+type MapWire struct{ Start, End int }
 
 // 按曲线弧长截出渐亮的尾迹和光点，短连线按比例收短，首尾淡入淡出。
 func mapPulse(pt *ui.Painter, path *ui.Path, phase, length float32, ink ui.Color) {
@@ -159,7 +159,7 @@ func mapPulse(pt *ui.Painter, path *ui.Path, phase, length float32, ink ui.Color
 	pt.StrokePath(path.Trim(phase-2/length, phase+2/length), 4, ink.Alpha(opacity))
 }
 
-func (a *app) drawMap(c *ui.Context, p *kit.Palette, g *service.Graph, cards []mapCard, wires []mapWire, h float32, focus service.GraphRef, key string) {
+func (a *App) DrawMap(c *ui.Context, p *kit.Palette, g *service.Graph, cards []MapCard, wires []MapWire, h float32, focus service.GraphRef, key string) {
 	vertical := focus.Name != ""
 	hover := -1
 	box := ui.Box(c).FillWidth().Height(h).Shrink(0)
@@ -173,9 +173,9 @@ func (a *app) drawMap(c *ui.Context, p *kit.Palette, g *service.Graph, cards []m
 			phase = float32(pt.Now().UnixNano()%int64(period)) / float32(period)
 		}
 		for _, wire := range wires {
-			s, d := cards[wire.start], cards[wire.end]
-			x, y := r.X+r.W*s.x, r.Y+s.y
-			u, v := r.X+r.W*d.x, r.Y+d.y
+			s, d := cards[wire.Start], cards[wire.End]
+			x, y := r.X+r.W*s.X, r.Y+s.Y
+			u, v := r.X+r.W*d.X, r.Y+d.Y
 			var path ui.Path
 			if vertical {
 				y += mapHeight / 2
@@ -183,30 +183,30 @@ func (a *app) drawMap(c *ui.Context, p *kit.Palette, g *service.Graph, cards []m
 				mid := (y + v) / 2
 				path.MoveTo(x, y).CubeTo(x, mid, u, mid, u, v)
 			} else {
-				x += r.W*s.w/2 - 12
-				u -= r.W*d.w/2 - 12
+				x += r.W*s.W/2 - 12
+				u -= r.W*d.W/2 - 12
 				mid := (x + u) / 2
 				path.MoveTo(x, y).CubeTo(mid, y, mid, v, u, v)
 			}
 			col := p.Card.Mix(p.Mute, .52)
 			ink := p.Accent.Mix(p.Mute, .32)
-			if vertical && (d.id == focus || s.id == focus) {
+			if vertical && (d.ID == focus || s.ID == focus) {
 				col = p.Green
 				ink = p.Accent.Mix(p.Ink, .24)
 			}
-			if s.id.Kind == "Pod" {
+			if s.ID.Kind == "Pod" {
 				path.Dash(0, 4, 3)
 			}
-			if hover == wire.start || hover == wire.end {
+			if hover == wire.Start || hover == wire.End {
 				col = p.Blue
 				ink = p.Blue.Mix(p.Ink, .32)
 			}
 			pt.StrokePath(&path, 1.5, col)
 			if moving {
 				// 相邻层错开起点，同一资源分出的光点同步前进。
-				offset := s.x
+				offset := s.X
 				if vertical {
-					offset = s.y / h
+					offset = s.Y / h
 				}
 				length := max(4, float32(math.Hypot(float64(u-x), float64(v-y))))
 				mapPulse(pt, &path, phase-offset, length, ink)
@@ -215,10 +215,10 @@ func (a *app) drawMap(c *ui.Context, p *kit.Palette, g *service.Graph, cards []m
 	})
 	box.Children(func() {
 		for i, item := range cards {
-			id := item.id
-			ui.Box(c).Absolute().LeftPercent(100*(item.x-item.w/2)).WidthPercent(100*item.w).Top(item.y-mapHeight/2).Height(mapHeight).Padding(0, 12).Children(func() {
+			id := item.ID
+			ui.Box(c).Absolute().LeftPercent(100*(item.X-item.W/2)).WidthPercent(100*item.W).Top(item.Y-mapHeight/2).Height(mapHeight).Padding(0, 12).Children(func() {
 				if item.more > 0 {
-					kit.Btn(c, p, fmt.Sprintf(i18n.T("展开其余 %d 项"), item.more)).Height(mapHeight).Center().OnClick(func() { a.topology.expanded[key] = true })
+					kit.Btn(c, p, fmt.Sprintf(i18n.T("展开其余 %d 项"), item.more)).Height(mapHeight).Center().OnClick(func() { a.Topology.expanded[key] = true })
 					return
 				}
 				icon, title := mapKind(id.Kind)
@@ -273,13 +273,13 @@ func (m *mapState) mapLines(g *service.Graph) []mapLine {
 		m.list.ScrollTo(0, ui.Start)
 	}
 	m.cachedFilter = m.GraphFilter
-	bands := g.Bands(&m.GraphFilter, allNamespaces)
+	bands := g.Bands(&m.GraphFilter, AllNamespaces)
 	lines := []mapLine{}
 	for _, band := range kit.SortedKeys(bands) {
 		rows := bands[band]
 		fold := fmt.Sprint(m.Group, "/", band)
 		lines = append(lines, mapLine{key: fold, band: band, count: len(rows)})
-		if !m.folded[fold] || m.opening[fold] > 0 {
+		if !m.folded[fold] || m.Opening[fold] > 0 {
 			for _, key := range kit.SortedKeys(rows) {
 				lines = append(lines, mapLine{key: fold + "/" + key, band: fold, row: rows[key]})
 			}
@@ -291,7 +291,7 @@ func (m *mapState) mapLines(g *service.Graph) []mapLine {
 
 // 动画挂在地图面板上，分组标题滚出可见区后仍能完成收放。
 func (m *mapState) animateGroups(panel ui.Element) {
-	for key, progress := range m.opening {
+	for key, progress := range m.Opening {
 		target := float32(1)
 		if m.folded[key] {
 			target = 0
@@ -301,22 +301,22 @@ func (m *mapState) animateGroups(panel ui.Element) {
 		}
 		progress = panel.AnimateTo(key, target, kit.PageMotion)
 		if progress == target {
-			delete(m.opening, key)
+			delete(m.Opening, key)
 			if target == 0 {
 				m.lines = nil
 			}
 		} else {
-			m.opening[key] = progress
+			m.Opening[key] = progress
 		}
 	}
 }
 
 func (m *mapState) toggleGroup(key string) {
-	if m.opening == nil {
-		m.opening = make(map[string]float32)
+	if m.Opening == nil {
+		m.Opening = make(map[string]float32)
 	}
-	if _, moving := m.opening[key]; !moving {
-		m.opening[key] = -1
+	if _, moving := m.Opening[key]; !moving {
+		m.Opening[key] = -1
 	}
 	m.folded[key] = !m.folded[key]
 	if !m.folded[key] {
@@ -324,11 +324,11 @@ func (m *mapState) toggleGroup(key string) {
 	}
 }
 
-func (a *app) clusterMap(c *ui.Context, p *kit.Palette) {
+func (a *App) clusterMap(c *ui.Context, p *kit.Palette) {
 	g := a.mapGraph(c)
-	m := &a.topology
+	m := &a.Topology
 	if m.Namespace == "" {
-		m.Namespace = allNamespaces
+		m.Namespace = AllNamespaces
 	}
 	ui.Column(c).Fill().Children(func() {
 		kit.PageHead(c, p, i18n.T("工作区"), i18n.T("资源地图"), fmt.Sprintf(i18n.T("%d 个 Pod"), len(g.Pods)), func() {
@@ -365,7 +365,7 @@ func (a *app) clusterMap(c *ui.Context, p *kit.Palette) {
 				fold, band := line.key, line.band
 				b := ui.ButtonBase(c.Key(fold)).Row().FillWidth().Height(34).Padding(0, 14).Gap(8).AlignItems(ui.Center).Background(p.Paper2).OnClick(func() { m.toggleGroup(fold) })
 				b.Children(func() {
-					progress, moving := m.opening[fold]
+					progress, moving := m.Opening[fold]
 					if !moving && !m.folded[fold] {
 						progress = 1
 					}
@@ -380,11 +380,11 @@ func (a *app) clusterMap(c *ui.Context, p *kit.Palette) {
 	})
 }
 
-func (a *app) drawBandRow(c *ui.Context, p *kit.Palette, g *service.Graph, row *service.GraphRow, key, fold string) {
-	var cards []mapCard
-	var wires []mapWire
+func (a *App) drawBandRow(c *ui.Context, p *kit.Palette, g *service.Graph, row *service.GraphRow, key, fold string) {
+	var cards []MapCard
+	var wires []MapWire
 	var prev []int
-	open := a.topology.expanded[key]
+	open := a.Topology.expanded[key]
 	height := float32(0)
 	for _, col := range row.Cols {
 		n := len(col)
@@ -403,16 +403,16 @@ func (a *app) drawBandRow(c *ui.Context, p *kit.Palette, g *service.Graph, row *
 		}
 		var next []int
 		for i, id := range col[:n] {
-			item := mapCard{id: id, x: (float32(j) + .5) / 5, y: height/2 + float32(2*i-n+1)*32, w: .2}
+			item := MapCard{ID: id, X: (float32(j) + .5) / 5, Y: height/2 + float32(2*i-n+1)*32, W: .2}
 			if i == n-1 && len(col) > n {
 				item.more = len(col) - i
 			}
 			for _, k := range prev {
-				src := cards[k].id
+				src := cards[k].ID
 				if (src.Kind == "Ingress" || src.Kind == "Pod" || j == 3) && !g.Links[[2]service.GraphRef{src, id}] {
 					continue
 				}
-				wires = append(wires, mapWire{k, len(cards)})
+				wires = append(wires, MapWire{k, len(cards)})
 			}
 			next = append(next, len(cards))
 			cards = append(cards, item)
@@ -421,7 +421,7 @@ func (a *app) drawBandRow(c *ui.Context, p *kit.Palette, g *service.Graph, row *
 	}
 	const buttonHeight = 30
 	content := ui.Column(c)
-	if progress, moving := a.topology.opening[fold]; moving {
+	if progress, moving := a.Topology.Opening[fold]; moving {
 		full := height + 1
 		if open {
 			full += buttonHeight
@@ -429,28 +429,28 @@ func (a *app) drawBandRow(c *ui.Context, p *kit.Palette, g *service.Graph, row *
 		content.Height(full * progress).Clip().Opacity(progress).IgnoreInput(true)
 	}
 	content.Children(func() {
-		a.drawMap(c, p, g, cards, wires, height, service.GraphRef{}, key)
+		a.DrawMap(c, p, g, cards, wires, height, service.GraphRef{}, key)
 		if open {
-			kit.Btn(c, p, i18n.T("收起")).Height(buttonHeight).Shrink(0).AlignSelf(ui.Center).OnClick(func() { delete(a.topology.expanded, key) })
+			kit.Btn(c, p, i18n.T("收起")).Height(buttonHeight).Shrink(0).AlignSelf(ui.Center).OnClick(func() { delete(a.Topology.expanded, key) })
 		}
 		ui.Box(c).Height(1).Background(p.Hair2)
 	})
 }
 
-func (a *app) podMap(c *ui.Context, p *kit.Palette, pod *core.Pod) {
+func (a *App) podMap(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 	g := a.mapGraph(c)
 	id := service.GraphRef{Kind: "Pod", Namespace: pod.Namespace, Name: pod.Name}
 	key := "pod/" + id.Namespace + "/" + id.Name
-	open := a.topology.expanded[key]
+	open := a.Topology.expanded[key]
 	width, _ := c.Size()
-	if !a.sidebarCollapsed {
+	if !a.SidebarCollapsed {
 		width -= 205
 	} else {
 		width -= 62
 	}
 	slots := max(2, int((width-48)/224))
-	var cards []mapCard
-	var wires []mapWire
+	var cards []MapCard
+	var wires []MapWire
 	pos := map[service.GraphRef]int{}
 	y := float32(56)
 	for rank, level := range g.Neighborhood(id) {
@@ -472,7 +472,7 @@ func (a *app) podMap(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 				y += 68
 			}
 			n := min(slots, len(level)-i/slots*slots)
-			item := mapCard{id: x, x: .5 + float32(2*(i%slots)-n+1)/(2*float32(slots)), y: y, w: 1 / float32(slots)}
+			item := MapCard{ID: x, X: .5 + float32(2*(i%slots)-n+1)/(2*float32(slots)), Y: y, W: 1 / float32(slots)}
 			if !open && i == slots-1 && len(level) > slots {
 				item.more = len(level) - i
 			}
@@ -481,7 +481,7 @@ func (a *app) podMap(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 					continue
 				}
 				if k, ok := pos[parent]; ok {
-					wires = append(wires, mapWire{k, len(cards)})
+					wires = append(wires, MapWire{k, len(cards)})
 				}
 			}
 			pos[x] = len(cards)
@@ -493,10 +493,10 @@ func (a *app) podMap(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(12, 18, 0, 18).Children(func() {
 		ui.Text(c, i18n.T("实线表示归属或选择关系，虚线表示调度或资源引用")).FontSize(12).TextColor(p.Mute).Grow(1)
 		if open {
-			kit.Btn(c, p, i18n.T("全部收起")).OnClick(func() { delete(a.topology.expanded, key) })
+			kit.Btn(c, p, i18n.T("全部收起")).OnClick(func() { delete(a.Topology.expanded, key) })
 		}
 	})
 	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		a.drawMap(c, p, g, cards, wires, y-48, id, key)
+		a.DrawMap(c, p, g, cards, wires, y-48, id, key)
 	})
 }

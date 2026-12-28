@@ -22,53 +22,53 @@ func searchTransition(duration time.Duration) ui.ElementTransition {
 }
 
 type searchResult struct {
-	title, detail, route string
+	Title, detail, Route string
 	// 分组标题只展示数量，展开项用分组名标记。
 	header, page bool
-	expand       string
+	Expand       string
 }
 
 type searchPalette struct {
-	open      bool
-	query     string
-	index     int
+	Open      bool
+	Query     string
+	Index     int
 	list      ui.ListState
-	rows      []searchResult
+	Rows      []searchResult
 	expanded  map[string]bool
 	expanding string
 	observed  time.Time
-	dirty     bool
+	Dirty     bool
 }
 
-func (a *app) showSearch() {
-	a.palette = searchPalette{open: true, dirty: true}
+func (a *App) ShowSearch() {
+	a.Palette = searchPalette{Open: true, Dirty: true}
 }
 
 func (s *searchPalette) reset() {
-	s.dirty = true
+	s.Dirty = true
 	s.expanded = nil
-	s.index = 1
+	s.Index = 1
 	s.list.ScrollTo(0, ui.Start)
 }
 
 // 只在输入、展开或集群快照更新时匹配。普通分组只保留前三项，精确匹配优先。
-func (a *app) searchResults() {
-	s := &a.palette
-	if !s.dirty && s.observed == a.ObservedAt {
+func (a *App) SearchResults() {
+	s := &a.Palette
+	if !s.Dirty && s.observed == a.ObservedAt {
 		return
 	}
-	oldIndex := s.index
+	oldIndex := s.Index
 	var previous searchResult
 	reveal := -1
-	if !s.dirty && s.index < len(s.rows) {
-		previous = s.rows[s.index]
+	if !s.Dirty && s.Index < len(s.Rows) {
+		previous = s.Rows[s.Index]
 	}
-	s.dirty = false
+	s.Dirty = false
 	s.observed = a.ObservedAt
-	s.rows = s.rows[:0]
-	q := strings.ToLower(strings.TrimSpace(s.query))
+	s.Rows = s.Rows[:0]
+	q := strings.ToLower(strings.TrimSpace(s.Query))
 	group := func(label string, n int, item func(int) searchResult) {
-		start := len(s.rows)
+		start := len(s.Rows)
 		count := 0
 		const limit = 3
 		expanded := s.expanded[label]
@@ -77,135 +77,135 @@ func (a *app) searchResults() {
 		}
 		for i := 0; i < n; i++ {
 			r := item(i)
-			name := strings.ToLower(r.title)
+			name := strings.ToLower(r.Title)
 			if !strings.Contains(name, q) && !strings.Contains(r.detail, q) {
 				continue
 			}
 			count++
 			if count == 1 {
-				s.rows = append(s.rows, searchResult{header: true, title: i18n.T(label)})
+				s.Rows = append(s.Rows, searchResult{header: true, Title: i18n.T(label)})
 			}
 			if expanded || count <= limit {
-				s.rows = append(s.rows, r)
+				s.Rows = append(s.Rows, r)
 			}
-			if name == q && s.rows[start+1].title != r.title {
-				last := len(s.rows) - 1
-				copy(s.rows[start+2:last+1], s.rows[start+1:last])
-				s.rows[start+1] = r
+			if name == q && s.Rows[start+1].Title != r.Title {
+				last := len(s.Rows) - 1
+				copy(s.Rows[start+2:last+1], s.Rows[start+1:last])
+				s.Rows[start+1] = r
 			}
 		}
 		if count == 0 {
 			return
 		}
-		s.rows[start].detail = strconv.Itoa(count)
+		s.Rows[start].detail = strconv.Itoa(count)
 		if count > limit && !expanded {
-			s.rows = append(s.rows, searchResult{title: i18n.T("展开全部结果"), detail: "↓", expand: label})
+			s.Rows = append(s.Rows, searchResult{Title: i18n.T("展开全部结果"), detail: "↓", Expand: label})
 		}
 		if label == "Pod" {
-			s.rows = append(s.rows, searchResult{title: i18n.T("查看 Pod 列表"), route: "/pods/filter"})
+			s.Rows = append(s.Rows, searchResult{Title: i18n.T("查看 Pod 列表"), Route: "/pods/filter"})
 		}
 	}
 	if q != "" {
 		group("Pod", len(a.Pods), func(i int) searchResult {
 			pod := &a.Pods[i]
-			return searchResult{title: pod.Name, detail: pod.Namespace, route: "/pod"}
+			return searchResult{Title: pod.Name, detail: pod.Namespace, Route: "/pod"}
 		})
 		if a.Deployments != nil {
 			group("部署", len(a.Deployments.Items), func(i int) searchResult {
 				d := &a.Deployments.Items[i]
-				return searchResult{title: d.Name, detail: d.Namespace, route: "/deployments"}
+				return searchResult{Title: d.Name, detail: d.Namespace, Route: "/deployments"}
 			})
 		}
-		group("节点", len(a.Nodes), func(i int) searchResult { return searchResult{title: a.Nodes[i].Name, route: "/nodes"} })
-		group("命名空间", len(a.Namespaces), func(i int) searchResult { return searchResult{title: a.Namespaces[i].Name, route: "/namespaces"} })
+		group("节点", len(a.Nodes), func(i int) searchResult { return searchResult{Title: a.Nodes[i].Name, Route: "/nodes"} })
+		group("命名空间", len(a.Namespaces), func(i int) searchResult { return searchResult{Title: a.Namespaces[i].Name, Route: "/namespaces"} })
 	}
-	start := len(s.rows)
+	start := len(s.Rows)
 	for _, item := range searchablePages {
 		title := i18n.T(item.label)
 		if !strings.Contains(strings.ToLower(title), q) && !strings.Contains(strings.TrimPrefix(item.route, "/"), q) {
 			continue
 		}
-		if len(s.rows) == start {
-			s.rows = append(s.rows, searchResult{header: true, title: i18n.T("页面")})
+		if len(s.Rows) == start {
+			s.Rows = append(s.Rows, searchResult{header: true, Title: i18n.T("页面")})
 		}
-		s.rows = append(s.rows, searchResult{title: title, route: item.route, page: true})
+		s.Rows = append(s.Rows, searchResult{Title: title, Route: item.route, page: true})
 	}
-	if len(s.rows) > start {
-		s.rows[start].detail = strconv.Itoa(len(s.rows) - start - 1)
+	if len(s.Rows) > start {
+		s.Rows[start].detail = strconv.Itoa(len(s.Rows) - start - 1)
 	}
 	s.expanding = ""
-	s.index = 1
-	if reveal >= 0 && reveal < len(s.rows) && !s.rows[reveal].header {
-		s.index = reveal
+	s.Index = 1
+	if reveal >= 0 && reveal < len(s.Rows) && !s.Rows[reveal].header {
+		s.Index = reveal
 		s.list.ScrollIntoView(reveal)
-	} else if previous != (searchResult{}) && len(s.rows) > 0 {
-		for i, r := range s.rows {
+	} else if previous != (searchResult{}) && len(s.Rows) > 0 {
+		for i, r := range s.Rows {
 			if r == previous {
-				s.index = i
+				s.Index = i
 				break
 			}
 		}
-		if oldIndex != s.index {
-			s.list.ScrollIntoView(s.index)
+		if oldIndex != s.Index {
+			s.list.ScrollIntoView(s.Index)
 		}
 	}
 }
 
 func (s *searchPalette) move(step int) {
-	for i := s.index + step; i >= 0 && i < len(s.rows); i += step {
-		if !s.rows[i].header {
-			s.index = i
+	for i := s.Index + step; i >= 0 && i < len(s.Rows); i += step {
+		if !s.Rows[i].header {
+			s.Index = i
 			s.list.ScrollIntoView(i)
 			return
 		}
 	}
 }
 
-func (a *app) chooseSearch(r searchResult) {
-	s := &a.palette
-	if r.expand != "" {
+func (a *App) ChooseSearch(r searchResult) {
+	s := &a.Palette
+	if r.Expand != "" {
 		if s.expanded == nil {
 			s.expanded = make(map[string]bool)
 		}
-		s.expanded[r.expand] = true
-		s.expanding = r.expand
-		s.dirty = true
+		s.expanded[r.Expand] = true
+		s.expanding = r.Expand
+		s.Dirty = true
 		return
 	}
-	s.open = false
+	s.Open = false
 	if r.page {
-		a.openPage(r.route)
+		a.OpenPage(r.Route)
 		return
 	}
-	route := r.route
+	route := r.Route
 	switch route {
 	case "/pod":
-		route += "/" + r.detail + "/" + r.title
+		route += "/" + r.detail + "/" + r.Title
 	case "/pods/filter":
 		route = "/pods"
-		a.search, a.resourceSearch = strings.TrimSpace(s.query), strings.TrimSpace(s.query)
-		a.namespace, a.status = "", ""
-		a.podState.ScrollTo(0, ui.Start)
+		a.Search, a.resourceSearch = strings.TrimSpace(s.Query), strings.TrimSpace(s.Query)
+		a.Namespace, a.Status = "", ""
+		a.PodState.ScrollTo(0, ui.Start)
 	case "/nodes":
 		for i := range a.Nodes {
-			if a.Nodes[i].Name == r.title {
+			if a.Nodes[i].Name == r.Title {
 				a.nodeState.ScrollTo(i, ui.Center)
-				a.searchTarget = r
+				a.SearchTarget = r
 				break
 			}
 		}
 	case "/namespaces":
 		for i := range a.Namespaces {
-			if a.Namespaces[i].Name == r.title {
+			if a.Namespaces[i].Name == r.Title {
 				a.nsState.ScrollTo(i, ui.Center)
-				a.searchTarget = r
+				a.SearchTarget = r
 				break
 			}
 		}
 	case "/deployments":
 		if r.detail != "" && a.Deployments != nil {
 			if !a.inOverviewNamespace(r.detail) {
-				a.overviewNamespace = allNamespaces
+				a.OverviewNamespace = AllNamespaces
 			}
 			row := 0
 			for i := range a.Deployments.Items {
@@ -213,22 +213,22 @@ func (a *app) chooseSearch(r searchResult) {
 				if !a.inOverviewNamespace(d.Namespace) {
 					continue
 				}
-				if d.Name == r.title && d.Namespace == r.detail {
+				if d.Name == r.Title && d.Namespace == r.detail {
 					a.deploymentState.ScrollTo(row, ui.Center)
-					a.searchTarget = r
+					a.SearchTarget = r
 					break
 				}
 				row++
 			}
 		}
 	}
-	a.openPage(route)
+	a.OpenPage(route)
 }
 
-func (a *app) searchRow(row ui.Element, p *kit.Palette, route, name, ns string) ui.Element {
-	if a.searchTarget == (searchResult{route: route, title: name, detail: ns}) {
+func (a *App) searchRow(row ui.Element, p *kit.Palette, route, name, ns string) ui.Element {
+	if a.SearchTarget == (searchResult{Route: route, Title: name, detail: ns}) {
 		row.Jump("搜索定位", 1)
-		a.searchTarget = searchResult{}
+		a.SearchTarget = searchResult{}
 	}
 	if v := row.AnimateTo("搜索定位", 0, ui.Animation{Duration: 1800 * time.Millisecond, Ease: ui.EaseInOut}); v > 0 {
 		row.Background(p.Active.Alpha(v))
@@ -236,13 +236,13 @@ func (a *app) searchRow(row ui.Element, p *kit.Palette, route, name, ns string) 
 	return row
 }
 
-func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
-	s := &a.palette
-	if !s.open {
-		s.rows = nil
+func (a *App) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
+	s := &a.Palette
+	if !s.Open {
+		s.Rows = nil
 		return
 	}
-	ui.DialogBase(c, &s.open, func(back, panel ui.Element) {
+	ui.DialogBase(c, &s.Open, func(back, panel ui.Element) {
 		_, h := c.Size()
 		useGlass := kit.UseGlass(c)
 		dim := float32(.24)
@@ -266,26 +266,26 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
 		}
 		ui.Row(c).Height(globalSearchHeight).Shrink(0).Radius(kit.SearchRadius(c, globalSearchHeight)).Padding(0, 12).Gap(9).AlignItems(ui.Center).Background(inputBG).Children(func() {
 			kit.FigSearch.Draw(c, p, 18)
-			field = ui.TextInputBase(c, &s.query).Grow(1).MinWidth(0).Height(38).FontSize(14).TextColor(p.Ink).
+			field = ui.TextInputBase(c, &s.Query).Grow(1).MinWidth(0).Height(38).FontSize(14).TextColor(p.Ink).
 				Label(i18n.T("搜索资源、命名空间或页面")).Placeholder(i18n.T("搜索资源、命名空间或页面")).
 				OnChange(s.reset)
 		})
-		a.searchResults()
+		a.SearchResults()
 		if field.Shortcut(0, ui.KeyDown) {
 			s.move(1)
 		} else if field.Shortcut(0, ui.KeyUp) {
 			s.move(-1)
 		}
-		if field.Submitted() && s.open && s.index < len(s.rows) {
-			a.chooseSearch(s.rows[s.index])
+		if field.Submitted() && s.Open && s.Index < len(s.Rows) {
+			a.ChooseSearch(s.Rows[s.Index])
 		}
 		const rowHeight = 36
-		height := panel.AnimateTo("结果高度", float32(min(11, len(s.rows))*rowHeight), ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut})
-		ui.List(c, &s.list, len(s.rows), func(i int) {
-			r := s.rows[i]
+		height := panel.AnimateTo("结果高度", float32(min(11, len(s.Rows))*rowHeight), ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut})
+		ui.List(c, &s.list, len(s.Rows), func(i int) {
+			r := s.Rows[i]
 			if r.header {
 				ui.Row(c).FillWidth().Height(rowHeight).AlignItems(ui.Center).Padding(0, 12).Gap(7).Children(func() {
-					ui.Text(c, r.title).FontSize(12).FontWeight(600).TextColor(p.Mute)
+					ui.Text(c, r.Title).FontSize(12).FontWeight(600).TextColor(p.Mute)
 					ui.Text(c, r.detail).FontSize(11).TextColor(p.Mute)
 				})
 				return
@@ -294,12 +294,12 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
 			if useGlass {
 				rowRadius = 12
 			}
-			title, detail := r.title, r.detail
+			title, detail := r.Title, r.detail
 			row := ui.Row(c).FillWidth().Height(rowHeight).AlignItems(ui.Center).Gap(12).Padding(0, 12).Radius(rowRadius).
-				KeepFocus().Role(ui.RoleOption).AccessSelected(i == s.index).Label(title).OnClick(func() { a.chooseSearch(r) }).
+				KeepFocus().Role(ui.RoleOption).AccessSelected(i == s.Index).Label(title).OnClick(func() { a.ChooseSearch(r) }).
 				Transition(ui.ElementTransition{Colors: true, Duration: 110 * time.Millisecond})
 			ink, sub := p.Ink, p.Mute
-			if i == s.index {
+			if i == s.Index {
 				row.Background(chrome.Active)
 				ink, sub = chrome.Accent, chrome.Accent
 			} else if row.Hovered() {
@@ -310,7 +310,7 @@ func (a *app) searchDialog(c *ui.Context, p, chrome *kit.Palette) {
 				ui.Text(c, detail).MaxWidthPercent(40).SingleLine().TextColor(sub).FontSize(12)
 			})
 		}).Height(height).MinHeight(0).Shrink(1)
-		if len(s.rows) == 0 {
+		if len(s.Rows) == 0 {
 			ui.Text(c, i18n.T("未找到匹配的资源或页面")).TextColor(p.Mute).Padding(10)
 		}
 		ui.Box(c).Height(1).Background(p.Hair2)

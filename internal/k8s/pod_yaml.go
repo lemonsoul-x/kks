@@ -44,8 +44,8 @@ type PodYAMLApplyPlan struct {
 	Run          func(context.Context) (string, error)
 }
 
-// kubectlRunner 封装外部 kubectl 命令执行，测试时可替换。
-var kubectlRunner = runKubectlCommand
+// KubectlRunner 封装外部 kubectl 命令执行，测试时可替换。
+var KubectlRunner = runKubectlCommand
 
 // EditablePodYAML 清理 Pod YAML 中的只读噪声字段（metadata.managedFields 与 status），
 // 保留 apiVersion、kind、metadata、spec，便于编辑与 kubectl apply。
@@ -320,7 +320,7 @@ func (c *clusterClient) KubectlApplyCommand(ns string) string {
 }
 
 // ApplyPodYAML 实现 PodYAMLApplier：真实连接直接走内置 Server-Side Apply（无需本机 kubectl），
-// 无 restConfig 时回退至 kubectlRunner 以兼容测试。
+// 无 restConfig 时回退至 KubectlRunner 以兼容测试。
 func (c *clusterClient) ApplyPodYAML(ctx context.Context, ns, rawYAML string, dryRun bool) (string, error) {
 	if c.restConfig != nil {
 		items, err := c.ApplyManifest(ctx, ns, rawYAML, dryRun)
@@ -337,7 +337,7 @@ func (c *clusterClient) ApplyPodYAML(ctx context.Context, ns, rawYAML string, dr
 		}
 		return strings.Join(parts, "\n"), nil
 	}
-	return kubectlRunner(ctx, c.kubectlArgs(ns, dryRun), rawYAML)
+	return KubectlRunner(ctx, c.kubectlArgs(ns, dryRun), rawYAML)
 }
 
 func runKubectlCommand(ctx context.Context, args []string, stdin string) (string, error) {

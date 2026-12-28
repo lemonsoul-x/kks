@@ -21,8 +21,8 @@ import (
 type menuPanel struct {
 	window *mygo.Window
 	tray   *mygo.Tray
-	hidden bool
-	tab    int
+	Hidden bool
+	Tab    int
 }
 
 // 以 2 倍分辨率绘制纯平三切面容器模板图标，三条等距负空间通道在小尺寸下仍保持清晰。
@@ -32,34 +32,34 @@ var menuSymbol = kit.MustIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 <path d="M 19.82 19.86 A 1.40 1.40 0 0 1 20.52 18.65 L 28.63 13.96 A 1.40 1.40 0 0 1 30.73 15.17 L 30.73 24.54 A 1.40 1.40 0 0 1 30.03 25.75 L 21.92 30.44 A 1.40 1.40 0 0 1 19.82 29.23 Z"/>
 </svg>`)
 
-func (a *app) setMenuHidden(hidden bool) {
-	if a.panel.hidden == hidden {
+func (a *App) setMenuHidden(hidden bool) {
+	if a.Panel.Hidden == hidden {
 		return
 	}
 	if hidden {
 		a.removeMenuBar()
 	} else if a.win != nil && !a.installMenuBar() {
-		a.notice = i18n.T("无法显示菜单栏图标")
+		a.Notice = i18n.T("无法显示菜单栏图标")
 		return
 	}
-	a.panel.hidden = hidden
-	if a.cacheFile != "" && service.SaveSetting(a.cacheFile+".menubar", strconv.FormatBool(!hidden)) != nil {
-		a.notice = i18n.T("菜单栏设置已生效，但无法保存")
+	a.Panel.Hidden = hidden
+	if a.CacheFile != "" && service.SaveSetting(a.CacheFile+".menubar", strconv.FormatBool(!hidden)) != nil {
+		a.Notice = i18n.T("菜单栏设置已生效，但无法保存")
 	}
 }
 
-func (a *app) removeMenuBar() {
-	if w := a.panel.window; w != nil {
-		a.panel.window = nil
+func (a *App) removeMenuBar() {
+	if w := a.Panel.window; w != nil {
+		a.Panel.window = nil
 		w.Destroy()
 	}
-	if t := a.panel.tray; t != nil {
-		a.panel.tray = nil
+	if t := a.Panel.tray; t != nil {
+		a.Panel.tray = nil
 		t.Destroy()
 	}
 }
 
-func (a *app) installMenuBar() bool {
+func (a *App) installMenuBar() bool {
 	// macOS 根据菜单栏背景和选中状态为模板图标着色。
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, menuSymbol.Image(36, 36, nil)); err != nil {
@@ -71,39 +71,39 @@ func (a *app) installMenuBar() bool {
 		log.Printf(i18n.T("创建菜单栏失败：%v"), err)
 		return false
 	}
-	a.panel.tray = tray
+	a.Panel.tray = tray
 	tray.OnClick(func() {
-		if w := a.panel.window; w != nil {
+		if w := a.Panel.window; w != nil {
 			w.Close()
 			return
 		}
 		w := mygo.NewFlyout(mygo.FlyoutOptions{
 			Tray: tray, Placement: mygo.PlacementBottom, Popover: true, Focusable: true,
-			Width: 380, Height: 440, Content: ui.View(a.newMenuView()),
+			Width: 380, Height: 440, Content: ui.View(a.NewMenuView()),
 		})
-		a.panel.window = w
+		a.Panel.window = w
 		w.OnClosed(func() {
-			if a.panel.window == w {
-				a.panel.window = nil
+			if a.Panel.window == w {
+				a.Panel.window = nil
 			}
 		})
 	})
 	return true
 }
 
-func (a *app) updateMenu() {
-	if w := a.panel.window; w != nil {
+func (a *App) updateMenu() {
+	if w := a.Panel.window; w != nil {
 		w.Invalidate()
 	}
 }
 
-func (a *app) menuOpen(route string) {
+func (a *App) menuOpen(route string) {
 	if a.win == nil {
-		a.openPage(route)
+		a.OpenPage(route)
 		return
 	}
 	a.win.Update(func() {
-		if w := a.panel.window; w != nil {
+		if w := a.Panel.window; w != nil {
 			w.Close()
 		}
 		a.win.Show()
@@ -111,19 +111,19 @@ func (a *app) menuOpen(route string) {
 			a.win.Restore()
 		}
 		a.win.Focus()
-		if a.mgr != nil && !a.connecting {
-			a.openPage(route)
+		if a.Mgr != nil && !a.Connecting {
+			a.OpenPage(route)
 		}
 	})
 }
 
 // 每个弹窗独占列表状态。mygo dev 恢复 ui.Local 时会丢失行高数据块，却保留块索引。
-func (a *app) newMenuView() func(*ui.Context) {
+func (a *App) NewMenuView() func(*ui.Context) {
 	var lists [4]ui.ListState
 	return func(c *ui.Context) { a.menuView(c, &lists) }
 }
 
-func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
+func (a *App) menuView(c *ui.Context, lists *[4]ui.ListState) {
 	root := ui.Column(c).Fill().Padding(14).Gap(10)
 	p, darkness := kit.AnimatedPalette(root, c.Theme().Dark, &kit.DarkPal)
 	kit.ApplyTheme(c, p)
@@ -143,13 +143,13 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 	}
 	root.Children(func() {
 		name, status, col := a.connection(p)
-		connected := a.client != nil && !a.connecting
+		connected := a.Client != nil && !a.Connecting
 		if !connected {
 			name = "KKS"
 			status = i18n.T("未连接")
 			col = p.Mute
 		}
-		if a.connecting {
+		if a.Connecting {
 			status = i18n.T("连接中")
 		}
 		ui.Row(c).AlignItems(ui.Center).Gap(9).Children(func() {
@@ -163,12 +163,12 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 			})
 			if connected {
 				refreshTip := i18n.T("刷新全部数据")
-				if a.refreshing {
+				if a.Refreshing {
 					refreshTip = i18n.T("刷新中…")
 				}
 				refreshBtn := ui.ButtonBase(c).Size(32, 32).Shrink(0).Radius(8).Label(i18n.T("刷新全部数据")).Tooltip(refreshTip).
-					Disabled(a.refreshing).OnClick(func() {
-					a.refresh()
+					Disabled(a.Refreshing).OnClick(func() {
+					a.Refresh()
 					if a.win != nil {
 						a.win.Invalidate()
 					}
@@ -199,7 +199,7 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 		if !connected {
 			ui.Column(c).Grow(1).Center().Gap(14).Children(func() {
 				hint := i18n.T("连接集群后即可查看资源")
-				if a.connecting {
+				if a.Connecting {
 					hint = i18n.T("正在加载集群资源…")
 				} else if a.loadErr != "" {
 					hint = i18n.T("连接失败，请检查集群配置")
@@ -209,26 +209,26 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 			})
 			return
 		}
-		tab := &a.panel.tab
+		tab := &a.Panel.Tab
 		kit.SlideTabs(c, p, tab, true, "Pod", i18n.T("节点"), i18n.T("事件"), i18n.T("需关注"))
-		count, row := a.menuRows(p)
+		count, row := a.MenuRows(p)
 		if count == 0 {
 			empty := []string{i18n.T("暂无 Pod"), i18n.T("暂无节点"), i18n.T("暂无事件"), i18n.T("暂无需要关注的问题")}[*tab]
-			if a.notifications.failed != "" {
+			if a.Notifications.Failed != "" {
 				empty = i18n.T("部分资源读取失败，请刷新重试")
 			}
 			ui.Column(c).Grow(1).Center().Children(func() { ui.Text(c, empty).FontSize(13).TextColor(p.Mute) })
 		} else {
 			ui.List(c.Key(*tab), &lists[*tab], count, func(i int) {
 				item := row(i)
-				b := ui.ButtonBase(c).Row().Height(54).Padding(0, 8).AlignItems(ui.Center).Radius(7).Gap(8).Label(item.name)
+				b := ui.ButtonBase(c).Row().Height(54).Padding(0, 8).AlignItems(ui.Center).Radius(7).Gap(8).Label(item.Name)
 				if b.Hovered() {
 					b.Background(p.Hover)
 				}
 				b.OnClick(func() { a.menuOpen(item.route) }).Children(func() {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-						kit.Clip(ui.Text(c, item.name).FontSize(13).FontWeight(600).TextColor(p.Ink))
-						kit.Clip(ui.Text(c, item.note).FontSize(11).TextColor(p.Mute))
+						kit.Clip(ui.Text(c, item.Name).FontSize(13).FontWeight(600).TextColor(p.Ink))
+						kit.Clip(ui.Text(c, item.Note).FontSize(11).TextColor(p.Mute))
 					})
 					kit.Tag(c, p, item.status, item.col)
 				})
@@ -236,13 +236,13 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 		}
 		ui.Box(c).Height(1).Background(p.Hair)
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			scope := i18n.T(a.overviewNamespace)
+			scope := i18n.T(a.OverviewNamespace)
 			if *tab == 1 {
 				scope = i18n.T("集群节点")
 			}
 			caption := fmt.Sprintf(i18n.T("%s · %d 项"), scope, count)
-			if a.notifications.failed != "" {
-				caption = i18n.T("读取失败：") + service.FailureNames(strings.Split(a.notifications.failed, "、"))
+			if a.Notifications.Failed != "" {
+				caption = i18n.T("读取失败：") + service.FailureNames(strings.Split(a.Notifications.Failed, "、"))
 			}
 			kit.Clip(ui.Text(c, caption).Grow(1).MinWidth(0).FontSize(12).TextColor(p.Mute)).Tooltip(caption)
 			kit.Btn(c, p, i18n.T("打开 KKS")).OnClick(func() { a.menuOpen("/overview") })
@@ -251,8 +251,8 @@ func (a *app) menuView(c *ui.Context, lists *[4]ui.ListState) {
 }
 
 // 复用概览的命名空间范围，长列表只为可见行生成文案。
-func (a *app) menuRows(p *kit.Palette) (int, func(int) issue) {
-	switch a.panel.tab {
+func (a *App) MenuRows(p *kit.Palette) (int, func(int) issue) {
+	switch a.Panel.Tab {
 	case 0:
 		var indices []int
 		count := len(a.Pods)
@@ -282,7 +282,7 @@ func (a *app) menuRows(p *kit.Palette) (int, func(int) issue) {
 			return issue{n.Name, domain.NodeIP(n), status, "/nodes", col, nil}
 		}
 	case 2:
-		events := a.scopedEvents()
+		events := a.ScopedEvents()
 		return len(events), func(i int) issue {
 			ev := events[i]
 			col := p.Mute
@@ -294,7 +294,7 @@ func (a *app) menuRows(p *kit.Palette) (int, func(int) issue) {
 			return issue{ev.Reason, ev.InvolvedObject.Name + " · " + ev.Message, kit.HumanAge(domain.EventTime(*ev)), "/events", col, nil}
 		}
 	default:
-		problems := a.problems(p)
+		problems := a.Problems(p)
 		return len(problems), func(i int) issue { return problems[i] }
 	}
 }

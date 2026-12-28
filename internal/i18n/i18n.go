@@ -52,6 +52,20 @@ func init() {
 
 func Codes() []string         { return codes }
 func Name(code string) string { return catalogs[code].Name }
+
+// Messages 返回指定语言包的消息副本，供测试核对文案完整性。
+func Messages(code string) map[string]string {
+	c := catalogs[code]
+	if c == nil {
+		return nil
+	}
+	out := make(map[string]string, len(c.Messages))
+	for k, v := range c.Messages {
+		out[k] = v
+	}
+	return out
+}
+
 func Current() string {
 	return active.Load().Code
 }

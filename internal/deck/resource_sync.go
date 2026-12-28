@@ -12,51 +12,51 @@ import (
 	"kks/internal/service"
 )
 
-func (a *app) startResourceWatch() {
+func (a *App) startResourceWatch() {
 	ctx, cancel := context.WithCancel(context.Background())
-	a.watchCancel = cancel
+	a.WatchCancel = cancel
 	win := a.win
 	go a.monitorHealth(ctx)
-	go k8s.WatchResources(ctx, a.client, func(batch k8s.ResourceChanges) {
+	go k8s.WatchResources(ctx, a.Client, func(batch k8s.ResourceChanges) {
 		if batch.Events != nil {
 			domain.SortEvents(batch.Events)
 		}
 		win.Update(func() {
 			// 切换集群时，主线程队列里可能还有旧集群的回调。
 			if ctx.Err() == nil {
-				a.applyChanges(batch)
+				a.ApplyChanges(batch)
 			}
 		})
 	})
 }
 
-func (a *app) stopResourceWatch() {
-	if a.watchCancel != nil {
-		a.watchCancel()
-		a.watchCancel = nil
+func (a *App) stopResourceWatch() {
+	if a.WatchCancel != nil {
+		a.WatchCancel()
+		a.WatchCancel = nil
 	}
 }
 
-func (a *app) mergeWatched(data *service.Snapshot, before service.Versions) {
-	service.MergeWatched(data, a.Snapshot, a.versions, before)
+func (a *App) MergeWatched(data *service.Snapshot, before service.Versions) {
+	service.MergeWatched(data, a.Snapshot, a.Versions, before)
 }
 
-func (a *app) applyChanges(b k8s.ResourceChanges) {
-	next := service.ApplyChanges(a.Snapshot, &a.versions, b)
+func (a *App) ApplyChanges(b k8s.ResourceChanges) {
+	next := service.ApplyChanges(a.Snapshot, &a.Versions, b)
 	// 单个资源恢复时，保留其他尚未同步成功的错误。
 	var failed []string
-	for _, name := range strings.Split(a.notifications.failed, "、") {
+	for _, name := range strings.Split(a.Notifications.Failed, "、") {
 		if name == "Pod" && b.Pods == nil || name == "节点" && b.Nodes == nil || name == "事件" && b.Events == nil {
 			failed = append(failed, name)
 		}
 	}
-	a.updateHealth(next, failed, false)
+	a.UpdateHealth(next, failed, false)
 }
 
 // 同名重建后不能复用上一个 Pod 的日志、编辑状态和批量操作选区。
-func (a *app) invalidatePodDetails(pods []corev1.Pod) {
-	logKey, _, _ := strings.Cut(a.logCache.key, "#")
-	if logKey == "" && a.yamlCache.key == "" && !a.yamlEdit.active && len(a.podSel) == 0 && len(a.podUsage) == 0 {
+func (a *App) invalidatePodDetails(pods []corev1.Pod) {
+	logKey, _, _ := strings.Cut(a.LogCache.Key, "#")
+	if logKey == "" && a.YAMLCache.Key == "" && !a.YAMLEdit.Active && len(a.PodSel) == 0 && len(a.PodUsage) == 0 {
 		return
 	}
 	current := make(map[string]*corev1.Pod, len(pods))
@@ -68,17 +68,17 @@ func (a *app) invalidatePodDetails(pods []corev1.Pod) {
 		key := domain.PodKey(old)
 		p := current[key]
 		replaced := p == nil || old.UID != p.UID
-		if key == a.yamlCache.key && (replaced || old.ResourceVersion != p.ResourceVersion) {
-			a.yamlCache.clear()
+		if key == a.YAMLCache.Key && (replaced || old.ResourceVersion != p.ResourceVersion) {
+			a.YAMLCache.Clear()
 		}
 		if replaced {
-			delete(a.podSel, key)
-			delete(a.podUsage, key)
-			delete(a.trends, key)
+			delete(a.PodSel, key)
+			delete(a.PodUsage, key)
+			delete(a.Trends, key)
 			if key == logKey {
 				a.resetLogs()
 			}
-			if key == a.yamlEdit.key {
+			if key == a.YAMLEdit.Key {
 				a.cancelPodYAMLEdit()
 			}
 		}
@@ -86,7 +86,7 @@ func (a *app) invalidatePodDetails(pods []corev1.Pod) {
 }
 
 // 每分钟校准健康数据，保留连接故障告警，也覆盖代理未及时转发事件的情况。
-func (a *app) monitorHealth(ctx context.Context) {
+func (a *App) monitorHealth(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
@@ -95,21 +95,21 @@ func (a *app) monitorHealth(ctx context.Context) {
 			return
 		case <-ticker.C:
 			a.win.Update(func() {
-				if ctx.Err() != nil || a.refreshing {
+				if ctx.Err() != nil || a.Refreshing {
 					return
 				}
-				before, client, revision := a.versions, a.client, a.notifications.revision
+				before, client, revision := a.Versions, a.Client, a.Notifications.Revision
 				next := a.Snapshot
 				go func() {
 					poll, cancel := context.WithTimeout(ctx, 5*time.Second)
 					defer cancel()
 					failed := next.LoadHealth(poll, client)
 					a.win.Update(func() {
-						if ctx.Err() != nil || revision != a.notifications.revision {
+						if ctx.Err() != nil || revision != a.Notifications.Revision {
 							return
 						}
-						a.mergeWatched(&next, before)
-						a.updateHealth(next, failed, false)
+						a.MergeWatched(&next, before)
+						a.UpdateHealth(next, failed, false)
 					})
 				}()
 			})

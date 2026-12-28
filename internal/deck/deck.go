@@ -24,29 +24,29 @@ import (
 )
 
 // app 是窗口展示的状态。视图函数每帧根据它重建界面。
-type app struct {
-	panel                 menuPanel
-	forwards              service.ForwardState
-	browser               *resourceBrowser
+type App struct {
+	Panel                 menuPanel
+	Forwards              service.ForwardState
+	Browser               *resourceBrowser
 	win                   *mygo.Window
-	cacheFile             string
-	startupError          string
-	localConfigs          []service.LocalConfig
-	detecting, connecting bool
+	CacheFile             string
+	StartupError          string
+	LocalConfigs          []service.LocalConfig
+	detecting, Connecting bool
 
 	// client 是当前集群的访问抽象：由 kubeconfig 加载。
-	client k8s.ClusterClient
+	Client k8s.ClusterClient
 
 	// mgr 管理集群/context 的列举与切换。
-	mgr service.ClusterManager
+	Mgr service.ClusterManager
 
 	// router 管理页面历史（概览 / Pod 列表 / Pod 详情）。
-	router *ui.Router
+	Router *ui.Router
 
 	// darkOverride 手动主题覆盖：nil 跟随系统，非 nil 为显式深/浅色。
-	darkOverride *bool
+	DarkOverride *bool
 	// sidebarCollapsed 为 true 时左侧边栏收起为图标栏（⌘\ 或标题栏按钮切换）。
-	sidebarCollapsed bool
+	SidebarCollapsed bool
 	// sidebarExtraOpen 控制侧边栏「配置与扩展」次级分组是否展开。
 	sidebarExtraOpen bool
 
@@ -56,30 +56,30 @@ type app struct {
 	quitting bool
 
 	service.Snapshot
-	watchCancel   context.CancelFunc
-	versions      service.Versions
-	refreshing    bool
-	refreshSeq    uint64
+	WatchCancel   context.CancelFunc
+	Versions      service.Versions
+	Refreshing    bool
+	RefreshSeq    uint64
 	refreshFailed bool
-	notice        string
-	notifications notificationState
+	Notice        string
+	Notifications notificationState
 
 	// namespace 是 Pod 列表的命名空间筛选（空 = 全部），status 是状态筛选（空 = 全部），
 	// search 是它的搜索关键词。
-	namespace         string
-	status            string
-	search            string
+	Namespace         string
+	Status            string
+	Search            string
 	resourceSearch    string
-	palette           searchPalette
-	searchTarget      searchResult
-	overviewNamespace string
-	metricPeriod      string
+	Palette           searchPalette
+	SearchTarget      searchResult
+	OverviewNamespace string
+	MetricPeriod      string
 
 	// podState 是 Pod 列表的滚动状态，podSort 是它点的排序列（空 = 最新创建的在前）。
-	podState ui.ListState
-	podSort  ui.SortOrder
+	PodState ui.ListState
+	PodSort  ui.SortOrder
 	// podSel 是列表里勾选的 Pod（键「命名空间/名称」），右键或点行首复选框选中。
-	podSel map[string]struct{}
+	PodSel map[string]struct{}
 	// menuPod 是右键菜单当前挂着的行（键同上）。menuSeen 本帧是否构建过菜单：
 	// 视图开头把它挪进 menuShown，行渲染读 menuShown 判断「菜单开着」并保持高亮，
 	// 菜单关闭后的下一帧 menuShown 归位。
@@ -92,50 +92,50 @@ type app struct {
 	clusterEventState, deploymentState, attentionState ui.ListState
 
 	// detailTab 是详情页当前页签（0=概览 1=YAML 2=日志 3=事件 4=关系图 5=指标 6=终端 7=审计）。
-	detailTab int
+	DetailTab int
 	podInsights
-	topology  mapState
-	podAction podActionState
+	Topology  mapState
+	PodAction PodActionState
 	// logSearch 是日志过滤关键词；logLevel 0 是全部，1 是仅警告/错误；logChronological 控制正序/倒序。
-	logSearch         string
-	logLevel          int
-	logChronological  bool
-	logPrevious       bool
+	LogSearch         string
+	LogLevel          int
+	LogChronological  bool
+	LogPrevious       bool
 	logFollow         bool
-	logTail           int64
-	logSince          int64
+	LogTail           int64
+	LogSince          int64
 	logShowTimestamps bool
-	logWrap           bool
+	LogWrap           bool
 	logStream         logStreamState
 	// logContainer 是详情页当前查看的容器日志。
-	logContainer string
+	LogContainer string
 	// yamlSearch 是 YAML 面板的过滤关键词；yamlFindOpen 为 true 时右上角显示查找框。
-	yamlSearch    string
-	yamlFindOpen  bool
+	YAMLSearch    string
+	YAMLFindOpen  bool
 	yamlFindFocus ui.Handle
 	// yamlFold 记住 YAML 树里各节点是否展开，键是它在文档里的路径（spec/containers/0）。
-	yamlFold map[string]*bool
+	YAMLFold map[string]*bool
 	// yamlEdit 保存 Pod 详情页 YAML 编辑、规范检查与二次确认状态。
-	yamlEdit podYAMLEditState
+	YAMLEdit PodYAMLEditState
 	// logState、eventState 是详情页日志与事件列表的滚动状态。
 	logState, eventState ui.ListState
 
 	// logs/yaml 缓存详情页日志与 YAML（key = ns/name），避免每帧重建都重复拉取。
-	logCache  podDetailCache
-	yamlCache podDetailCache
+	LogCache  PodDetailCache
+	YAMLCache PodDetailCache
 
-	samples        []service.UsageSample
-	sampleInterval time.Duration
+	Samples        []service.UsageSample
+	SampleInterval time.Duration
 	// podUsage 是各 Pod 最近一次采样的实时用量（键「命名空间/名称」），供 Pod 列表
 	// 的 CPU/内存列显示；nil 表示尚未采到，列里显示 —。
-	podUsage map[string]k8s.PodUsage
+	PodUsage map[string]k8s.PodUsage
 	// metricsErr 记录最近一次采样的错误（如集群未部署 metrics-server），空表示正常。
-	metricsErr string
+	MetricsErr string
 	// metricsCancel 停止当前采样循环，切换集群时调用。
-	metricsCancel context.CancelFunc
+	MetricsCancel context.CancelFunc
 
 	// clusters 是当前可切换的集群列表。
-	clusters       []k8s.Cluster
+	Clusters       []k8s.Cluster
 	clustersLoaded bool
 
 	// 连接错误；空表示已连接。
@@ -146,130 +146,130 @@ type app struct {
 	terminalErr   string
 
 	// P0 新增：通用资源编辑、全局 Apply 弹窗、扩缩容/危险操作确认、命名空间创建、Deployment/Node 详情状态。
-	resEdit        resourceYAMLEditState
-	applyModal     applyYAMLModalState
-	scaleModal     scaleModalState
-	genericConfirm genericConfirmState
-	createNSModal  createNSModalState
+	ResEdit        resourceYAMLEditState
+	ApplyModal     ApplyYAMLModalState
+	ScaleModal     scaleModalState
+	GenericConfirm genericConfirmState
+	CreateNSModal  CreateNSModalState
 	depDetail      deploymentDetailState
 	nodeDet        nodeDetailState
 
 	// 软件更新（通过 GitHub Release 检查新版本）。
-	update updateState
+	Update updateState
 }
 
-func newWindowApp() *app {
-	a := &app{
-		router:         ui.NewRouter("/overview"),
-		metricPeriod:   "最近 1 小时",
-		sampleInterval: time.Minute,
-		yamlFold:       map[string]*bool{},
+func NewWindowApp() *App {
+	a := &App{
+		Router:         ui.NewRouter("/overview"),
+		MetricPeriod:   "最近 1 小时",
+		SampleInterval: time.Minute,
+		YAMLFold:       map[string]*bool{},
 		logFollow:      true,
-		logTail:        500,
-		logWrap:        true,
-		update:         updateState{autoCheck: true},
+		LogTail:        500,
+		LogWrap:        true,
+		Update:         updateState{AutoCheck: true},
 	}
 	// 页签之间切换用更柔和的淡入淡出；向下钻取（Pod 详情）也沿用同一曲线滑动。
-	a.router.Animation = &kit.PageMotion
+	a.Router.Animation = &kit.PageMotion
 	return a
 }
 
 // connectCurrent 使用管理器当前 context 连接集群，并清空缓存。
-func (a *app) connectCurrent() {
-	c, err := a.mgr.Load()
-	a.setClient(c, err)
+func (a *App) ConnectCurrent() {
+	c, err := a.Mgr.Load()
+	a.SetClient(c, err)
 }
 
-func (a *app) setClient(c k8s.ClusterClient, err error) {
-	a.notifications.reset()
-	a.notifications.failed = ""
-	a.notifications.initialized = false
-	a.forwards.StopAll()
-	a.podAction = podActionState{}
-	a.podSel = nil
+func (a *App) SetClient(c k8s.ClusterClient, err error) {
+	a.Notifications.reset()
+	a.Notifications.Failed = ""
+	a.Notifications.initialized = false
+	a.Forwards.StopAll()
+	a.PodAction = PodActionState{}
+	a.PodSel = nil
 	a.cancelPodYAMLEdit()
 	a.cancelResourceYAMLEdit()
-	a.applyModal = applyYAMLModalState{}
-	a.scaleModal = scaleModalState{}
-	a.genericConfirm = genericConfirmState{}
-	a.createNSModal = createNSModalState{}
+	a.ApplyModal = ApplyYAMLModalState{}
+	a.ScaleModal = scaleModalState{}
+	a.GenericConfirm = genericConfirmState{}
+	a.CreateNSModal = CreateNSModalState{}
 	a.depDetail = deploymentDetailState{}
 	a.nodeDet = nodeDetailState{}
-	a.namespace = ""
-	a.overviewNamespace = allNamespaces
-	a.status = ""
-	a.logContainer = ""
+	a.Namespace = ""
+	a.OverviewNamespace = AllNamespaces
+	a.Status = ""
+	a.LogContainer = ""
 	if err != nil {
 		a.loadErr = err.Error()
-		a.client = nil
+		a.Client = nil
 		a.resetData()
 		return
 	}
-	a.client = c
+	a.Client = c
 	a.loadErr = ""
 	a.resetData()
-	a.restoreSamples()
+	a.RestoreSamples()
 }
 
-func (a *app) resetData() {
+func (a *App) resetData() {
 	defer a.updateMenu()
 	a.stopResourceWatch()
 	a.resetLogs()
 	a.closeBrowser()
 	// 停掉旧的采样循环并清空历史，再按新集群重建。
-	if a.metricsCancel != nil {
-		a.metricsCancel()
-		a.metricsCancel = nil
+	if a.MetricsCancel != nil {
+		a.MetricsCancel()
+		a.MetricsCancel = nil
 	}
-	a.samples = nil
-	a.podUsage = nil
-	a.shell.close()
+	a.Samples = nil
+	a.PodUsage = nil
+	a.Shell.close()
 	a.podInsights = podInsights{}
-	a.metricsErr = ""
+	a.MetricsErr = ""
 	a.Snapshot = service.Snapshot{}
-	a.palette = searchPalette{}
-	a.searchTarget = searchResult{}
-	a.topology = mapState{}
-	a.refreshing = false
-	a.notice = ""
-	a.yamlCache.clear()
+	a.Palette = searchPalette{}
+	a.SearchTarget = searchResult{}
+	a.Topology = mapState{}
+	a.Refreshing = false
+	a.Notice = ""
+	a.YAMLCache.Clear()
 }
 
 // ensureClusters 惰性加载集群列表。
-func (a *app) ensureClusters() {
+func (a *App) ensureClusters() {
 	if a.clustersLoaded {
 		return
 	}
-	cl, err := a.mgr.ListClusters()
+	cl, err := a.Mgr.ListClusters()
 	if err != nil {
 		log.Printf(i18n.T("列出集群失败: %v"), err)
-		a.clusters = nil
+		a.Clusters = nil
 	} else {
-		a.clusters = cl
+		a.Clusters = cl
 	}
 	a.clustersLoaded = true
 }
 
 // ensurePods 惰性加载 Pod/节点/事件/命名空间列表。
-func (a *app) ensurePods(c *ui.Context) {
-	if a.PodsLoaded || a.client == nil {
+func (a *App) EnsurePods(c *ui.Context) {
+	if a.PodsLoaded || a.Client == nil {
 		return
 	}
 	var data service.Snapshot
-	failed := data.Load(a.client)
-	a.connected(data, failed)
+	failed := data.Load(a.Client)
+	a.Connected(data, failed)
 }
 
 // issue 是一处要关注的事：一个 Pod，或者一个没就绪的节点。
 type issue struct {
-	name, note, status, route string
+	Name, Note, status, route string
 	col                       ui.Color
 	// pod 非空时这条问题指向一个 Pod，可进选区参与批量操作；节点问题没有写操作。
 	pod *corev1.Pod
 }
 
 // problemCount 返回当前概览作用域下需要关注的问题总数（异常 Pod + 未就绪节点）。
-func (a *app) problemCount() int {
+func (a *App) problemCount() int {
 	n := 0
 	for i := range a.Pods {
 		if a.inOverviewNamespace(a.Pods[i].Namespace) && domain.PodProblem(a.Pods[i]) {
@@ -285,13 +285,13 @@ func (a *app) problemCount() int {
 }
 
 // problems 列出集群里要处理的事：有问题的 Pod 在前，没就绪的节点在后。
-func (a *app) problems(p *kit.Palette) []issue {
+func (a *App) Problems(p *kit.Palette) []issue {
 	var out []issue
 	for i := range a.Pods {
 		pod := &a.Pods[i]
 		if a.inOverviewNamespace(pod.Namespace) && domain.PodProblem(*pod) {
 			out = append(out, issue{
-				name: pod.Name, note: pod.Namespace + " · " + domain.PodProblemNote(*pod),
+				Name: pod.Name, Note: pod.Namespace + " · " + domain.PodProblemNote(*pod),
 				status: domain.PodStatusText(*pod), route: "/pod/" + pod.Namespace + "/" + pod.Name, col: pages.PodStatusColor(p, *pod),
 				pod: pod,
 			})
@@ -320,7 +320,7 @@ var pageShortcuts = [...]struct {
 }
 
 // pageOf 是路径所在的页签：详情页归属到对应的主列表页签。
-func pageOf(path string) string {
+func PageOf(path string) string {
 	switch {
 	case strings.HasPrefix(path, "/pod/"):
 		return "pods"
@@ -334,22 +334,22 @@ func pageOf(path string) string {
 	return strings.TrimPrefix(path, "/")
 }
 
-func (a *app) closeDetail() {
-	if a.router.CanGoBack() {
-		a.router.Back()
+func (a *App) closeDetail() {
+	if a.Router.CanGoBack() {
+		a.Router.Back()
 	} else {
-		a.openPage("/" + pageOf(a.router.Path()))
+		a.OpenPage("/" + PageOf(a.Router.Path()))
 	}
 }
 
-func (a *app) view(c *ui.Context) {
-	if a.shell.term != nil && a.router.Path() != "/pod/"+a.shell.key {
-		a.shell.close()
+func (a *App) View(c *ui.Context) {
+	if a.Shell.Term != nil && a.Router.Path() != "/pod/"+a.Shell.key {
+		a.Shell.close()
 	}
 	// 默认跟随系统深浅色，右上角的按钮可以覆盖。
 	dark := c.Theme().Dark
-	if a.darkOverride != nil {
-		dark = *a.darkOverride
+	if a.DarkOverride != nil {
+		dark = *a.DarkOverride
 	}
 	root := ui.Column(c).Fill()
 	material := kit.WorkspaceMaterial(c)
@@ -362,7 +362,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	p, darkness := kit.AnimatedPalette(root, dark, darkTheme)
 	kit.ApplyTheme(c, p)
-	ready := a.mgr != nil && !a.connecting
+	ready := a.Mgr != nil && !a.Connecting
 	previous := ui.Local(root, "启动页面", func() bool {
 		if !ready {
 			root.Jump("进入", 0)
@@ -441,62 +441,62 @@ func (a *app) view(c *ui.Context) {
 		root.Opacity(progress * (1 - exit)).Background(shellBG).Children(func() { a.welcome(c, chrome, progress) })
 		return
 	}
-	if a.browser != nil && a.router.Path() != a.browser.route {
+	if a.Browser != nil && a.Router.Path() != a.Browser.route {
 		a.closeBrowser()
 	}
-	if a.logStream.cancel != nil && (!strings.HasPrefix(a.router.Path(), "/pod/") || a.detailTab != 2) {
+	if a.logStream.cancel != nil && (!strings.HasPrefix(a.Router.Path(), "/pod/") || a.DetailTab != 2) {
 		a.stopLogStream()
 	}
 	// 右键菜单挂着的行要持续高亮：本帧是否开着菜单，由上一帧的菜单构建记录决定。
 	a.menuShown, a.menuSeen = a.menuSeen, false
-	overview := a.router.Path() == "/overview"
+	overview := a.Router.Path() == "/overview"
 	wasOverview := ui.Local(root, "概览入场", func() bool { return false })
 	if overview && !*wasOverview {
 		root.Jump("指标", 0)
 	}
 	*wasOverview = overview
 	a.ensureClusters()
-	a.ensurePods(c)
-	if a.watchCancel == nil && a.win != nil && a.client != nil {
+	a.EnsurePods(c)
+	if a.WatchCancel == nil && a.win != nil && a.Client != nil {
 		a.startResourceWatch()
 	}
-	if ms, ok := a.client.(k8s.MetricsSource); ok && a.metricsCancel == nil && a.win != nil {
+	if ms, ok := a.Client.(k8s.MetricsSource); ok && a.MetricsCancel == nil && a.win != nil {
 		a.startMetricsSampler(ms)
 	}
-	if a.notice != "" {
-		c.Toast(a.notice)
-		a.notice = ""
+	if a.Notice != "" {
+		c.Toast(a.Notice)
+		a.Notice = ""
 	}
 
 	// ⌘1–4 切换页签；详情页里 Esc 收起，回到来的那一页。
 	for _, page := range pageShortcuts {
 		if c.Shortcut(ui.Cmd, page.key) {
-			a.openPage(page.route)
+			a.OpenPage(page.route)
 		}
 	}
-	if !a.podAction.confirm && !a.yamlEdit.confirm && strings.HasPrefix(a.router.Path(), "/pod/") && c.Shortcut(0, ui.KeyEscape) {
+	if !a.PodAction.Confirm && !a.YAMLEdit.Confirm && strings.HasPrefix(a.Router.Path(), "/pod/") && c.Shortcut(0, ui.KeyEscape) {
 		switch {
-		case a.yamlEdit.active && a.detailTab == 1:
+		case a.YAMLEdit.Active && a.DetailTab == 1:
 			// YAML 编辑态下按 Esc 不误退详情页，避免丢失未应用的修改。
-		case a.yamlFindOpen && a.detailTab == 1:
+		case a.YAMLFindOpen && a.DetailTab == 1:
 			// 查找框打开时 Esc 先关查找框，再按一次才收起详情。
-			a.yamlFindOpen = false
+			a.YAMLFindOpen = false
 		default:
-			a.router.Back()
+			a.Router.Back()
 		}
 	}
-	if !a.resEdit.active && !a.scaleModal.open && !a.genericConfirm.open && (strings.HasPrefix(a.router.Path(), "/deployment/") || strings.HasPrefix(a.router.Path(), "/node/")) && c.Shortcut(0, ui.KeyEscape) {
+	if !a.ResEdit.Active && !a.ScaleModal.Open && !a.GenericConfirm.Open && (strings.HasPrefix(a.Router.Path(), "/deployment/") || strings.HasPrefix(a.Router.Path(), "/node/")) && c.Shortcut(0, ui.KeyEscape) {
 		a.closeDetail()
 	}
-	if !a.podAction.confirm && a.router.Path() == "/attention" && c.Shortcut(0, ui.KeyEscape) {
+	if !a.PodAction.Confirm && a.Router.Path() == "/attention" && c.Shortcut(0, ui.KeyEscape) {
 		a.closeDetail()
 	}
 
 	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
-		a.sidebarCollapsed = !a.sidebarCollapsed
+		a.SidebarCollapsed = !a.SidebarCollapsed
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyK) {
-		a.showSearch()
+		a.ShowSearch()
 	}
 	root.Background(shellBG)
 	root.Children(func() {
@@ -527,15 +527,15 @@ func (a *app) view(c *ui.Context) {
 	a.createNSDialog(c, p)
 	a.updateModal(c, p)
 	extraToastBottom := float32(0)
-	if material == mygo.VibrancyGlass && len(a.podSel) > 0 && (a.router.Path() == "/pods" || a.router.Path() == "/attention") {
+	if material == mygo.VibrancyGlass && len(a.PodSel) > 0 && (a.Router.Path() == "/pods" || a.Router.Path() == "/attention") {
 		extraToastBottom = 64
 	}
 	kit.NoticeViewport(c, p, extraToastBottom)
 	a.searchDialog(c, p, chrome)
 }
 
-func (a *app) workspacePage(c *ui.Context, p *kit.Palette, root ui.Element) {
-	panel := a.router.View(c, func(r *ui.Route) {
+func (a *App) workspacePage(c *ui.Context, p *kit.Palette, root ui.Element) {
+	panel := a.Router.View(c, func(r *ui.Route) {
 		switch {
 		case r.Match("/pods"):
 			r.Title("Pod")
@@ -588,25 +588,25 @@ func (a *app) workspacePage(c *ui.Context, p *kit.Palette, root ui.Element) {
 			a.overview(c, p, root.AnimateTo("指标", 1, ui.Animation{Duration: 600 * time.Millisecond, Ease: ui.EaseOut}))
 		}
 	}).Grow(1).MinWidth(0)
-	kit.SlideTab(panel, a.router.Path())
+	kit.SlideTab(panel, a.Router.Path())
 }
 
 // clusterPill 是集群切换器：状态点加集群名，点开是 context 列表。
-func (a *app) clusterPill(c *ui.Context, p *kit.Palette, open float32) {
+func (a *App) clusterPill(c *ui.Context, p *kit.Palette, open float32) {
 	name, status, col := a.connection(p)
 	menu := func(m *ui.Menu) {
-		for _, cl := range a.clusters {
+		for _, cl := range a.Clusters {
 			it := m.Item(cl.Name)
-			if cl.Name == a.mgr.Context() {
+			if cl.Name == a.Mgr.Context() {
 				it.Checked(true)
 			}
 			if it.Chosen() {
-				a.switchCluster(cl.Name)
+				a.SwitchCluster(cl.Name)
 			}
 		}
 		m.Separator()
 		if m.Item(i18n.T("管理集群…")).Chosen() {
-			a.openPage("/clusters")
+			a.OpenPage("/clusters")
 		}
 		if m.Item(i18n.T("选择 kubeconfig…")).Chosen() {
 			a.chooseKubeconfig()
@@ -614,12 +614,12 @@ func (a *app) clusterPill(c *ui.Context, p *kit.Palette, open float32) {
 	}
 	// 两态共用展开态外形：38×38 徽标位置天然不变；收起时文字列随 open 淡出并被滚动区裁掉。
 	tip := i18n.T("切换集群")
-	if a.sidebarCollapsed {
+	if a.SidebarCollapsed {
 		tip = name + " · " + status + i18n.T("（切换集群）")
 	}
 	b := ui.ButtonBase(c).Row().Gap(9).AlignItems(ui.Center).Height(46).Padding(4).Margin(-4).Radius(8).
 		Label(i18n.T("切换集群")).Description(tip)
-	if a.sidebarCollapsed {
+	if a.SidebarCollapsed {
 		sidebarTip(c, p, b, tip)
 	} else {
 		b.Tooltip(tip)
@@ -633,7 +633,7 @@ func (a *app) clusterPill(c *ui.Context, p *kit.Palette, open float32) {
 			ui.Row(c).Gap(9).AlignItems(ui.Center).Grow(1).MinWidth(0).Opacity(open).Children(func() {
 				ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 					nameText := kit.Clip(ui.Text(c, name).FontSize(14).FontWeight(600).TextColor(p.Ink))
-					if !a.sidebarCollapsed {
+					if !a.SidebarCollapsed {
 						nameText.Tooltip(name)
 					}
 					ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
@@ -649,33 +649,33 @@ func (a *app) clusterPill(c *ui.Context, p *kit.Palette, open float32) {
 }
 
 // switchCluster 切换到指定 context 并重连。
-func (a *app) switchCluster(name string) {
-	if a.mgr.Context() == name {
+func (a *App) SwitchCluster(name string) {
+	if a.Mgr.Context() == name {
 		return
 	}
-	a.mgr.SetContext(name)
-	a.connectCurrent()
+	a.Mgr.SetContext(name)
+	a.ConnectCurrent()
 	if a.loadErr != "" {
-		a.notice = i18n.T("切换集群失败")
-		a.desktop("/clusters", a.notice, service.LevelCritical)
+		a.Notice = i18n.T("切换集群失败")
+		a.desktop("/clusters", a.Notice, service.LevelCritical)
 	} else {
-		a.notice = i18n.T("已切换到 ") + name
+		a.Notice = i18n.T("已切换到 ") + name
 	}
 }
 
 // 刷新时继续展示上一批数据，切换集群后丢弃旧请求的结果。
-func (a *app) refresh() { a.refreshResources(true) }
+func (a *App) Refresh() { a.RefreshResources(true) }
 
-func (a *app) refreshState() kit.RefreshState {
+func (a *App) refreshState() kit.RefreshState {
 	return kit.RefreshState{
-		Active: a.refreshing,
-		Seq:    a.refreshSeq,
+		Active: a.Refreshing,
+		Seq:    a.RefreshSeq,
 		Failed: a.refreshFailed,
 	}
 }
 
 // runAfter 在主线程上执行 fn：无窗口时（测试环境）在当前协程直接跑。
-func (a *app) runAfter(fn func()) {
+func (a *App) runAfter(fn func()) {
 	if a.win == nil {
 		fn()
 		return
@@ -684,7 +684,7 @@ func (a *app) runAfter(fn func()) {
 }
 
 // background 在后台执行请求，返回的回调只在主线程运行；无窗口测试同步执行。
-func (a *app) background(work func() func()) {
+func (a *App) background(work func() func()) {
 	if a.win == nil {
 		work()()
 		return
@@ -694,35 +694,35 @@ func (a *app) background(work func() func()) {
 }
 
 // runClusterTask 将请求绑定到当前集群，切换后丢弃旧结果。
-func (a *app) runClusterTask(timeout time.Duration, work func(context.Context, k8s.ClusterClient) func()) {
-	client := a.client
+func (a *App) RunClusterTask(timeout time.Duration, work func(context.Context, k8s.ClusterClient) func()) {
+	client := a.Client
 	a.background(func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		apply := work(ctx, client)
 		return func() {
-			if a.client == client {
+			if a.Client == client {
 				apply()
 			}
 		}
 	})
 }
 
-func (a *app) refreshResources(manual bool) {
-	if a.refreshing || a.client == nil {
+func (a *App) RefreshResources(manual bool) {
+	if a.Refreshing || a.Client == nil {
 		return
 	}
-	if b := a.browser; b != nil && b.route == a.router.Path() {
-		a.loadBrowser(b.route, b.kind, b.namespace, b.query)
+	if b := a.Browser; b != nil && b.route == a.Router.Path() {
+		a.LoadBrowser(b.route, b.Kind, b.Namespace, b.Query)
 	}
-	a.topology.loaded = time.Time{}
-	a.notifications.revision++
-	before := a.versions
-	a.refreshing = true
-	a.refreshSeq++
+	a.Topology.loaded = time.Time{}
+	a.Notifications.Revision++
+	before := a.Versions
+	a.Refreshing = true
+	a.RefreshSeq++
 	a.refreshFailed = false
 	a.updateMenu()
-	client, mgr, data := a.client, a.mgr, a.Snapshot
+	client, mgr, data := a.Client, a.Mgr, a.Snapshot
 	a.background(func() func() {
 		failed := data.Load(client)
 		clusters, err := mgr.ListClusters()
@@ -743,34 +743,34 @@ func (a *app) refreshResources(manual bool) {
 			cancel()
 		}
 		return func() {
-			if a.client != client {
+			if a.Client != client {
 				return
 			}
-			a.refreshing = false
+			a.Refreshing = false
 			a.refreshFailed = len(failed) > 0
 			a.updateMenu()
-			a.mergeWatched(&data, before)
-			a.updateHealth(data, failed, manual)
+			a.MergeWatched(&data, before)
+			a.UpdateHealth(data, failed, manual)
 			if !manual && len(failed) > 0 && service.HealthFailures(failed) == "" {
 				a.desktop("/clusters", i18n.T("刷新失败：")+service.FailureNames(failed), service.LevelWarning)
 			}
 			if err == nil {
-				a.clusters = clusters
+				a.Clusters = clusters
 			}
 			a.resetLogs()
-			a.yamlCache.clear()
+			a.YAMLCache.Clear()
 			if hasMetrics {
 				a.recordMetrics(usage, metricsErr, manual)
-				a.recordPodUsage(podUsage, podErr)
+				a.RecordPodUsage(podUsage, podErr)
 			}
-			message, level := service.RefreshResult(failed, hasMetrics && a.metricsErr != "")
+			message, level := service.RefreshResult(failed, hasMetrics && a.MetricsErr != "")
 			if manual || level >= service.LevelWarning {
-				a.notice = message
+				a.Notice = message
 			}
 			if manual {
 				a.desktop("/overview", message, level)
-				if a.notifications.allows(level) && a.notifications.permission != "" {
-					a.notice += " · " + a.notifications.permission
+				if a.Notifications.Allows(level) && a.Notifications.permission != "" {
+					a.Notice += " · " + a.Notifications.permission
 				}
 			}
 		}
@@ -778,7 +778,7 @@ func (a *app) refreshResources(manual bool) {
 }
 
 // chooseKubeconfig 打开原生文件对话框选择 kubeconfig，随后切到真实数据源。
-func (a *app) chooseKubeconfig() {
+func (a *App) chooseKubeconfig() {
 	win := a.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -793,34 +793,34 @@ func (a *app) chooseKubeconfig() {
 		if len(paths) == 0 {
 			return
 		}
-		win.Update(func() { a.connectConfig(paths[0]) })
+		win.Update(func() { a.ConnectConfig(paths[0]) })
 	}()
 }
 
 // ============ 节点列表页 ============
 
-func (a *app) nodeList(c *ui.Context, p *kit.Palette) {
+func (a *App) nodeList(c *ui.Context, p *kit.Palette) {
 	pages.RenderNodes(c, p, pages.NodesProps{
 		Nodes:       a.Nodes,
 		PodsPerNode: domain.PodsPerNode(a.Pods),
 		ListState:   &a.nodeState,
 		Highlight:   func(row ui.Element, name string) ui.Element { return a.searchRow(row, p, "/nodes", name, "") },
-		OnOpenNode:  func(name string) { a.openPage("/node/" + name) },
+		OnOpenNode:  func(name string) { a.OpenPage("/node/" + name) },
 	})
 }
 
 // ============ 命名空间页 ============
 
-func (a *app) namespaceList(c *ui.Context, p *kit.Palette) {
+func (a *App) namespaceList(c *ui.Context, p *kit.Palette) {
 	pages.RenderNamespaces(c, p, pages.NamespacesProps{
 		Namespaces: a.Namespaces,
 		PodsPerNS:  domain.PodsPerNamespace(a.Pods),
 		ListState:  &a.nsState,
 		Highlight:  func(row ui.Element, name string) ui.Element { return a.searchRow(row, p, "/namespaces", name, "") },
-		OnCreate:   func() { a.createNSModal = createNSModalState{open: true} },
+		OnCreate:   func() { a.CreateNSModal = CreateNSModalState{Open: true} },
 		OnViewPods: func(nsName string) {
-			a.namespace = nsName
-			a.router.Push("/pods")
+			a.Namespace = nsName
+			a.Router.Push("/pods")
 		},
 		OnDeleteNS: func(nsName string) {
 			a.openGenericConfirm(
@@ -846,7 +846,7 @@ const (
 )
 
 // initialWindowSize 根据主屏可用工作区计算首次启动窗口尺寸，避免高 DPI 屏幕下默认尺寸超出任务栏。
-func initialWindowSize(work mygo.Rectangle) (width, height int) {
+func InitialWindowSize(work mygo.Rectangle) (width, height int) {
 	width, height = defaultWinWidth, defaultWinHeight
 	if work.Width > 0 {
 		availW := max(work.Width-32, min(minWinWidth, work.Width))
@@ -861,11 +861,11 @@ func initialWindowSize(work mygo.Rectangle) (width, height int) {
 
 // Run 启动 KKS：主窗口就绪后创建窗口，进入事件循环。
 func Run() {
-	a := newWindowApp()
-	a.restoreConfig(os.UserCacheDir())
-	a.detecting = a.mgr == nil
+	a := NewWindowApp()
+	a.RestoreConfig(os.UserCacheDir())
+	a.detecting = a.Mgr == nil
 	mygo.App.WhenReady(func() {
-		width, height := initialWindowSize(mygo.Screen.PrimaryDisplay().WorkArea)
+		width, height := InitialWindowSize(mygo.Screen.PrimaryDisplay().WorkArea)
 		opts := mygo.WindowOptions{
 			Title:     "KKS",
 			Width:     width,
@@ -880,11 +880,11 @@ func Run() {
 			BackgroundColor:      kit.WindowBackgroundColor(),
 			Vibrancy:             kit.WindowMaterial(),
 			VibrancyTint:         kit.WindowVibrancyTint(),
-			Content:              ui.View(a.view),
+			Content:              ui.View(a.View),
 		}
 		a.win = mygo.NewWindow(opts)
-		if runtime.GOOS == "darwin" && !a.panel.hidden {
-			a.panel.hidden = !a.installMenuBar()
+		if runtime.GOOS == "darwin" && !a.Panel.Hidden {
+			a.Panel.Hidden = !a.installMenuBar()
 		}
 		a.win.OnFocus(func() { a.checkNotificationPermission(false) })
 		a.checkNotificationPermission(false)
@@ -899,7 +899,7 @@ func Run() {
 				}
 				e.PreventDefault()
 				a.stopLogStream()
-				a.shell.close()
+				a.Shell.close()
 				a.win.Hide()
 			})
 			mygo.App.OnActivate(func(visible bool) {
@@ -913,14 +913,14 @@ func Run() {
 			a.removeMenuBar()
 			a.stopResourceWatch()
 			a.resetLogs()
-			a.yamlCache.clear()
-			a.notifications.reset()
-			if a.metricsCancel != nil {
-				a.metricsCancel()
+			a.YAMLCache.Clear()
+			a.Notifications.reset()
+			if a.MetricsCancel != nil {
+				a.MetricsCancel()
 			}
 			a.closeBrowser()
-			a.forwards.StopAll()
-			a.shell.close()
+			a.Forwards.StopAll()
+			a.Shell.close()
 			if a.localTerminal != nil {
 				a.localTerminal.Close()
 			}
@@ -928,7 +928,7 @@ func Run() {
 		if a.detecting {
 			a.detectConfigs()
 		}
-		if a.update.autoCheck {
+		if a.Update.AutoCheck {
 			win := a.win
 			go func() {
 				timer := time.NewTimer(3 * time.Second)
@@ -938,8 +938,8 @@ func Run() {
 					return
 				case <-timer.C:
 					win.Update(func() {
-						if updateCtx.Err() == nil && a.update.autoCheck {
-							a.checkForUpdates(false)
+						if updateCtx.Err() == nil && a.Update.AutoCheck {
+							a.CheckForUpdates(false)
 						}
 					})
 				}

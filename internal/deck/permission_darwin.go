@@ -9,7 +9,7 @@ import (
 )
 
 // macOS 可能接受投递请求却不展示横幅，须单独读取授权状态。
-func (a *app) checkNotificationPermission(test bool) {
+func (a *App) checkNotificationPermission(test bool) {
 	if !mygo.NotificationsSupported() {
 		return
 	}
@@ -19,14 +19,14 @@ func (a *app) checkNotificationPermission(test bool) {
 		status := settings.Send(objc.RegisterName("authorizationStatus"))
 		alerts := settings.Send(objc.RegisterName("alertSetting"))
 		style := settings.Send(objc.RegisterName("alertStyle"))
-		hint := macPermissionHint(name, int(status), int(alerts), int(style))
+		hint := MacPermissionHint(name, int(status), int(alerts), int(style))
 		a.win.Update(func() {
-			previous := a.notifications.permission
-			a.notifications.permission = hint
-			if hint != "" && (test || previous != hint && a.notifications.mode != service.NotifyOff) {
-				a.notice = hint
+			previous := a.Notifications.permission
+			a.Notifications.permission = hint
+			if hint != "" && (test || previous != hint && a.Notifications.Mode != service.NotifyOff) {
+				a.Notice = hint
 			} else if test && hint == "" {
-				a.notice = i18n.T("测试通知已提交给系统")
+				a.Notice = i18n.T("测试通知已提交给系统")
 			}
 		})
 	})
@@ -34,7 +34,7 @@ func (a *app) checkNotificationPermission(test bool) {
 	center.Send(objc.RegisterName("getNotificationSettingsWithCompletionHandler:"), uintptr(callback))
 }
 
-func macPermissionHint(name string, status, alerts, style int) string {
+func MacPermissionHint(name string, status, alerts, style int) string {
 	switch status {
 	case 1: // UNAuthorizationStatusDenied
 		return i18n.T("请在系统设置的「通知」中允许「") + name + i18n.T("」发送通知")

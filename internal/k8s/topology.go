@@ -79,7 +79,7 @@ func ReadTopology(ctx context.Context, client ClusterClient) *Topology {
 	selectRef := func(ref ObjectRef, s labels.Selector) {
 		t.Selectors[ref.Namespace] = append(t.Selectors[ref.Namespace], SelectorRef{ref, s})
 	}
-	check("Service", listPages(ctx, c.CoreV1().Services("").List, func(l *core.ServiceList) {
+	check("Service", ListPages(ctx, c.CoreV1().Services("").List, func(l *core.ServiceList) {
 		for i := range l.Items {
 			s := &l.Items[i]
 			ref := add("Service", s.ObjectMeta)
@@ -88,7 +88,7 @@ func ReadTopology(ctx context.Context, client ClusterClient) *Topology {
 			}
 		}
 	}))
-	check("Ingress", listPages(ctx, c.NetworkingV1().Ingresses("").List, func(l *net.IngressList) {
+	check("Ingress", ListPages(ctx, c.NetworkingV1().Ingresses("").List, func(l *net.IngressList) {
 		for i := range l.Items {
 			in := &l.Items[i]
 			ref := add("Ingress", in.ObjectMeta)
@@ -108,7 +108,7 @@ func ReadTopology(ctx context.Context, client ClusterClient) *Topology {
 			}
 		}
 	}))
-	check("NetworkPolicy", listPages(ctx, c.NetworkingV1().NetworkPolicies("").List, func(l *net.NetworkPolicyList) {
+	check("NetworkPolicy", ListPages(ctx, c.NetworkingV1().NetworkPolicies("").List, func(l *net.NetworkPolicyList) {
 		for i := range l.Items {
 			n := &l.Items[i]
 			if s, err := meta.LabelSelectorAsSelector(&n.Spec.PodSelector); err == nil {
@@ -116,32 +116,32 @@ func ReadTopology(ctx context.Context, client ClusterClient) *Topology {
 			}
 		}
 	}))
-	check("ReplicaSet", listPages(ctx, c.AppsV1().ReplicaSets("").List, func(l *apps.ReplicaSetList) {
+	check("ReplicaSet", ListPages(ctx, c.AppsV1().ReplicaSets("").List, func(l *apps.ReplicaSetList) {
 		for i := range l.Items {
 			add("ReplicaSet", l.Items[i].ObjectMeta)
 		}
 	}))
-	check("Job", listPages(ctx, c.BatchV1().Jobs("").List, func(l *batch.JobList) {
+	check("Job", ListPages(ctx, c.BatchV1().Jobs("").List, func(l *batch.JobList) {
 		for i := range l.Items {
 			add("Job", l.Items[i].ObjectMeta)
 		}
 	}))
-	check("CronJob", listPages(ctx, c.BatchV1().CronJobs("").List, func(l *batch.CronJobList) {
+	check("CronJob", ListPages(ctx, c.BatchV1().CronJobs("").List, func(l *batch.CronJobList) {
 		for i := range l.Items {
 			add("CronJob", l.Items[i].ObjectMeta)
 		}
 	}))
-	check("StatefulSet", listPages(ctx, c.AppsV1().StatefulSets("").List, func(l *apps.StatefulSetList) {
+	check("StatefulSet", ListPages(ctx, c.AppsV1().StatefulSets("").List, func(l *apps.StatefulSetList) {
 		for i := range l.Items {
 			add("StatefulSet", l.Items[i].ObjectMeta)
 		}
 	}))
-	check("DaemonSet", listPages(ctx, c.AppsV1().DaemonSets("").List, func(l *apps.DaemonSetList) {
+	check("DaemonSet", ListPages(ctx, c.AppsV1().DaemonSets("").List, func(l *apps.DaemonSetList) {
 		for i := range l.Items {
 			add("DaemonSet", l.Items[i].ObjectMeta)
 		}
 	}))
-	check("PersistentVolumeClaim", listPages(ctx, c.CoreV1().PersistentVolumeClaims("").List, func(l *core.PersistentVolumeClaimList) {
+	check("PersistentVolumeClaim", ListPages(ctx, c.CoreV1().PersistentVolumeClaims("").List, func(l *core.PersistentVolumeClaimList) {
 		for i := range l.Items {
 			add("PersistentVolumeClaim", l.Items[i].ObjectMeta)
 		}

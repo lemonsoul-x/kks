@@ -6,17 +6,17 @@ import (
 	"kks/internal/service"
 )
 
-func (a *app) metricsFile() string {
-	return service.MetricsFile(a.cacheFile, a.client)
+func (a *App) metricsFile() string {
+	return service.MetricsFile(a.CacheFile, a.Client)
 }
 
-func (a *app) restoreSamples() {
+func (a *App) RestoreSamples() {
 	restored := service.RestoreSamples(a.metricsFile(), time.Now())
 	for _, s := range restored {
-		a.pushSample(s)
+		a.PushSample(s)
 	}
 }
 
-func (a *app) saveSamples() {
-	service.SaveSamples(a.metricsFile(), a.samples)
+func (a *App) SaveSamples() {
+	service.SaveSamples(a.metricsFile(), a.Samples)
 }
