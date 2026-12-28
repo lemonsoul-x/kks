@@ -35,13 +35,16 @@
 - **集群概览与「需要关注」视图**：集中呈现节点、Pod、Deployment、容量请求、资源利用率趋势与最新事件，自动聚合异常节点与问题 Pod，并提供分级桌面通知与系统托盘 / 菜单栏快速面板。
 - **资源地图（Topology）**：可视化梳理 `Ingress → Service → Workload → Pod → ConfigMap / Secret / Node` 关联关系，支持按命名空间、节点或应用分组与状态筛选。
 - **全功能 Pod 诊断与运维**：
-  - **多容器日志**：支持多容器切换、实时日志查看与关键词查找（`⌘F` / `Ctrl+F`）
-  - **YAML 查看与在线编辑**：语法高亮、字段折叠、编辑校验与二次确认应用
+  - **多容器与流式日志**：支持多容器切换、实时流式跟踪（Follow）、级别筛选、关键词查找（`⌘F` / `Ctrl+F`）以及 Deployment 多 Pod 聚合日志
+  - **YAML 查看、编辑与 Diff 预览**：语法高亮、字段折叠、通用清单应用、变更 Diff 预览与二次确认提交（`⌘S` / `Ctrl+S`）
   - **内置原生容器终端**：基于 `libghostty-vt`，支持容器 `exec` / `attach` 以及独立终端页
   - **端口转发（Port Forward）**：可视化创建、查看与管理本地到 Pod 的端口转发会话
   - **批量与快捷操作**：支持单选 / 批量重启、停止、删除 Pod，并记录操作审计
-- **全量 Kubernetes 资源浏览**：覆盖集群、节点、命名空间、Pod、Deployment、网络（Service / Ingress / NetworkPolicy）、存储（PVC / PV / StorageClass）、配置（ConfigMap / Secret）、访问控制（ServiceAccount / Role / ClusterRole / Binding）、Helm、CRD 与集群事件。
-- **原生外观与高效交互**：支持深浅色平滑切换、macOS 玻璃 / Windows Mica 窗口材质、可折叠侧边栏、全局搜索面板（`⌘K` / `Ctrl+K`）以及简体中文 / 英文界面切换。
+- **统一工作负载与全量资源运维**：
+  - **工作负载**：一页集成 `Deployment / StatefulSet / DaemonSet / ReplicaSet / Job / CronJob / HPA`，支持扩缩容、滚动重启、CronJob 立即触发与暂停调度、Deployment 修订历史与聚合日志
+  - **节点与集群治理**：支持节点详情与封锁/解除封锁（Cordon/Uncordon）、驱逐（Drain）以及新建命名空间
+  - **全量资源目录**：覆盖网络（Service / Endpoints / Ingress / NetworkPolicy）、存储（PVC / PV / StorageClass）、配置（ConfigMap / Secret 按需解密）、访问控制（ServiceAccount / Role / ClusterRole / Binding）、Helm、CRD 与集群事件
+- **原生外观与高效交互**：支持深浅色平滑切换、macOS Liquid Glass / Windows Mica 窗口材质、分层可折叠侧边栏与屏幕工作区自适应、全局搜索面板（`⌘K` / `Ctrl+K`）、自动更新检查以及简体中文 / 英文界面切换。
 
 <details>
 <summary>查看更多界面截图（资源地图 / Pod 详情）</summary>
@@ -63,6 +66,7 @@
 | 打开全局搜索面板 | `⌘K` | `Ctrl+K` |
 | 折叠 / 展开侧边栏 | `⌘\` | `Ctrl+\` |
 | 日志 / YAML 页内查找 | `⌘F` | `Ctrl+F` |
+| YAML 编辑器校验并应用变更 | `⌘S` | `Ctrl+S` |
 | 从详情页 / 需关注页返回或关闭浮层 | `Esc` | `Esc` |
 
 ---
@@ -157,9 +161,14 @@ go tool mygo build -platform linux/amd64,linux/arm64
 ├── main.go                 # 程序入口
 ├── mygo.json               # MyGo 应用与打包配置
 ├── internal/
-│   ├── deck/               # 桌面端 UI、路由、各功能页面与组件
-│   ├── k8s/                # Kubernetes 客户端、多集群管理、Watch 与端口转发
-│   └── i18n/               # 中英文语言包（zh-CN / en）
+│   ├── k8s/                # Kubernetes 客户端、多集群管理、Watch、Manifest 应用与端口转发
+│   ├── domain/             # 纯 K8s 领域计算（状态汇总、筛选排序、资源目录与日志归并）
+│   ├── service/            # 业务服务层（资源同步、巡检告警、指标缓存、拓扑、转发与版本更新）
+│   ├── i18n/               # 中英文语言包（zh-CN / en）
+│   ├── ui/
+│   │   ├── kit/            # 设计系统与可复用基础组件、表格、弹窗与 YAML 编辑器
+│   │   └── pages/          # Props 驱动的独立页面视图层
+│   └── deck/               # 应用 Shell（窗口生命周期、路由、快捷键、托盘与重交互视图）
 ├── resources/              # 应用图标与平台附带资源
 ├── doc/screenshots/        # README 预览截图
 └── .github/workflows/      # CI 与多平台发布 GitHub Actions 工作流
