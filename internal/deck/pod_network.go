@@ -9,7 +9,6 @@ import (
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"kks/internal/domain"
 	"kks/internal/i18n"
 	"kks/internal/k8s"
 	"kks/internal/service"
@@ -27,7 +26,7 @@ type networkSamples struct {
 
 // 网络计数不在 Metrics API 中，仅在查看指标时读取当前 Pod 所在节点。
 func (a *app) sampleNetwork(c *ui.Context, pod *core.Pod) {
-	if a.demoMetrics() || pod.Spec.NodeName == "" || pod.Spec.HostNetwork || a.win == nil {
+	if pod.Spec.NodeName == "" || pod.Spec.HostNetwork || a.win == nil {
 		return
 	}
 	if a.network == nil || a.network.uid != pod.UID {
@@ -80,13 +79,7 @@ func (a *app) podNetworkCard(c *ui.Context, p *kit.Palette, pod *core.Pod, now t
 			return
 		}
 		var xs, rx, tx []float32
-		if a.demoMetrics() {
-			for i, v := range domain.GenSeries(31, 8, 52) {
-				xs = append(xs, float32(i)/30)
-				rx = append(rx, float32(v))
-				tx = append(tx, float32(32-v*.4))
-			}
-		} else if s := a.network; s != nil && s.uid == pod.UID {
+		if s := a.network; s != nil && s.uid == pod.UID {
 			if s.err != nil {
 				ui.Text(c, i18n.T("无法读取节点网络统计")).FontSize(12).TextColor(p.Mute).Tooltip(s.err.Error())
 				return

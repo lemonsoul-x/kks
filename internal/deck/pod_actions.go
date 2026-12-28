@@ -92,9 +92,6 @@ func (a *app) podSelectItems(m *ui.Menu, pod *corev1.Pod, selectAll func()) {
 func (a *app) podActionItems(m *ui.Menu, pod *corev1.Pod) {
 	for _, action := range []string{k8s.RestartPod, k8s.StopPod, k8s.DeletePod} {
 		reason := k8s.PodActionReason(pod, action)
-		if a.demoMetrics() {
-			reason = i18n.T("演示模式不执行集群操作")
-		}
 		// 菜单项带上「Pod」后缀：比表头「重启」等列名更明确，也避免无歧义性问题。
 		item := m.Item(i18n.T(action) + " Pod").Disabled(reason != "" || a.refreshing || a.podAction.busy)
 		if reason != "" {
@@ -129,9 +126,6 @@ func (a *app) podActionMenu(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 func (a *app) podActions(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 	for _, action := range []string{k8s.RestartPod, k8s.StopPod, k8s.DeletePod} {
 		reason := k8s.PodActionReason(pod, action)
-		if a.demoMetrics() {
-			reason = i18n.T("演示模式不执行集群操作")
-		}
 		b := kit.Btn(c, p, i18n.T(action)).Label(i18n.T(action) + " Pod " + pod.Namespace + "/" + pod.Name).Disabled(reason != "" || a.refreshing || a.podAction.busy)
 		if reason != "" {
 			b.Tooltip(reason)

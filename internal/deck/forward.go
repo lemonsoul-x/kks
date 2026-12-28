@@ -27,7 +27,6 @@ func (a *app) forwardPage(c *ui.Context, p *kit.Palette) {
 	pages.RenderForward(c, p, pages.ForwardProps{
 		Pods:    a.Pods,
 		State:   &a.forwards,
-		Demo:    a.demoMetrics(),
 		OnStart: a.startForward,
 	})
 }

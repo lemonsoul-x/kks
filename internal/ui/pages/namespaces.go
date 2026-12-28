@@ -24,7 +24,6 @@ type NamespacesProps struct {
 	Namespaces []corev1.Namespace
 	PodsPerNS  map[string]int
 	ListState  *ui.ListState
-	Demo       bool
 	Highlight  func(row ui.Element, name string) ui.Element
 	OnCreate   func()
 	OnViewPods func(nsName string)
@@ -61,11 +60,9 @@ func RenderNamespaces(c *ui.Context, p *kit.Palette, props NamespacesProps) {
 						props.OnViewPods(ns.Name)
 					}
 					sysNS := ns.Name == "default" || ns.Name == "kube-system" || ns.Name == "kube-public" || ns.Name == "kube-node-lease"
-					delBtn := kit.Btn(c, p, i18n.T("删除")).TextColor(p.Signal).Disabled(props.Demo || sysNS || phase == "Terminating")
+					delBtn := kit.Btn(c, p, i18n.T("删除")).TextColor(p.Signal).Disabled(sysNS || phase == "Terminating")
 					if sysNS {
 						delBtn.Tooltip(i18n.T("系统命名空间不允许直接删除"))
-					} else if props.Demo {
-						delBtn.Tooltip(i18n.T("演示模式不执行集群操作"))
 					}
 					nsName := ns.Name
 					delBtn.OnClick(func() {

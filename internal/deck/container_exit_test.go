@@ -23,10 +23,7 @@ func TestContainerExitDisplay(t *testing.T) {
 		if !tt.HasText("已完成") || !tt.HasText("退出码 0") || tt.HasText("未就绪") {
 			t.Fatalf("正常退出应显示已完成和退出码：%v", tt.Texts())
 		}
-		tag, ok := tt.Find("Terminated · Completed")
-		if !ok {
-			t.Fatal("缺少完成状态")
-		}
+		tag := mustFind(t, tt, "Terminated · Completed")
 		pixel := tt.Image().RGBAAt(int(tag.X+5), int(tag.Y+5))
 		want := p.Card.Mix(p.Mute, .12)
 		if pixel.R != want.R || pixel.G != want.G || pixel.B != want.B {

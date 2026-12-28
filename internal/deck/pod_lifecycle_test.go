@@ -13,8 +13,7 @@ import (
 
 func TestPodLifecycleOrder(t *testing.T) {
 	now := time.Now()
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pods")
 	a.Pods = []corev1.Pod{
 		{ObjectMeta: metav1.ObjectMeta{Name: "a-old", Namespace: "test", CreationTimestamp: metav1.NewTime(now.Add(-time.Hour))}, Status: corev1.PodStatus{Phase: corev1.PodFailed}},
@@ -43,9 +42,7 @@ func TestPodLifecycleOrder(t *testing.T) {
 	if !tt.HasText("Running") || !ok || before.Y != after.Y {
 		t.Fatal("就绪后列表发生跳动")
 	}
-	if err := tt.Click("状态"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "状态")
 	if a.sortedPods()[0].Name != "a-old" {
 		t.Fatal("状态排序未优先展示异常")
 	}

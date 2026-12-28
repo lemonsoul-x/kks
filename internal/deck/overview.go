@@ -9,7 +9,6 @@ import (
 
 	"kks/internal/domain"
 	"kks/internal/i18n"
-	"kks/internal/k8s"
 	"kks/internal/ui/kit"
 	"kks/internal/ui/pages"
 )
@@ -30,7 +29,6 @@ func (a *app) overview(c *ui.Context, p *kit.Palette, progress float32) {
 		MetricPeriod:      &a.metricPeriod,
 		Samples:           a.samples,
 		MetricsErr:        a.metricsErr,
-		Demo:              a.demoMetrics(),
 		Progress:          progress,
 		EventTargetRoute:  a.eventTargetRoute,
 		OnOpenPage:        a.openPage,
@@ -39,11 +37,6 @@ func (a *app) overview(c *ui.Context, p *kit.Palette, progress float32) {
 			a.openPage("/pods")
 		},
 	})
-}
-
-func (a *app) demoMetrics() bool {
-	_, demo := a.client.(*k8s.Mock)
-	return demo
 }
 
 func (a *app) scopedEvents() []*corev1.Event {

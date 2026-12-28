@@ -336,11 +336,7 @@ func (a *app) clusterMap(c *ui.Context, p *kit.Palette) {
 		})
 		ui.Row(c).Wrap().Padding(0, kit.PageListInset, 10, kit.PageListInset).Gap(10).AlignItems(ui.Center).Children(func() {
 			kit.SearchField(c, p, &m.Query, i18n.T("搜索资源名称或类型"), i18n.T("搜索地图"))
-			opts := []string{allNamespaces}
-			for _, ns := range a.Namespaces {
-				opts = append(opts, ns.Name)
-			}
-			kit.DropDown(c, p, &m.Namespace, opts, i18n.T("地图命名空间"), kit.FigNamespace)
+			kit.DropDown(c, p, &m.Namespace, a.namespaceOptions(), i18n.T("地图命名空间"), kit.FigNamespace)
 			kit.Seg(c, p, &m.Health, i18n.T("全部"), i18n.T("需要关注"))
 		})
 		a.mapNotice(c, p)

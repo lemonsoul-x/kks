@@ -9,64 +9,42 @@ import (
 )
 
 func TestMenuBar(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	tt := ui.NewTester(a.newMenuView(), 380, 440)
-	if !tt.HasText(a.Pods[0].Name) {
-		t.Fatal(tt.Texts())
-	}
+	requireText(t, tt, a.Pods[0].Name)
 	for _, tab := range []string{"节点", "事件", "需关注", "Pod"} {
-		if err := tt.Click(tab); err != nil {
-			t.Fatal(err)
-		}
+		mustClick(t, tt, tab)
 		tt.Frame()
 		switch tab {
 		case "节点":
-			if !tt.HasText(a.Nodes[0].Name) {
-				t.Fatal(tt.Texts())
-			}
+			requireText(t, tt, a.Nodes[0].Name)
 		case "事件":
-			if !tt.HasText(a.scopedEvents()[0].Reason) {
-				t.Fatal(tt.Texts())
-			}
+			requireText(t, tt, a.scopedEvents()[0].Reason)
 		case "需关注":
-			if !tt.HasText(a.problems(&kit.LightPal)[0].name) {
-				t.Fatal(tt.Texts())
-			}
+			requireText(t, tt, a.problems(&kit.LightPal)[0].name)
 		}
 	}
 	pod := a.Pods[0]
-	if err := tt.Click(pod.Name); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, pod.Name)
 	if a.router.Path() != "/pod/"+pod.Namespace+"/"+pod.Name {
 		t.Fatal(a.router.Path())
 	}
 	a.Pods = nil
 	tt.Frame()
-	if !tt.HasText("暂无 Pod") {
-		t.Fatal(tt.Texts())
-	}
-	if err := tt.Click("刷新全部数据"); err != nil {
-		t.Fatal(err)
-	}
+	requireText(t, tt, "暂无 Pod")
+	mustClick(t, tt, "刷新全部数据")
 	tt.Frame()
-	if !tt.HasText(pod.Name) {
-		t.Fatal(tt.Texts())
-	}
+	requireText(t, tt, pod.Name)
 }
 
 func TestMenuDisconnected(t *testing.T) {
 	a := newWindowApp()
 	tt := ui.NewTester(a.newMenuView(), 380, 440)
-	if !tt.HasText("前往主窗口") {
-		t.Fatal(tt.Texts())
-	}
+	requireText(t, tt, "前往主窗口")
 }
 
 func TestMenuScope(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.overviewNamespace = "missing"
 	for _, tab := range []int{0, 2} {
 		a.panel.tab = tab
@@ -81,16 +59,12 @@ func TestMenuScope(t *testing.T) {
 }
 
 func TestMenuRowHover(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	tt := ui.NewTester(a.newMenuView(), 380, 440)
 	_, row := a.menuRows(&kit.LightPal)
 	item := row(0)
 	for _, label := range []string{item.name, item.note} {
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatal(label)
-		}
+		r := mustFind(t, tt, label)
 		count := func() int {
 			n := 0
 			for _, text := range tt.Texts() {
@@ -124,9 +98,7 @@ func TestMenuBarSetting(t *testing.T) {
 		return
 	}
 	for _, label := range []string{"隐藏", "显示"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
+		mustClick(t, tt, label)
 		prior := a.panel.hidden
 		a.clearCache()
 		b := newWindowApp()
@@ -143,8 +115,7 @@ func TestMenuBarMonochrome(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		tt.Frame()
-		tt.Advance(time.Second)
-		tt.Frame()
+		settleView(tt)
 		img := tt.Image()
 		for y := 14; y < 50; y++ {
 			for x := 14; x < 50; x++ {
@@ -158,24 +129,19 @@ func TestMenuBarMonochrome(t *testing.T) {
 }
 
 func TestMenuReopenWithTwoPods(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	pods := a.Pods[:2]
 	for range 3 {
 		a.Pods = pods
 		tt := ui.NewTester(a.newMenuView(), 380, 440)
 		for _, tab := range []string{"节点", "事件", "需关注", "Pod"} {
-			if err := tt.Click(tab); err != nil {
-				t.Fatal(err)
-			}
+			mustClick(t, tt, tab)
 			tt.Frame()
 		}
 		a.Pods = nil
 		tt.Frame()
 		a.Pods = pods
 		tt.Frame()
-		if !tt.HasText(pods[1].Name) {
-			t.Fatal(tt.Texts())
-		}
+		requireText(t, tt, pods[1].Name)
 	}
 }

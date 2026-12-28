@@ -56,27 +56,9 @@ func PushSample(samples []UsageSample, s UsageSample) []UsageSample {
 	return append(samples, s)
 }
 
-// DemoSamples 生成演示模式的一小时模拟利用率曲线。
-func DemoSamples(now time.Time) []UsageSample {
-	const points = 61
-	cpu, mem := domain.GenSeries(points, 0.25, 0.84), domain.GenSeries(points, 0.15, 0.65)
-	out := make([]UsageSample, 0, points)
-	for i := range cpu {
-		out = append(out, UsageSample{
-			At:  now.Add(time.Duration(i-points+1) * time.Minute),
-			CPU: cpu[i],
-			Mem: mem[i],
-		})
-	}
-	return out
-}
-
 // MetricsFile 返回指定集群的采样历史磁盘缓存路径。
 func MetricsFile(cacheFile string, client k8s.ClusterClient) string {
 	if cacheFile == "" || client == nil {
-		return ""
-	}
-	if _, demo := client.(*k8s.Mock); demo {
 		return ""
 	}
 	cfg := client.Config()

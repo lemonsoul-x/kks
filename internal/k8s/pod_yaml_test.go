@@ -204,3 +204,23 @@ func TestYAMLChangeStats(t *testing.T) {
 		t.Errorf("YAMLChangeStats = (+%d, -%d)，期望 (+2, -1)", add, del)
 	}
 }
+
+func TestYAMLDiffContext(t *testing.T) {
+	before := "0\n1\n2\n3\n4\n5\n6\n7\n8\n9"
+	after := "0\n1\n2\nx\n4\ny\n6\n7\n8\n9"
+	want := []DiffLine{
+		{DiffSkip, "…"}, {DiffContext, "1"}, {DiffContext, "2"},
+		{DiffRemoved, "3"}, {DiffAdded, "x"}, {DiffContext, "4"}, {DiffRemoved, "5"}, {DiffAdded, "y"},
+		{DiffContext, "6"}, {DiffContext, "7"}, {DiffSkip, "…"},
+	}
+	if got := YAMLDiff(before, after); !slices.Equal(got, want) || len(YAMLDiff(before, before)) != 0 {
+		t.Fatalf("相邻变更应共用上下文，实际 %v", got)
+	}
+	repeated := strings.Repeat("a\nb\n", 400)
+	before, after = repeated+"a\na", repeated+"b"
+	added, removed := YAMLChangeStats(before, after)
+	want = []DiffLine{{DiffRemoved, "a"}, {DiffRemoved, "a"}, {DiffAdded, "b"}}
+	if got := YAMLDiff(before, after); added != 1 || removed != 2 || !slices.Equal(got, want) {
+		t.Fatalf("大文件重复行计数有误 +%d/-%d %v", added, removed, got)
+	}
+}

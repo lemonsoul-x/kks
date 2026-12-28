@@ -1,10 +1,9 @@
-package k8s
+package deck
 
 import (
 	"context"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,19 +17,18 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	typedcore "k8s.io/client-go/kubernetes/typed/core/v1"
+
+	"kks/internal/k8s"
 )
 
-// Mock 提供一套逼真的模拟集群数据，供无真实集群环境下的开发与演示。
-// 它实现 ClusterClient 接口，因此 UI 层无需感知数据来自 mock 还是真实集群。
-type Mock struct {
-	cfg    Config
-	client kubernetes.Interface
-	now    time.Time
+// testCluster 只供无窗口测试使用，所有资源均来自内存。
+type testCluster struct {
+	*fake.Clientset
+	cfg k8s.Config
 }
 
-// NewMockCluster 构造指定名称的模拟集群。
-// 用于演示多集群切换：不同 context 名对应不同规模的模拟数据。
-func NewMockCluster(name string) *Mock {
+func newTestCluster(name string) *testCluster {
 	now := time.Now()
 	ns := func(name string, active corev1.NamespacePhase) *corev1.Namespace {
 		return &corev1.Namespace{
@@ -48,16 +46,16 @@ func NewMockCluster(name string) *Mock {
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"}, Spec: corev1.ServiceSpec{Selector: map[string]string{"app": "api-gateway"}, Ports: []corev1.ServicePort{{Name: "http", Port: 80, TargetPort: intstr.FromInt32(8080)}}}},
 		&discoveryv1.EndpointSlice{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "api-gateway-demo",
+				Name:      "api-gateway-test",
 				Namespace: "default",
 				Labels:    map[string]string{"kubernetes.io/service-name": "api-gateway"},
 			},
 			AddressType: discoveryv1.AddressTypeIPv4,
-			Ports:       []discoveryv1.EndpointPort{{Name: &[]string{"http"}[0], Port: &[]int32{8080}[0], Protocol: &[]corev1.Protocol{corev1.ProtocolTCP}[0]}},
+			Ports:       []discoveryv1.EndpointPort{{Name: new("http"), Port: new(int32(8080)), Protocol: new(corev1.ProtocolTCP)}},
 			Endpoints: []discoveryv1.Endpoint{
-				{Addresses: []string{"10.42.1.12"}, Conditions: discoveryv1.EndpointConditions{Ready: &[]bool{true}[0]}, NodeName: &[]string{"node-01"}[0], TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-4xh2q"}},
-				{Addresses: []string{"10.42.2.18"}, Conditions: discoveryv1.EndpointConditions{Ready: &[]bool{true}[0]}, NodeName: &[]string{"node-02"}[0], TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-8kt3w"}},
-				{Addresses: []string{"10.42.3.25"}, Conditions: discoveryv1.EndpointConditions{Ready: &[]bool{false}[0]}, NodeName: &[]string{"node-03"}[0], TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-2xq9d"}},
+				{Addresses: []string{"10.42.1.12"}, Conditions: discoveryv1.EndpointConditions{Ready: new(true)}, NodeName: new("node-01"), TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-4xh2q"}},
+				{Addresses: []string{"10.42.2.18"}, Conditions: discoveryv1.EndpointConditions{Ready: new(true)}, NodeName: new("node-02"), TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-8kt3w"}},
+				{Addresses: []string{"10.42.3.25"}, Conditions: discoveryv1.EndpointConditions{Ready: new(false)}, NodeName: new("node-03"), TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: "default", Name: "api-gateway-7d9f8c5b6d-2xq9d"}},
 			},
 		},
 		&netv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: "api-gateway", Namespace: "default"}, Spec: netv1.IngressSpec{DefaultBackend: &netv1.IngressBackend{Service: &netv1.IngressServiceBackend{Name: "api-gateway", Port: netv1.ServiceBackendPort{Number: 80}}}}},
@@ -67,7 +65,7 @@ func NewMockCluster(name string) *Mock {
 				Namespace:         "default",
 				CreationTimestamp: metav1.NewTime(now.Add(-3 * time.Hour)),
 				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "2", "kubernetes.io/change-cause": "upgrade gateway to v1.4.2"},
-				OwnerReferences:   []metav1.OwnerReference{{Kind: "Deployment", Name: "api-gateway", APIVersion: "apps/v1", Controller: &[]bool{true}[0]}},
+				OwnerReferences:   []metav1.OwnerReference{{Kind: "Deployment", Name: "api-gateway", APIVersion: "apps/v1", Controller: new(true)}},
 			},
 			Spec: appsv1.ReplicaSetSpec{
 				Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/api-gateway:v1.4.2"}}}},
@@ -80,72 +78,18 @@ func NewMockCluster(name string) *Mock {
 				Namespace:         "default",
 				CreationTimestamp: metav1.NewTime(now.Add(-26 * time.Hour)),
 				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "1", "kubernetes.io/change-cause": "initial deploy v1.4.0"},
-				OwnerReferences:   []metav1.OwnerReference{{Kind: "Deployment", Name: "api-gateway", APIVersion: "apps/v1", Controller: &[]bool{true}[0]}},
+				OwnerReferences:   []metav1.OwnerReference{{Kind: "Deployment", Name: "api-gateway", APIVersion: "apps/v1", Controller: new(true)}},
 			},
 			Spec: appsv1.ReplicaSetSpec{
 				Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/api-gateway:v1.4.0"}}}},
 			},
 			Status: appsv1.ReplicaSetStatus{Replicas: 0, ReadyReplicas: 0},
 		},
-		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "orders-worker-3b2c8f", Namespace: "orders", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "orders-worker", APIVersion: "apps/v1", Controller: &[]bool{true}[0]}}}},
-		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "web-frontend-5k1qx", Namespace: "web", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "web-frontend", APIVersion: "apps/v1", Controller: &[]bool{true}[0]}}}},
-		&appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:              "api-gateway",
-				Namespace:         "default",
-				CreationTimestamp: metav1.NewTime(now.Add(-26 * time.Hour)),
-				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "2"},
-				Labels:            map[string]string{"app": "api-gateway"},
-			},
-			Spec: appsv1.DeploymentSpec{
-				Replicas: &[]int32{3}[0],
-				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "api-gateway"}},
-				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType},
-				Template: corev1.PodTemplateSpec{
-					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "api-gateway"}},
-					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/api-gateway:v1.4.2"}}},
-				},
-			},
-			Status: appsv1.DeploymentStatus{Replicas: 3, UpdatedReplicas: 3, ReadyReplicas: 2, AvailableReplicas: 2},
-		},
-		&appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:              "orders-worker",
-				Namespace:         "orders",
-				CreationTimestamp: metav1.NewTime(now.Add(-12 * time.Hour)),
-				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "1"},
-				Labels:            map[string]string{"app": "orders-worker"},
-			},
-			Spec: appsv1.DeploymentSpec{
-				Replicas: &[]int32{2}[0],
-				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "orders-worker"}},
-				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType},
-				Template: corev1.PodTemplateSpec{
-					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "orders-worker"}},
-					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/orders-worker:v2.1.0"}}},
-				},
-			},
-			Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 2, ReadyReplicas: 2, AvailableReplicas: 2},
-		},
-		&appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:              "web-frontend",
-				Namespace:         "web",
-				CreationTimestamp: metav1.NewTime(now.Add(-8 * time.Hour)),
-				Annotations:       map[string]string{"deployment.kubernetes.io/revision": "1"},
-				Labels:            map[string]string{"app": "web-frontend"},
-			},
-			Spec: appsv1.DeploymentSpec{
-				Replicas: &[]int32{2}[0],
-				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "web-frontend"}},
-				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType},
-				Template: corev1.PodTemplateSpec{
-					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "web-frontend"}},
-					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/web-frontend:v3.0.1"}}},
-				},
-			},
-			Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 2, ReadyReplicas: 1, AvailableReplicas: 1},
-		},
+		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "orders-worker-3b2c8f", Namespace: "orders", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "orders-worker", APIVersion: "apps/v1", Controller: new(true)}}}},
+		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "web-frontend-5k1qx", Namespace: "web", OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "web-frontend", APIVersion: "apps/v1", Controller: new(true)}}}},
+		testDeployment("api-gateway", "default", "v1.4.2", "2", 26, 3, 2),
+		testDeployment("orders-worker", "orders", "v2.1.0", "1", 12, 2, 2),
+		testDeployment("web-frontend", "web", "v3.0.1", "1", 8, 2, 1),
 
 		node("node-01", "control-plane", true, 1),
 		node("node-02", "worker", true, 2),
@@ -153,37 +97,37 @@ func NewMockCluster(name string) *Mock {
 		node("node-04", "worker", false, 4),
 
 		pod("api-gateway-7d9f8c5b6d-4xh2q", "default", "Running", 0, now.Add(-3*time.Hour),
-			app("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
+			appLabel("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("api-gateway-7d9f8c5b6d-8kt3w", "default", "Running", 0, now.Add(-3*time.Hour),
-			app("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
+			appLabel("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("api-gateway-7d9f8c5b6d-2xq9d", "default", "CrashLoopBackOff", 14, now.Add(-2*time.Hour),
-			app("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
+			appLabel("api-gateway"), owner("apps/v1", "ReplicaSet"), configRefs("api-gateway-config", "api-gateway-creds")),
 		pod("orders-worker-3b2c8f-5k1zx", "orders", "Running", 0, now.Add(-1*time.Hour),
-			app("orders-worker"), owner("apps/v1", "ReplicaSet")),
+			appLabel("orders-worker"), owner("apps/v1", "ReplicaSet")),
 		pod("orders-worker-3b2c8f-9dl4q", "orders", "Running", 0, now.Add(-1*time.Hour),
-			app("orders-worker"), owner("apps/v1", "ReplicaSet")),
+			appLabel("orders-worker"), owner("apps/v1", "ReplicaSet")),
 		pod("payments-db-0", "payments", "Running", 0, now.Add(-5*time.Hour),
-			app("payments-db"), owner("apps/v1", "StatefulSet"), resEqual("2", "4Gi"), configRefs("payments-db-config", "payments-db-creds"),
+			appLabel("payments-db"), owner("apps/v1", "StatefulSet"), resEqual("2", "4Gi"), configRefs("payments-db-config", "payments-db-creds"),
 			ports(corev1.ContainerPort{Name: "pg", ContainerPort: 5432, Protocol: corev1.ProtocolTCP}),
 			nodeSelector(map[string]string{"disktype": "ssd"}),
 			annotations(map[string]string{"prometheus.io/scrape": "true", "prometheus.io/port": "5432"})),
 		pod("web-frontend-5k1qx-77b2m", "web", "Pending", 0, now.Add(-15*time.Minute),
-			app("web-frontend"), owner("apps/v1", "ReplicaSet")),
+			appLabel("web-frontend"), owner("apps/v1", "ReplicaSet")),
 		pod("web-frontend-5k1qx-9c2dp", "web", "Running", 2, now.Add(-4*time.Hour),
-			app("web-frontend"), owner("apps/v1", "ReplicaSet"),
+			appLabel("web-frontend"), owner("apps/v1", "ReplicaSet"),
 			ports(corev1.ContainerPort{Name: "http", ContainerPort: 3000, Protocol: corev1.ProtocolTCP})),
 		pod("coredns-7d9f8-abc12", "kube-system", "Running", 0, now.Add(-10*time.Hour),
-			app("coredns"), owner("apps/v1", "ReplicaSet"), prio("system-cluster-critical", 2000000000),
+			appLabel("coredns"), owner("apps/v1", "ReplicaSet"), prio("system-cluster-critical", 2000000000),
 			ports(
 				corev1.ContainerPort{Name: "dns", ContainerPort: 53, Protocol: corev1.ProtocolUDP},
 				corev1.ContainerPort{Name: "metrics", ContainerPort: 9153, Protocol: corev1.ProtocolTCP},
 			),
 			tolerations(
-				corev1.Toleration{Key: "node.kubernetes.io/not-ready", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute, TolerationSeconds: &[]int64{300}[0]},
-				corev1.Toleration{Key: "node.kubernetes.io/unreachable", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute, TolerationSeconds: &[]int64{300}[0]},
+				corev1.Toleration{Key: "node.kubernetes.io/not-ready", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute, TolerationSeconds: new(int64(300))},
+				corev1.Toleration{Key: "node.kubernetes.io/unreachable", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute, TolerationSeconds: new(int64(300))},
 			)),
 		pod("data-migrate-job-x7d2p", "default", "Succeeded", 0, now.Add(-8*time.Hour),
-			app("data-migrate-job"), owner("batch/v1", "Job"), restartPolicy(corev1.RestartPolicyNever), ports(), initWait()),
+			appLabel("data-migrate-job"), owner("batch/v1", "Job"), restartPolicy(corev1.RestartPolicyNever), ports(), initWait()),
 
 		event("api-gateway-7d9f8c5b6d-2xq9d", "default", "Warning", "Liveness probe failed: HTTP 500", now.Add(-2*time.Minute)),
 		event("orders-worker-3b2c8f-5k1zx", "orders", "Normal", "Scaled replica set to 3", now.Add(-5*time.Minute)),
@@ -191,56 +135,22 @@ func NewMockCluster(name string) *Mock {
 		event("web-frontend-5k1qx-9c2dp", "web", "Error", "Back-off restarting container", now.Add(-14*time.Minute)),
 		event("api-gateway-7d9f8c5b6d-2xq9d", "default", "Warning", "Unhealthy: restarting (CrashLoopBackOff)", now.Add(-1*time.Minute)),
 	}
-	return &Mock{
-		cfg: Config{
-			Name:      name,
-			Host:      "https://127.0.0.1:6443",
-			Namespace: "default",
-		},
-		client: fake.NewClientset(objs...),
-		now:    now,
+	return &testCluster{fake.NewClientset(objs...), k8s.Config{Name: name, Host: "https://test.invalid", Namespace: "default"}}
+}
+
+type testManager struct{ current string }
+
+func (m *testManager) ListClusters() ([]k8s.Cluster, error) {
+	var clusters []k8s.Cluster
+	for i, name := range []string{"prod-eu-01", "staging-us-02", "dev-local"} {
+		clusters = append(clusters, k8s.Cluster{Name: name, Server: fmt.Sprintf("https://10.0.%d.1:6443", i+1), Namespace: "default", Current: name == m.current})
 	}
+	return clusters, nil
 }
 
-// MockManager 提供一组模拟集群，用于在没有真实 kubeconfig 时演示
-// 集群选择与切换交互。它镜像真实 Manager 的能力。
-type MockManager struct {
-	clusters []Cluster
-	current  string
-}
-
-// NewMockManager 构造含多个模拟集群的管理器。
-func NewMockManager() *MockManager {
-	names := []string{"prod-eu-01", "staging-us-02", "dev-local"}
-	clusters := make([]Cluster, 0, len(names))
-	for i, n := range names {
-		clusters = append(clusters, Cluster{
-			Name:      n,
-			Server:    fmt.Sprintf("https://10.0.%d.1:6443", i+1),
-			Namespace: "default",
-			Current:   i == 0,
-		})
-	}
-	return &MockManager{clusters: clusters, current: names[0]}
-}
-
-// ListClusters 返回模拟集群列表。
-func (m *MockManager) ListClusters() ([]Cluster, error) {
-	out := make([]Cluster, len(m.clusters))
-	copy(out, m.clusters)
-	return out, nil
-}
-
-// Load 加载当前选中的模拟集群。
-func (m *MockManager) Load() (ClusterClient, error) {
-	return NewMockCluster(m.current), nil
-}
-
-// Context 返回当前选中的 context 名。
-func (m *MockManager) Context() string { return m.current }
-
-// SetContext 切换当前 context。
-func (m *MockManager) SetContext(name string) { m.current = name }
+func (m *testManager) Load() (k8s.ClusterClient, error) { return newTestCluster(m.current), nil }
+func (m *testManager) Context() string                  { return m.current }
+func (m *testManager) SetContext(name string)           { m.current = name }
 
 func event(name, ns, typ, msg string, at time.Time) *corev1.Event {
 	return &corev1.Event{
@@ -291,12 +201,12 @@ func node(name, role string, ready bool, idx int) *corev1.Node {
 // podOpt 在造好一个 mock Pod 后补充因 Pod 而异的字段：归属、端口、调度参数。
 type podOpt func(*corev1.Pod)
 
-// app 打上 app 标签——真实集群里的 Pod 几乎都有。
-func app(name string) podOpt {
+// appLabel 打上 app 标签——真实集群里的 Pod 几乎都有。
+func appLabel(name string) podOpt {
 	return func(p *corev1.Pod) { p.Labels = map[string]string{"app": name} }
 }
 
-// 演示 Pod 去掉最后一段序号或随机后缀即可得到控制器名。
+// 测试 Pod 去掉最后一段序号或随机后缀即可得到控制器名。
 func owner(apiVersion, kind string) podOpt {
 	return func(p *corev1.Pod) {
 		p.OwnerReferences = []metav1.OwnerReference{{
@@ -313,6 +223,7 @@ func ports(p ...corev1.ContainerPort) podOpt {
 // resEqual 把容器的请求和上限设成一样（Guaranteed 档）。
 func resEqual(cpu, mem string) podOpt {
 	return func(pd *corev1.Pod) {
+		pd.Status.QOSClass = corev1.PodQOSGuaranteed
 		pd.Spec.Containers[0].Resources = corev1.ResourceRequirements{
 			Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu), corev1.ResourceMemory: resource.MustParse(mem)},
 			Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu), corev1.ResourceMemory: resource.MustParse(mem)},
@@ -382,49 +293,6 @@ func initWait() podOpt {
 	}
 }
 
-// podIPs 按名字稳定地编一个 Pod IP；主机 IP 对应所在节点的地址。
-func podIPs(name, node string) (podIP, hostIP string) {
-	hostIP = "10.0.1.1"
-	if idx, err := strconv.Atoi(strings.TrimPrefix(node, "node-")); err == nil {
-		hostIP = fmt.Sprintf("10.0.1.%d", idx)
-	}
-	h := 0
-	for _, b := range name {
-		h += int(b)
-	}
-	return fmt.Sprintf("10.42.%d.%d", h%16, 1+h%200), hostIP
-}
-
-// qosOf 按真实规则算服务质量档：所有容器请求=上限 → Guaranteed；
-// 没有任何请求 → BestEffort；否则 Burstable。
-// ponytail: 近似规则（不看 init 容器权重和临时存储），够 mock 用。
-func qosOf(spec corev1.PodSpec) corev1.PodQOSClass {
-	all, noReq := true, true
-	for _, ct := range append(append([]corev1.Container{}, spec.Containers...), spec.InitContainers...) {
-		if len(ct.Resources.Requests) > 0 {
-			noReq = false
-		}
-		for name, q := range ct.Resources.Requests {
-			if l, ok := ct.Resources.Limits[name]; !ok || l.Cmp(q) != 0 {
-				all = false
-			}
-		}
-		for name := range ct.Resources.Limits {
-			if _, ok := ct.Resources.Requests[name]; !ok {
-				all = false
-			}
-		}
-	}
-	switch {
-	case noReq:
-		return corev1.PodQOSBestEffort
-	case all:
-		return corev1.PodQOSGuaranteed
-	default:
-		return corev1.PodQOSBurstable
-	}
-}
-
 func pod(name, ns, phase string, restarts int32, since time.Time, opts ...podOpt) *corev1.Pod {
 	// 容器状态：Running → 运行中；Pending → ContainerCreating；Succeeded → 跑完的 Job；
 	// 其余参数是容器的等待原因（CrashLoopBackOff 等）。等待中的 Pod 阶段仍是 Pending，
@@ -483,7 +351,11 @@ func pod(name, ns, phase string, restarts int32, since time.Time, opts ...podOpt
 		t := metav1.NewTime(since)
 		started = &t
 	}
-	pip, hip := podIPs(name, nodeForName(name))
+	h := 0
+	for _, b := range name {
+		h += int(b)
+	}
+	nodeID := 1 + h%3
 	p := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              name,
@@ -491,7 +363,7 @@ func pod(name, ns, phase string, restarts int32, since time.Time, opts ...podOpt
 			CreationTimestamp: metav1.NewTime(since),
 		},
 		Spec: corev1.PodSpec{
-			NodeName: nodeForName(name),
+			NodeName: fmt.Sprintf("node-%02d", nodeID),
 			Containers: []corev1.Container{{
 				Name:           "app",
 				Image:          "registry.local/" + name + ":v1",
@@ -515,13 +387,14 @@ func pod(name, ns, phase string, restarts int32, since time.Time, opts ...podOpt
 			RestartPolicy:                 corev1.RestartPolicyAlways,
 			SchedulerName:                 "default-scheduler",
 			DNSPolicy:                     corev1.DNSClusterFirst,
-			TerminationGracePeriodSeconds: &[]int64{30}[0],
+			TerminationGracePeriodSeconds: new(int64(30)),
 		},
 		Status: corev1.PodStatus{
 			Phase:      corev1.PodPhase(phase),
+			QOSClass:   corev1.PodQOSBurstable,
 			StartTime:  started,
-			PodIP:      pip,
-			HostIP:     hip,
+			PodIP:      fmt.Sprintf("10.42.%d.%d", h%16, 1+h%200),
+			HostIP:     fmt.Sprintf("10.0.1.%d", nodeID),
 			Conditions: conds,
 			ContainerStatuses: []corev1.ContainerStatus{{
 				Name:                 "app",
@@ -536,51 +409,43 @@ func pod(name, ns, phase string, restarts int32, since time.Time, opts ...podOpt
 	for _, o := range opts {
 		o(p)
 	}
-	p.Status.QOSClass = qosOf(p.Spec)
 	return p
 }
 
-// nodeForName 根据 Pod 名稳定地分配一个节点名，使详情页展示更真实。
-func nodeForName(name string) string {
-	nodes := []string{"node-01", "node-02", "node-03"}
-	h := 0
-	for _, b := range name {
-		h += int(b)
-	}
-	return nodes[h%len(nodes)]
-}
+func (m *testCluster) Config() k8s.Config                { return m.cfg }
+func (m *testCluster) Kubernetes() kubernetes.Interface  { return m }
+func (m *testCluster) CoreV1() typedcore.CoreV1Interface { return catalogCore{m.Clientset.CoreV1()} }
 
-func (m *Mock) Config() Config                   { return m.cfg }
-func (m *Mock) Kubernetes() kubernetes.Interface { return m.client }
-
-// PodLogs 返回一段模拟日志，模拟一个崩溃循环的网关容器。
-func (m *Mock) PodLogs(ctx context.Context, ns, name string, opts PodLogsOptions) (io.ReadCloser, error) {
+func (m *testCluster) PodLogs(_ context.Context, _, _ string, opts k8s.PodLogsOptions) (io.ReadCloser, error) {
+	logs := `[16:20:01.541] WARN  upstream auth service unhealthy, retrying...
+[16:20:01.774] INFO  starting gateway server on :8080
+[16:20:01.902] ERROR dial tcp 10.42.3.18:9090: connect: connection refused
+[16:20:03.440] FATAL unable to reach upstream auth, exiting
+`
 	if opts.Previous {
-		prev := []string{
-			"[16:15:10.102] INFO  starting gateway server (previous instance)",
-			"[16:15:11.420] WARN  upstream auth TLS handshake timeout after 1000ms",
-			"[16:15:12.885] ERROR panic: nil pointer dereference in auth.VerifyToken",
-			"[16:15:12.886] FATAL process exiting with code 1",
-		}
-		return io.NopCloser(strings.NewReader(strings.Join(prev, "\n") + "\n")), nil
+		logs = `[16:15:10.102] INFO  starting gateway server (previous instance)
+[16:15:12.885] ERROR panic: nil pointer dereference in auth.VerifyToken
+`
 	}
-	lines := []string{
-		"[16:20:01.541] WARN  upstream auth service unhealthy, retrying...",
-		"[16:20:01.650] INFO  loading config from /etc/gateway/config.yaml",
-		"[16:20:01.774] INFO  starting gateway server on :8080",
-		"[16:20:01.902] ERROR dial tcp 10.42.3.18:9090: connect: connection refused",
-		"[16:20:02.310] INFO  registered health endpoint /healthz",
-		"[16:20:02.887] WARN  upstream auth service unhealthy, retrying...",
-		"[16:20:02.994] INFO  loading config from /etc/gateway/config.yaml",
-		"[16:20:03.118] INFO  starting gateway server on :8080",
-		"[16:20:03.221] ERROR dial tcp 10.42.3.18:9090: connect: connection refused",
-		"[16:20:03.440] FATAL unable to reach upstream auth, exiting",
-	}
-	return io.NopCloser(strings.NewReader(strings.Join(lines, "\n") + "\n")), nil
+	return io.NopCloser(strings.NewReader(logs)), nil
 }
 
-// PodYAML 返回 Pod 的 YAML 清单：和真实集群一样取完整对象再序列化，
-// 这样演示数据里的 YAML 和概览页看到的是同一个 Pod。
-func (m *Mock) PodYAML(ctx context.Context, ns, name string) (string, error) {
-	return PodYAML(ctx, m, ns, name)
+func (m *testCluster) PodYAML(ctx context.Context, ns, name string) (string, error) {
+	return k8s.PodYAML(ctx, m, ns, name)
+}
+
+func testDeployment(name, ns, version, revision string, hours time.Duration, replicas, ready int32) *appsv1.Deployment {
+	labels := map[string]string{"app": name}
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: ns, CreationTimestamp: metav1.NewTime(time.Now().Add(-hours * time.Hour)),
+			Annotations: map[string]string{"deployment.kubernetes.io/revision": revision}, Labels: labels,
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas, Selector: &metav1.LabelSelector{MatchLabels: labels},
+			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "registry.local/" + name + ":" + version}}}},
+		},
+		Status: appsv1.DeploymentStatus{Replicas: replicas, UpdatedReplicas: replicas, ReadyReplicas: ready, AvailableReplicas: ready},
+	}
 }

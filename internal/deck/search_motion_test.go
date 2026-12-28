@@ -16,16 +16,11 @@ func TestSearchMotion(t *testing.T) {
 		bounds := func(d time.Duration) ui.Rect {
 			tt.Advance(d)
 			tt.Frame()
-			r, ok := tt.Find("搜索资源")
-			if !ok {
-				t.Fatal("搜索入口和浮层均不可见")
-			}
+			r := mustFind(t, tt, "搜索资源")
 			return r
 		}
 		start := bounds(time.Second)
-		if err := tt.Click("搜索资源"); err != nil {
-			t.Fatal(err)
-		}
+		mustClick(t, tt, "搜索资源")
 		if r := bounds(0); r != start {
 			t.Fatalf("展开起点偏移：%v，期望 %v", r, start)
 		}

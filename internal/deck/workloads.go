@@ -79,12 +79,9 @@ func (a *app) scaleDialog(c *ui.Context, p *kit.Palette) {
 		if st.err != "" {
 			ui.Text(c, st.err).FontSize(12).TextColor(p.Signal)
 		}
-		if a.demoMetrics() {
-			ui.Text(c, i18n.T("演示模式不执行集群操作")).FontSize(12).TextColor(p.Mute)
-		}
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
 			kit.Btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { st.open = false })
-			kit.PrimaryBtn(c, p, i18n.T("确认扩缩容")).Disabled(st.busy || a.demoMetrics()).OnClick(func() {
+			kit.PrimaryBtn(c, p, i18n.T("确认扩缩容")).Disabled(st.busy).OnClick(func() {
 				n, err := strconv.Atoi(strings.TrimSpace(st.input))
 				if err != nil || n < 0 {
 					st.err = i18n.T("请输入大于等于 0 的整数副本数")
@@ -208,12 +205,9 @@ func (a *app) createNSDialog(c *ui.Context, p *kit.Palette) {
 		if st.err != "" {
 			ui.Text(c, st.err).FontSize(12).TextColor(p.Signal)
 		}
-		if a.demoMetrics() {
-			ui.Text(c, i18n.T("演示模式不执行集群操作")).FontSize(12).TextColor(p.Mute)
-		}
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
 			kit.Btn(c, p, i18n.T("取消")).Disabled(st.busy).OnClick(func() { st.open = false })
-			kit.PrimaryBtn(c, p, i18n.T("创建")).Disabled(st.busy || a.demoMetrics()).OnClick(func() {
+			kit.PrimaryBtn(c, p, i18n.T("创建")).Disabled(st.busy).OnClick(func() {
 				st.name = strings.TrimSpace(st.name)
 				if st.name == "" {
 					st.err = i18n.T("请输入命名空间名称")
@@ -340,7 +334,7 @@ func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 			kit.Btn(c, p, i18n.T("扩缩容")).OnClick(func() {
 				a.openScaleModal("Deployment", dep.Namespace, dep.Name, desired, nil)
 			})
-			a.clusterBtn(c, p, i18n.T("滚动重启"), false).OnClick(func() {
+			kit.Btn(c, p, i18n.T("滚动重启")).OnClick(func() {
 				a.openGenericConfirm(
 					fmt.Sprintf(i18n.T("滚动重启 Deployment · %s"), dep.Name),
 					fmt.Sprintf(i18n.T("%s/%s\n将触发滚动重建全部 Pod 实例，服务按发布策略逐步切换。"), dep.Namespace, dep.Name),
@@ -353,7 +347,7 @@ func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 					}, nil,
 				)
 			})
-			a.clusterBtn(c, p, i18n.T("删除"), true).OnClick(func() {
+			kit.Btn(c, p, i18n.T("删除")).TextColor(p.Signal).OnClick(func() {
 				rt := k8s.ResourceType{Name: "Deployment", API: "/apis/apps/v1", Resource: "deployments"}
 				a.openGenericConfirm(
 					fmt.Sprintf(i18n.T("删除 Deployment · %s"), dep.Name),
@@ -367,39 +361,22 @@ func (a *app) deploymentDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 					}, func() { a.openPage("/deployments") },
 				)
 			})
-			kit.IconBtn(c, p, i18n.T("收起"), func(col ui.Color) { ui.Text(c, "×").FontSize(18).TextColor(col) }).Tooltip(i18n.T("收起 · Esc")).OnClick(func() {
-				if a.router.CanGoBack() {
-					a.router.Back()
-				} else {
-					a.openPage("/deployments")
-				}
-			})
+			detailCloseButton(c, p).OnClick(a.closeDetail)
 		})
 
-		panelBG := p.Card
-		if st.tab == 0 {
-			panelBG = ui.Transparent
-		}
-		ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, kit.PageListInset, 12, kit.PageListInset).Children(func() {
-			kit.SlideTabs(c, p, &st.tab, false, i18n.T("概览"), "YAML", i18n.T("聚合日志"), i18n.T("修订历史"), i18n.T("事件"))
-			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(kit.CardRadius(c)).Background(panelBG).Clip()
-			if panelBG != ui.Transparent {
-				surface.Border(1, p.Hair2)
+		detailTabs(c, p, &st.tab, st.tab == 0, []string{i18n.T("概览"), "YAML", i18n.T("聚合日志"), i18n.T("修订历史"), i18n.T("事件")}, func() {
+			switch st.tab {
+			case 1:
+				a.deploymentYAMLPanel(c, p, dep)
+			case 2:
+				a.deploymentAggregatedLogsPanel(c, p, dep)
+			case 3:
+				a.deploymentRevisionsPanel(c, p, dep)
+			case 4:
+				a.deploymentEventsPanel(c, p, dep)
+			default:
+				a.deploymentOverviewPanel(c, p, dep, desired)
 			}
-			surface.Children(func() {
-				switch st.tab {
-				case 1:
-					a.deploymentYAMLPanel(c, p, dep)
-				case 2:
-					a.deploymentAggregatedLogsPanel(c, p, dep)
-				case 3:
-					a.deploymentRevisionsPanel(c, p, dep)
-				case 4:
-					a.deploymentEventsPanel(c, p, dep)
-				default:
-					a.deploymentOverviewPanel(c, p, dep, desired)
-				}
-			})
 		})
 	})
 }
@@ -557,21 +534,7 @@ func (a *app) deploymentAggregatedLogsPanel(c *ui.Context, p *kit.Palette, dep *
 		kit.PanelNote(c, p, i18n.T("（无日志输出）"), p.Mute)
 		return
 	}
-	hasTS := false
-	for _, ln := range lines {
-		_, body := kit.SplitLogContainer(ln, true)
-		if ts, _, _ := kit.ParseLogLine(body); ts != "" {
-			hasTS = true
-			break
-		}
-	}
-	query := strings.TrimSpace(st.logSearch)
-	ui.List(c, &st.logListState, len(lines), func(i int) { kit.LogLineWrap(c, p, lines[i], query, hasTS, true, true) }).
-		Grow(1).MinHeight(0).Padding(4, kit.DiagnosticInset, 16, kit.DiagnosticInset).Selectable().Children(func() {
-		if len(lines) == 0 {
-			ui.Text(c, i18n.T("没有符合条件的日志")).FontSize(12.5).TextColor(p.Mute).Padding(40, 0).TextAlign(ui.Center).FillWidth()
-		}
-	})
+	logList(c, p, &st.logListState, lines, st.logSearch, true, true)
 }
 
 func (a *app) loadDeploymentRevisions(dep *appsv1.Deployment) {
@@ -638,7 +601,7 @@ func (a *app) deploymentRevisionsPanel(c *ui.Context, p *kit.Palette, dep *appsv
 					ui.Text(c, meta).FontSize(11.5).TextColor(p.Mute)
 				})
 				if !r.Current && r.Revision > 0 {
-					a.clusterBtn(c, p, i18n.T("回滚到此版本"), false).OnClick(func() {
+					kit.Btn(c, p, i18n.T("回滚到此版本")).OnClick(func() {
 						a.openGenericConfirm(
 							fmt.Sprintf(i18n.T("回滚 Deployment · %s"), dep.Name),
 							fmt.Sprintf(i18n.T("将 %s/%s 的 Pod 模板回滚至修订 #%d（%s）。"), dep.Namespace, dep.Name, r.Revision, strings.Join(r.Images, ", ")),
@@ -662,15 +625,7 @@ func (a *app) deploymentEventsPanel(c *ui.Context, p *kit.Palette, dep *appsv1.D
 	for _, pod := range a.podsOfDeployment(dep) {
 		podNames[pod.Name] = true
 	}
-	var evs []*corev1.Event
-	for i := range a.Events {
-		ev := &a.Events[i]
-		if ev.Namespace != dep.Namespace {
-			continue
-		}
-		if ev.InvolvedObject.Name == dep.Name || podNames[ev.InvolvedObject.Name] {
-			evs = append(evs, ev)
-		}
-	}
-	a.eventsPanel(c, p, i18n.T("相关事件"), i18n.T("暂无相关事件"), &a.depDetail.eventState, evs)
+	a.eventsPanel(c, p, i18n.T("相关事件"), i18n.T("暂无相关事件"), &a.depDetail.eventState, func(ev *corev1.Event) bool {
+		return ev.Namespace == dep.Namespace && (ev.InvolvedObject.Name == dep.Name || podNames[ev.InvolvedObject.Name])
+	})
 }

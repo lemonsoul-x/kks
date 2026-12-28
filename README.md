@@ -31,7 +31,7 @@
 
 ## 核心特性
 
-- **多集群自动发现与切换**：自动读取 `KUBECONFIG`、`~/.kube/config`、K3s（`/etc/rancher/k3s/k3s.yaml`）与 `/etc/kubernetes/admin.conf`，支持多 Context 随时切换；未连接真实集群时内置演示模式，可直接体验完整界面。
+- **多集群自动发现与切换**：自动读取 `KUBECONFIG`、`~/.kube/config`、K3s（`/etc/rancher/k3s/k3s.yaml`）与 `/etc/kubernetes/admin.conf`，支持多 Context 随时切换。首次启动时可选择已发现的配置或手动打开 kubeconfig。
 - **集群概览与「需要关注」视图**：集中呈现节点、Pod、Deployment、容量请求、资源利用率趋势与最新事件，自动聚合异常节点与问题 Pod，并提供分级桌面通知与系统托盘 / 菜单栏快速面板。
 - **资源地图（Topology）**：可视化梳理 `Ingress → Service → Workload → Pod → ConfigMap / Secret / Node` 关联关系，支持按命名空间、节点或应用分组与状态筛选。
 - **全功能 Pod 诊断与运维**：
@@ -158,7 +158,7 @@ go tool mygo build -platform linux/amd64,linux/arm64
 ├── mygo.json               # MyGo 应用与打包配置
 ├── internal/
 │   ├── deck/               # 桌面端 UI、路由、各功能页面与组件
-│   ├── k8s/                # Kubernetes 客户端、多集群管理、Watch、端口转发与演示数据
+│   ├── k8s/                # Kubernetes 客户端、多集群管理、Watch 与端口转发
 │   └── i18n/               # 中英文语言包（zh-CN / en）
 ├── resources/              # 应用图标与平台附带资源
 ├── doc/screenshots/        # README 预览截图

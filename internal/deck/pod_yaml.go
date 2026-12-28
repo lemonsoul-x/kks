@@ -57,7 +57,7 @@ func (a *app) yamlEditPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
 	if errTitle == "" && len(st.errors) > 0 {
 		errTitle = fmt.Sprintf(i18n.T("YAML 规范检查未通过（%d 项）"), len(st.errors))
 	}
-	st.panel(c, p, a.demoMetrics(), kit.YAMLEditorConfig{
+	st.panel(c, p, kit.YAMLEditorConfig{
 		Title:        i18n.T("编辑 Pod YAML"),
 		EditorKey:    "pod-yaml-editor:" + st.key,
 		EditorLabel:  i18n.T("编辑 Pod YAML"),
@@ -97,16 +97,6 @@ func (a *app) checkPodYAML(ns, podName string, openConfirm bool) {
 		st.check = yamlCheck{}
 		st.errorTitle = fmt.Sprintf(i18n.T("YAML 规范检查未通过（%d 项）"), len(issues))
 		st.errors = issues
-		return
-	}
-
-	// 演示模式下只做本地规范检查，不触发服务端 dry-run 或集群写入。
-	if a.demoMetrics() {
-		st.check.draft = draft
-		st.check.note = i18n.T("本地语法与字段规范通过（演示模式跳过服务端校验）")
-		if openConfirm {
-			a.notice = i18n.T("演示模式不执行集群操作")
-		}
 		return
 	}
 

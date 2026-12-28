@@ -17,58 +17,47 @@ import (
 )
 
 func TestPodInsightTabs(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-4xh2q")
 	tt := ui.NewTester(a.view, 1180, 760)
 	click := func(s string) {
 		t.Helper()
-		if err := tt.Click(s); err != nil {
-			t.Fatal(err)
-		}
-		tt.Advance(time.Second)
-		tt.Frame()
+		mustClick(t, tt, s)
+		settleView(tt)
 	}
 	click("查看日志")
 	if a.logContainer != "app" || a.detailTab != 2 {
 		t.Fatal(a.logContainer, a.detailTab)
 	}
 	click("审计")
-	if !tt.HasText("读取日志") {
-		t.Fatal(tt.Texts())
-	}
+	requireText(t, tt, "读取日志")
 	click("指标")
-	for _, s := range []string{"CPU 用量", "内存用量", "累计重启", "网络吞吐"} {
-		if !tt.HasText(s) {
-			t.Fatal(tt.Texts())
-		}
-	}
+	requireText(t, tt, "至少需要两个采样点才能展示趋势", "等待节点上报网络采样")
+	a.capturePodMetrics(time.Now().Add(time.Minute))
+	tt.Frame()
+	requireText(t, tt, "CPU 用量", "内存用量", "累计重启", "网络吞吐")
 	shot(t, tt, true, shotPath("kks-detail-metrics.png"))
 	a.detailTab = 0
 	tt.Frame()
 	tt.Advance(time.Second)
 	click("进入终端")
-	if !tt.HasText("演示集群不支持终端连接") || a.shell.term != nil {
+	if !tt.HasText("选择容器和命令解释器后连接，离开当前 Pod 将断开会话。") || a.shell.term != nil {
 		t.Fatal(tt.Texts())
 	}
 }
 
 func TestPodMissingStatus(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	pod := &a.Pods[0]
 	pod.Status.ContainerStatuses = nil
 	a.router = ui.NewRouter("/pod/" + domain.PodKey(pod))
 	tt := ui.NewTester(a.view, 900, 650)
-	if !tt.HasText(pod.Spec.Containers[0].Image) || !tt.HasText("等待上报") {
-		t.Fatal(tt.Texts())
-	}
+	requireText(t, tt, pod.Spec.Containers[0].Image, "等待上报")
 	shot(t, tt, false, shotPath("kks-detail-narrow.png"))
 }
 
 func TestPodTrendIdentity(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	for i := range a.Pods {
 		pod := &a.Pods[i]
 		key := domain.PodKey(pod)
@@ -87,14 +76,13 @@ func TestPodTrendIdentity(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("缺少演示指标")
+	t.Fatal("缺少测试指标")
 }
 
 // TestPodDetailCardAlignment 验证 Pod 详情页所有双列卡片左右边线与中缝严格对齐、
 // 概况 4 列上下对齐，以及多容器（1 按钮 vs 2 按钮）子卡片内各列垂直对齐。
 func TestPodDetailCardAlignment(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	// 给第一个运行中的 Pod 补一个已完成的 init 容器，构造「1 按钮 + 2 按钮」多容器场景。
 	var target *corev1.Pod
 	for i := range a.Pods {
@@ -104,7 +92,7 @@ func TestPodDetailCardAlignment(t *testing.T) {
 		}
 	}
 	if target == nil {
-		t.Fatal("缺少目标演示 Pod")
+		t.Fatal("缺少目标测试 Pod")
 	}
 	target.Namespace = "prod-ns"
 	target.Spec.InitContainers = []corev1.Container{{
@@ -127,15 +115,11 @@ func TestPodDetailCardAlignment(t *testing.T) {
 	a.sidebarCollapsed = true
 	a.router = ui.NewRouter("/pod/" + domain.PodKey(target))
 	tt := ui.NewTester(a.view, 1440, 1200)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 
 	find := func(label string) ui.Rect {
 		t.Helper()
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("未找到 %q", label)
-		}
+		r := mustFind(t, tt, label)
 		return r
 	}
 
@@ -212,8 +196,7 @@ func (c *multiLogClient) PodLogs(_ context.Context, _, _ string, opts k8s.PodLog
 // 2. 每行展示来源容器列，且复制格式带 [容器名] 前缀；
 // 3. 支持按关键词搜索、按级别过滤（含 logfmt）以及切换单容器。
 func TestPodAllContainersLogs(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	var target *corev1.Pod
 	for i := range a.Pods {
 		if a.Pods[i].Name == "api-gateway-7d9f8c5b6d-4xh2q" {
@@ -222,7 +205,7 @@ func TestPodAllContainersLogs(t *testing.T) {
 		}
 	}
 	if target == nil {
-		t.Fatal("缺少目标演示 Pod")
+		t.Fatal("缺少目标测试 Pod")
 	}
 	target.Spec.InitContainers = []corev1.Container{
 		{Name: "init", Image: "argoexec:latest"},
@@ -247,17 +230,12 @@ func TestPodAllContainersLogs(t *testing.T) {
 	a.router = ui.NewRouter("/pod/" + domain.PodKey(target))
 	a.detailTab = 2
 	tt := ui.NewTester(a.view, 1280, 800)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 
 	if a.logContainer != allLogContainers {
 		t.Fatalf("多容器日志页应默认选中全部容器，实际 %q", a.logContainer)
 	}
-	for _, want := range []string{"全部容器", "init", "main", "wait", "prepare workspace", "upstream timeout", "waiting for main"} {
-		if !tt.HasText(want) {
-			t.Fatalf("汇总日志缺少 %q，实际文本：%v", want, tt.Texts())
-		}
-	}
+	requireText(t, tt, "全部容器", "init", "main", "wait", "prepare workspace", "upstream timeout", "waiting for main")
 
 	// 默认最新在前：main (0.500) 应在 wait (0.300) 上方，wait 应在 init (0.100) 上方。
 	rMain, _ := tt.Find(`level=error msg="upstream timeout"`)

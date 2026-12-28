@@ -9,7 +9,7 @@ import (
 	"kks/internal/k8s"
 )
 
-// ClusterManager 抽象「列举集群 + 按 context 加载」，真实 kubeconfig 与演示 mock 均实现它。
+// ClusterManager 抽象「列举集群 + 按 context 加载」。
 type ClusterManager interface {
 	ListClusters() ([]k8s.Cluster, error)
 	Load() (k8s.ClusterClient, error)

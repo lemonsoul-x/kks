@@ -3,7 +3,6 @@ package deck
 import (
 	"kks/internal/ui/kit"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -19,8 +18,7 @@ func TestMicaWorkspace(t *testing.T) {
 	tt.SetVibrancy(true)
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
-		tt.Advance(time.Second)
-		tt.Frame()
+		settleView(tt)
 		img := tt.Image()
 		base := img.RGBAAt(4, 22)
 		if base.A == 0 || base.A == 255 || base != img.RGBAAt(4, 150) {

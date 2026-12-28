@@ -60,7 +60,7 @@ func TestResourceWatchClusterSwitch(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatal("关闭通知中断了监听")
 	}
-	a.setClient(k8s.NewMockCluster("mock-cluster"), nil)
+	a.setClient(newTestCluster("mock-cluster"), nil)
 	if ctx.Err() == nil || a.watchCancel != nil {
 		t.Fatal("切换集群没有释放旧监听")
 	}
@@ -73,7 +73,7 @@ func TestClusterSwitchClearsActions(t *testing.T) {
 	a.applyModal = applyYAMLModalState{open: true, draft: "旧清单"}
 	a.scaleModal.open, a.genericConfirm.open, a.createNSModal.open = true, true, true
 	a.podSel = map[string]struct{}{"default/web": {}}
-	a.setClient(k8s.NewMockCluster("B"), nil)
+	a.setClient(newTestCluster("B"), nil)
 	if a.resEdit.active || a.resEdit.draft != "" || a.applyModal.open || a.applyModal.draft != "" ||
 		a.scaleModal.open || a.genericConfirm.open || a.createNSModal.open || len(a.podSel) != 0 {
 		t.Fatal("切换集群后仍保留旧草稿、操作弹窗或选区")
@@ -81,8 +81,7 @@ func TestClusterSwitchClearsActions(t *testing.T) {
 }
 
 func TestRefreshKeepsPodDraft(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	key := domain.PodKey(&a.Pods[0])
 	a.yamlEdit = podYAMLEditState{yamlEditor: yamlEditor{active: true, key: key, draft: "未保存"}}
 	for _, manual := range []bool{true, false} {
@@ -122,14 +121,12 @@ func TestDetailReloadIgnoresOldResult(t *testing.T) {
 
 func TestDetailEventSeriesAge(t *testing.T) {
 	a := newWindowApp()
-	ev := &corev1.Event{Series: &corev1.EventSeries{LastObservedTime: metav1.NewMicroTime(time.Now().Add(-90 * time.Second))}}
+	a.Events = []corev1.Event{{Series: &corev1.EventSeries{LastObservedTime: metav1.NewMicroTime(time.Now().Add(-90 * time.Second))}}}
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { a.eventsPanel(c, &kit.LightPal, "事件", "", &a.eventState, []*corev1.Event{ev}) })
+		ui.Column(c).Fill().Children(func() { a.podEventsPanel(c, &kit.LightPal, "", "") })
 	}, 600, 300)
 	tt.Frame()
-	if !tt.HasText("1分钟前") {
-		t.Fatalf("详情页未展示事件最近观测时间：%v", tt.Texts())
-	}
+	requireText(t, tt, "1分钟前")
 }
 
 func TestClusterTaskIgnoresPreviousClient(t *testing.T) {
@@ -139,7 +136,7 @@ func TestClusterTaskIgnoresPreviousClient(t *testing.T) {
 		if _, ok := ctx.Deadline(); !ok || client != original {
 			t.Fatal("请求未绑定原集群或缺少超时")
 		}
-		a.setClient(k8s.NewMockCluster("B"), nil)
+		a.setClient(newTestCluster("B"), nil)
 		return func() { t.Fatal("切换集群后仍应用旧请求结果") }
 	})
 }

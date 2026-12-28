@@ -27,8 +27,7 @@ func TestSearchGroups(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyUp)
 	tt.Key(0, ui.KeyEnter)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	if a.router.Path() != "/deployments" || a.searchTarget.route != "" || !tt.HasText("orders-worker") {
 		t.Fatal("未定位到部署")
 	}
@@ -49,8 +48,7 @@ func TestSearchGroups(t *testing.T) {
 }
 
 func TestSearchExpand(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.showSearch()
 	s := &a.palette
 	s.query = "node"

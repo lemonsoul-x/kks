@@ -14,13 +14,65 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"kks/internal/domain"
+	"kks/internal/k8s"
 	"kks/internal/service"
 )
 
 func newApp() *app {
 	a := newWindowApp()
-	a.demo()
+	a.mgr = &testManager{current: "prod-eu-01"}
+	a.connectCurrent()
 	return a
+}
+
+func newLoadedApp() *app {
+	a := newApp()
+	a.ensurePods(nil)
+	a.recordPodUsage(map[string]k8s.PodUsage{
+		"default/api-gateway-7d9f8c5b6d-4xh2q": {Cores: .175, MemBytes: 287 << 20},
+		"default/api-gateway-7d9f8c5b6d-8kt3w": {Cores: .3, MemBytes: 187 << 20},
+	}, nil)
+	return a
+}
+
+func mustClick(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("点击 %q 失败：%v", label, err)
+	}
+}
+
+func mustFind(t *testing.T, tt *ui.Tester, label string) ui.Rect {
+	t.Helper()
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("未找到 %q", label)
+	}
+	return r
+}
+
+func settleView(tt *ui.Tester) {
+	tt.Advance(time.Second)
+	tt.Frame()
+}
+
+func checkText(t *testing.T, tt *ui.Tester, labels ...string) bool {
+	t.Helper()
+	ok := true
+	for _, label := range labels {
+		if !tt.HasText(label) {
+			t.Errorf("缺少 %q，当前文本：%q", label, tt.Texts())
+			ok = false
+		}
+	}
+	return ok
+}
+
+func requireText(t *testing.T, tt *ui.Tester, labels ...string) {
+	t.Helper()
+	if !checkText(t, tt, labels...) {
+		t.FailNow()
+	}
 }
 
 // TestView 验证视图能在无窗口环境下渲染：侧栏导航和概览的内容都在。
@@ -28,11 +80,7 @@ func TestView(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 1100, 720)
 
-	for _, want := range []string{"概览", "Pod", "节点", "命名空间", "需要关注", "最近事件"} {
-		if !tt.HasText(want) {
-			t.Errorf("概览页应显示 %q，实际文本: %q", want, tt.Texts())
-		}
-	}
+	checkText(t, tt, "概览", "Pod", "节点", "命名空间", "需要关注", "最近事件")
 }
 
 // TestNavigateToPods 验证点击侧栏的 Pod 入口后进入列表页。
@@ -40,9 +88,7 @@ func TestNavigateToPods(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 1100, 720)
 
-	if err := tt.Click("Pod"); err != nil {
-		t.Fatalf("点击 Pod 入口失败: %v", err)
-	}
+	mustClick(t, tt, "Pod")
 	if a.router.Path() != "/pods" {
 		t.Errorf("应进入 Pod 列表页，实际 %q，文本: %q", a.router.Path(), tt.Texts())
 	}
@@ -59,10 +105,7 @@ func TestSidebarIconSelection(t *testing.T) {
 
 	check := func(label string, want ui.Color) {
 		t.Helper()
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("找不到导航项 %q", label)
-		}
+		r := mustFind(t, tt, label)
 		img := tt.Image()
 		for y := int((r.Y + 8) * scale); y < int((r.Y+26)*scale); y++ {
 			for x := int((r.X + 10) * scale); x < int((r.X+28)*scale); x++ {
@@ -76,9 +119,7 @@ func TestSidebarIconSelection(t *testing.T) {
 
 	check("概览", kit.LightPal.Accent)
 	check("Pod", kit.LightPal.Mute)
-	if err := tt.Click("Pod"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "Pod")
 	check("概览", kit.LightPal.Accent)
 	check("Pod", kit.LightPal.Mute)
 	tt.Advance(kit.PageMotion.Duration)
@@ -98,10 +139,7 @@ func TestMenuTabs(t *testing.T) {
 
 	check := func(label string, want ui.Color) {
 		t.Helper()
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("找不到页签 %q", label)
-		}
+		r := mustFind(t, tt, label)
 		img := tt.Image()
 		for y := int(r.Y * scale); y < int((r.Y+r.H)*scale); y++ {
 			for x := int(r.X * scale); x < int((r.X+r.W)*scale); x++ {
@@ -115,17 +153,13 @@ func TestMenuTabs(t *testing.T) {
 
 	check("Pod", kit.LightPal.Accent)
 	check("节点", kit.LightPal.Mute)
-	if err := tt.Click("节点"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "节点")
 	if a.panel.tab != 1 {
 		t.Fatalf("点击后应切到节点页签，实际 %d", a.panel.tab)
 	}
 	tt.Advance(kit.PageMotion.Duration)
 	tt.Frame()
-	if !tt.HasText("集群节点") {
-		t.Errorf("节点页签应显示节点摘要，实际文本: %q", tt.Texts())
-	}
+	checkText(t, tt, "集群节点")
 	check("Pod", kit.LightPal.Mute)
 	check("节点", kit.LightPal.Accent)
 }
@@ -193,21 +227,13 @@ func TestSwitchCluster(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 1180, 760)
 
-	if !tt.HasText("prod-eu-01") {
-		t.Fatalf("应显示初始集群 prod-eu-01，实际: %q", tt.Texts())
-	}
+	requireText(t, tt, "prod-eu-01")
 
 	// 点击集群切换器（PopoverMenuButton）打开菜单，再点目标集群。
-	if err := tt.Click("prod-eu-01"); err != nil {
-		t.Fatalf("点击集群切换器失败: %v", err)
-	}
-	if err := tt.Click("staging-us-02"); err != nil {
-		t.Fatalf("点击集群项失败: %v (texts: %q)", err, tt.Texts())
-	}
+	mustClick(t, tt, "prod-eu-01")
+	mustClick(t, tt, "staging-us-02")
 
-	if !tt.HasText("staging-us-02") {
-		t.Errorf("切换后应显示 staging-us-02，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "staging-us-02")
 }
 
 // TestClusterURLAlignment 验证 URL 列在集群切换前后都对齐。
@@ -234,9 +260,7 @@ func TestClusterURLAlignment(t *testing.T) {
 	}
 
 	before := check()
-	if err := tt.Click(a.clusters[1].Server); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, a.clusters[1].Server)
 	if a.mgr.Context() != a.clusters[1].Name {
 		t.Fatalf("应切换到 %q，实际 %q", a.clusters[1].Name, a.mgr.Context())
 	}
@@ -247,8 +271,7 @@ func TestClusterURLAlignment(t *testing.T) {
 
 // TestPodDetail 验证进入 Pod 详情页后各信息模块与 tab 正常渲染。
 func TestPodDetail(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	if len(a.Pods) == 0 {
 		t.Fatal("mock 应返回 Pod 数据")
 	}
@@ -256,23 +279,11 @@ func TestPodDetail(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 1180, 760)
 	// 各卡片按排查优先级排：概况、资源 → 容器 → 状况 → 归属、调度、卷与配置。
-	for _, s := range []string{"概况", "资源", "容器", "Pod 状态条件", "所属控制器与元数据", "调度", "卷与配置", "重启次数", "服务质量等级（QoS）", "Burstable", "服务账号"} {
-		if !tt.HasText(s) {
-			t.Errorf("详情页应显示 %q，实际: %q", s, tt.Texts())
-		}
-	}
+	checkText(t, tt, "概况", "资源", "容器", "Pod 状态条件", "所属控制器与元数据", "调度", "卷与配置", "重启次数", "服务质量等级（QoS）", "Burstable", "服务账号")
 	// 归属：控制器和 app 标签。
-	for _, s := range []string{"ReplicaSet / api-gateway-7d9f8c5b6d", "api-gateway"} {
-		if !tt.HasText(s) {
-			t.Errorf("详情页应显示 %q，实际: %q", s, tt.Texts())
-		}
-	}
+	checkText(t, tt, "ReplicaSet / api-gateway-7d9f8c5b6d", "api-gateway")
 	// 容器的探针；卷的来源和挂载；环境变量引用的 Secret（只有名字，没有值）。
-	for _, s := range []string{"探针 · 存活 GET /healthz:8080 · 就绪 GET /ready:8080", "ConfigMap api-gateway-config", "app:/etc/app", "Secret api-gateway-creds"} {
-		if !tt.HasText(s) {
-			t.Errorf("详情页应显示 %q，实际: %q", s, tt.Texts())
-		}
-	}
+	checkText(t, tt, "探针 · 存活 GET /healthz:8080 · 就绪 GET /ready:8080", "ConfigMap api-gateway-config", "app:/etc/app", "Secret api-gateway-creds")
 	if tt.HasText("info") || tt.HasText("DB_PASSWORD") {
 		t.Errorf("详情页不该展示环境变量的名字或值，实际: %q", tt.Texts())
 	}
@@ -284,34 +295,25 @@ func TestPodDetail(t *testing.T) {
 		fmt.Sprintf("占上限 %d%%", int(float64(mem)/(512<<20)*100+.5)),
 		fmt.Sprintf("用量 %dm · 请求 100m · 上限 500m", cpu),
 	} {
-		if !tt.HasText(s) {
-			t.Errorf("资源卡片应显示 %q，实际: %q", s, tt.Texts())
-		}
+		checkText(t, tt, s)
 	}
-	// 演示用量要和上限对得上：内存超过上限的容器早就被杀了，占比也不该动辄飘红。
+	// 测试用量要和上限对得上：内存超过上限的容器早就被杀了，占比也不该动辄飘红。
 	for _, pod := range a.Pods {
 		u, ok := a.podUsage[pod.Namespace+"/"+pod.Name]
 		if ok && (int64(u.Cores*1000+.5) > domain.PodCPULimit(pod) || u.MemBytes > domain.PodMemLimit(pod)) {
-			t.Errorf("%s 的演示用量超出上限：%+v", pod.Name, u)
+			t.Errorf("%s 的测试用量超出上限：%+v", pod.Name, u)
 		}
 	}
-	if !tt.HasText("日志") || !tt.HasText("YAML") || !tt.HasText("事件") {
-		t.Errorf("详情页应显示日志/YAML/事件 tab，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "日志", "YAML", "事件")
 }
 
 // TestPodDetailCrashLoop 验证崩溃循环的 Pod：上次终止的原因和退出码摆出来，
 // 没在运行的 Pod 没有用量，如实写明。
 func TestPodDetailCrashLoop(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-2xq9d")
 	tt := ui.NewTester(a.view, 1180, 760)
-	for _, s := range []string{"上次终止 · Error · 退出码 1", "暂无用量数据", "请求 100m · 上限 500m"} {
-		if !tt.HasText(s) {
-			t.Errorf("崩溃循环的详情应显示 %q，实际: %q", s, tt.Texts())
-		}
-	}
+	checkText(t, tt, "上次终止 · Error · 退出码 1", "暂无用量数据", "请求 100m · 上限 500m")
 	if tt.HasText("占上限") {
 		t.Errorf("没有用量就不该有占比，实际: %q", tt.Texts())
 	}
@@ -319,23 +321,15 @@ func TestPodDetailCrashLoop(t *testing.T) {
 
 // TestPodDetailJob 验证跑批 Job 的详情：init 容器和重启策略这类模块级差异。
 func TestPodDetailJob(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/default/data-migrate-job-x7d2p")
 
 	tt := ui.NewTester(a.view, 1180, 760)
-	for _, s := range []string{"初始化容器", "wait-for-db", "Job / data-migrate-job", "Never", "Terminated · Completed"} {
-		if !tt.HasText(s) {
-			t.Errorf("Job 详情应显示 %q，实际: %q", s, tt.Texts())
-		}
-	}
+	checkText(t, tt, "初始化容器", "wait-for-db", "Job / data-migrate-job", "Never", "Terminated · Completed")
 	// 状态药丸贴住文字：容器行的定宽列默认会把子项拉宽到 170，文字靠左不居中。
 	// 「Terminated · Completed」全页唯一（页头药丸是 Completed），Find 拿到的
 	// 就是容器行药丸本身（tag 带 Label，先于它的文字注册）。
-	r, ok := tt.Find("Terminated · Completed")
-	if !ok {
-		t.Fatal("找不到容器状态药丸")
-	}
+	r := mustFind(t, tt, "Terminated · Completed")
 	if r.W >= 160 {
 		t.Errorf("状态药丸应贴住文字（约 139），却被拉宽到 %.0f", r.W)
 	}
@@ -346,8 +340,7 @@ func TestPodDetailJob(t *testing.T) {
 // 长节点名是单行无空格的串：MaxLines 的最低宽度是其中最长单词，
 // 会把整行顶出格子；SingleLine 才能缩到省略号。
 func TestPodDetailLongTextFits(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	const longNode = "k8s-node-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.internal"
 	const longToken = "api123456789012345678901234567890123456789012345678901234567890"
 	for i := range a.Pods {
@@ -365,10 +358,7 @@ func TestPodDetailLongTextFits(t *testing.T) {
 	tt := ui.NewTester(a.view, w, 760)
 
 	// 概况：节点名格子不得越过右侧「就绪」格子的左边缘。
-	node, ok := tt.Find(longNode)
-	if !ok {
-		t.Fatal("详情页应显示节点名")
-	}
+	node := mustFind(t, tt, longNode)
 	if next, ok := tt.Find("就绪"); ok && node.X+node.W > next.X {
 		t.Errorf("长节点名应省略在格子里，实际右缘 %.0f 越过了就绪格左缘 %.0f", node.X+node.W, next.X)
 	}
@@ -376,10 +366,7 @@ func TestPodDetailLongTextFits(t *testing.T) {
 	// 归属：控制器行与标签芯片都不得越过页面内容右缘（窗口宽减 20pt 页边距）。
 	for _, s := range []string{"ReplicaSet / " + longToken, longToken} {
 		// 标签芯片的键与值是同一个 63 字符串，Find 返回第一个命中的文本框即可。
-		r, ok := tt.Find(s)
-		if !ok {
-			t.Fatalf("详情页应显示 %q", s)
-		}
+		r := mustFind(t, tt, s)
 		if r.X+r.W > w-20 {
 			t.Errorf("%q 右缘 %.0f 超出页面右缘 %d", s, r.X+r.W, w-20)
 		}
@@ -388,26 +375,17 @@ func TestPodDetailLongTextFits(t *testing.T) {
 
 // TestDetailTabSwitch 验证详情页顶部页签：默认概览，点击切换下方内容面板。
 func TestDetailTabSwitch(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-2xq9d")
 	tt := ui.NewTester(a.view, 1180, 760)
 
 	// 默认概览：信息模块都在。
-	for _, s := range []string{"概况", "容器", "Pod 状态条件", "所属控制器与元数据", "调度"} {
-		if !tt.HasText(s) {
-			t.Fatalf("概览页签应显示 %q，实际: %q", s, tt.Texts())
-		}
-	}
-	if err := tt.Click("日志"); err != nil {
-		t.Fatal(err)
-	}
+	requireText(t, tt, "概况", "容器", "Pod 状态条件", "所属控制器与元数据", "调度")
+	mustClick(t, tt, "日志")
 	if a.detailTab != 2 || !tt.HasText("搜索日志") {
 		t.Fatalf("点击日志应切到日志面板，实际页签 %d，文本 %q", a.detailTab, tt.Texts())
 	}
-	if err := tt.Click("事件"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "事件")
 	if a.detailTab != 3 {
 		t.Fatalf("点击事件应切到事件面板，实际页签 %d", a.detailTab)
 	}
@@ -429,9 +407,7 @@ func TestThemeToggle(t *testing.T) {
 	}
 
 	// 默认深色：点「切换到浅色」。
-	if err := tt.Click("切换到浅色"); err != nil {
-		t.Fatalf("点击切换到浅色失败: %v", err)
-	}
+	mustClick(t, tt, "切换到浅色")
 	if a.darkOverride == nil || *a.darkOverride {
 		t.Errorf("点击后应覆盖为浅色，got %v", a.darkOverride)
 	}
@@ -446,9 +422,7 @@ func TestThemeToggle(t *testing.T) {
 	}
 
 	// 再点「切换到深色」。
-	if err := tt.Click("切换到深色"); err != nil {
-		t.Fatalf("点击切换到深色失败: %v", err)
-	}
+	mustClick(t, tt, "切换到深色")
 	if a.darkOverride == nil || !*a.darkOverride {
 		t.Errorf("再次点击后应覆盖为深色，got %v", a.darkOverride)
 	}
@@ -466,10 +440,7 @@ func TestSettingsAppearanceSelection(t *testing.T) {
 		t.Helper()
 		img := tt.Image()
 		for _, choice := range choices {
-			r, ok := tt.Find(choice)
-			if !ok {
-				t.Fatalf("找不到外观选项 %q", choice)
-			}
+			r := mustFind(t, tt, choice)
 			want := p.Paper2
 			if choice == selected {
 				want = p.Active
@@ -485,9 +456,7 @@ func TestSettingsAppearanceSelection(t *testing.T) {
 		label string
 		pal   *kit.Palette
 	}{{"浅色", &kit.LightPal}, {"深色", &kit.DarkPal}, {"跟随系统", &kit.LightPal}} {
-		if err := tt.Click(selection.label); err != nil {
-			t.Fatal(err)
-		}
+		mustClick(t, tt, selection.label)
 		tt.Advance(kit.ThemeMotion.Duration)
 		tt.Frame()
 		check(selection.label, selection.pal)
@@ -599,8 +568,7 @@ func TestYAMLTree(t *testing.T) {
 // TestYAMLFold 验证详情页 YAML 的折叠：点箭头收起内容块并提示行数，再点展开；
 // 叶子行和带箭头的行正文左对齐；搜索时不理会折叠；键盘能在箭头之间移动并切换。
 func TestYAMLFold(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	pod := a.Pods[0]
 	y := "metadata:\n  name: web\n  labels:\n    app: web\nspec:\n  containers:\n  - name: app\n    image: nginx:1.25\n    ports:\n    - containerPort: 80\n  nodeSelector:\n    disk: ssd\nstatus:\n  phase: Running\n"
 	a.yamlCache = podDetailCache{key: pod.Namespace + "/" + pod.Name, text: y}
@@ -609,10 +577,7 @@ func TestYAMLFold(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 
 	// 叶子行没有箭头，但正文和带箭头的行左对齐。
-	leaf, ok := tt.Find("  name: web")
-	if !ok {
-		t.Fatalf("应显示完整 YAML，实际: %q", tt.Texts())
-	}
+	leaf := mustFind(t, tt, "  name: web")
 	branch, _ := tt.Find("  labels:")
 	if leaf.X != branch.X {
 		t.Errorf("正文应左对齐，叶子行 x=%v，带箭头的行 x=%v", leaf.X, branch.X)
@@ -620,10 +585,7 @@ func TestYAMLFold(t *testing.T) {
 
 	statusY := func() float32 {
 		t.Helper()
-		r, ok := tt.Find("  phase: Running")
-		if !ok {
-			t.Fatal("折叠过程中应始终显示后续状态行")
-		}
+		r := mustFind(t, tt, "  phase: Running")
 		return r.Y
 	}
 	// 检查整个过渡，包括胶囊出现和消失的首尾帧。
@@ -648,12 +610,9 @@ func TestYAMLFold(t *testing.T) {
 		return middle
 	}
 	expanded := statusY()
-	if err := tt.Click("spec:"); err != nil {
-		t.Fatalf("点 spec 的折叠箭头: %v", err)
-	}
+	mustClick(t, tt, "spec:")
 	closing := checkMotion(expanded, -1)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	collapsed := statusY()
 	if !(collapsed < closing && closing < expanded) {
 		t.Fatalf("收起时状态行应逐渐上移，位置为 %v → %v → %v", expanded, closing, collapsed)
@@ -661,9 +620,7 @@ func TestYAMLFold(t *testing.T) {
 	if tt.HasText("containers") || tt.HasText("image: nginx:1.25") {
 		t.Errorf("收起 spec 后它的内容应隐藏，实际: %q", tt.Texts())
 	}
-	if !tt.HasText("⋯ 7 行") || !tt.HasText("phase: Running") {
-		t.Errorf("收起后应提示隐藏的行数，其余部分照常显示，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "⋯ 7 行", "phase: Running")
 
 	// 搜索结果是片段：即使节点收起着，命中行也要能看到。
 	tt.Key(ui.Cmd, ui.KeyF)
@@ -676,16 +633,11 @@ func TestYAMLFold(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !tt.HasText("⋯ 7 行") {
-		t.Errorf("关闭查找后应回到收起的状态，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "⋯ 7 行")
 
-	if err := tt.Click("spec:"); err != nil {
-		t.Fatalf("再点一次展开: %v", err)
-	}
+	mustClick(t, tt, "spec:")
 	opening := checkMotion(collapsed, 1)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	if !(collapsed < opening && opening < expanded) || statusY() != expanded {
 		t.Fatalf("展开时状态行应逐渐回到原位，位置为 %v → %v → %v", collapsed, opening, statusY())
 	}
@@ -694,17 +646,13 @@ func TestYAMLFold(t *testing.T) {
 	}
 
 	// 键盘：点过的箭头拿到焦点，上下键在箭头之间移动，回车和左右键切换。
-	if err := tt.Click("metadata:"); err != nil {
-		t.Fatalf("点 metadata 的折叠箭头: %v", err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
+	mustClick(t, tt, "metadata:")
+	settleView(tt)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
 	tt.Key(0, ui.KeyUp)
 	tt.Key(0, ui.KeyRight)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	if tt.HasText("⋯ 3 行") || !tt.HasText("⋯ 7 行") || !tt.HasText("  labels:") {
 		t.Errorf("上下键应移到相邻的箭头：metadata 展开、spec 收起，实际: %q", tt.Texts())
 	}
@@ -731,14 +679,11 @@ func TestFilterYAML(t *testing.T) {
 
 // TestYAMLSearch 验证详情页 YAML 面板：⌘F 打开右上角查找框，Esc 关闭并恢复全文。
 func TestYAMLSearch(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-2xq9d")
 	a.detailTab = 1
 	tt := ui.NewTester(a.view, 1180, 760)
-	if !tt.HasText("livenessProbe") {
-		t.Fatalf("默认应显示完整 YAML，实际: %q", tt.Texts())
-	}
+	requireText(t, tt, "livenessProbe")
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
 	if !a.yamlFindOpen {
@@ -767,9 +712,7 @@ func TestYAMLSearch(t *testing.T) {
 	if a.router.Path() != path {
 		t.Errorf("查找框打开时 Esc 不应收起详情，实际路径 %q", a.router.Path())
 	}
-	if !tt.HasText("livenessProbe") {
-		t.Errorf("关闭查找框应恢复完整 YAML，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "livenessProbe")
 }
 
 // TestHighlightSpans 验证日志关键词高亮：命中段着色加粗，其余保持原色。
@@ -794,18 +737,10 @@ func TestAttentionCard(t *testing.T) {
 	a.ensurePods(nil)
 
 	// mock 里有 CrashLoopBackOff 的 Pod 和一个 NotReady 节点。
-	if !tt.HasText("需要关注") {
-		t.Fatalf("概览应显示「需要关注」，实际: %q", tt.Texts())
-	}
-	if err := tt.Click("查看警告"); err != nil {
-		t.Fatalf("打开警告列表失败: %v", err)
-	}
-	if !tt.HasText("CrashLoopBackOff") {
-		t.Errorf("应显示 CrashLoopBackOff 状态，实际: %q", tt.Texts())
-	}
-	if !tt.HasText("NotReady") {
-		t.Errorf("应显示 NotReady 节点，实际: %q", tt.Texts())
-	}
+	requireText(t, tt, "需要关注")
+	mustClick(t, tt, "查看警告")
+	checkText(t, tt, "CrashLoopBackOff")
+	checkText(t, tt, "NotReady")
 }
 
 // TestPodListColumns 验证 Pod 列表展示真实状态（等待原因）、就绪数与节点列。
@@ -816,16 +751,10 @@ func TestPodListColumns(t *testing.T) {
 	a.router = ui.NewRouter("/pods")
 
 	tt.Frame()
-	if !tt.HasText("CrashLoopBackOff") {
-		t.Errorf("状态列应显示等待原因 CrashLoopBackOff，实际: %q", tt.Texts())
-	}
-	if !tt.HasText("node-02") {
-		t.Errorf("应显示节点列，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "CrashLoopBackOff")
+	checkText(t, tt, "node-02")
 	// 就绪列 1/1 / 0/1。
-	if !tt.HasText("1/1") || !tt.HasText("0/1") {
-		t.Errorf("应显示就绪容器计数，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "1/1", "0/1")
 
 	// 表头与文字、数字都按列左对齐。
 	head, _ := tt.Find("名称")
@@ -843,8 +772,7 @@ func TestPodListColumns(t *testing.T) {
 // TestPodLongColumns 验证超长名称、命名空间和节点名不会把后面的列挤偏。
 func TestPodLongColumns(t *testing.T) {
 	for _, width := range []int{900, 1440, 1720} {
-		a := newApp()
-		a.ensurePods(nil)
+		a := newLoadedApp()
 		a.router = ui.NewRouter("/pods")
 		pod := &a.Pods[0]
 		pod.Name = strings.Repeat("workflow-stage.", 12) + "main"
@@ -1012,9 +940,7 @@ func TestNodeRolesDuringNavigation(t *testing.T) {
 	a.openPage("/nodes")
 	for frame := 0; frame <= 24; frame++ {
 		tt.Frame()
-		if !tt.HasText("control-plane,etcd,worker") {
-			t.Fatalf("切换到节点页第 %d 帧角色顺序异常：%v", frame, tt.Texts())
-		}
+		requireText(t, tt, "control-plane,etcd,worker")
 		tt.Advance(16 * time.Millisecond)
 	}
 }
@@ -1027,11 +953,7 @@ func TestNodeListColumns(t *testing.T) {
 	a.router = ui.NewRouter("/nodes")
 
 	tt.Frame()
-	for _, want := range []string{"v1.31.2", "control-plane", "worker", "10.0.1.4", "32Gi", "NotReady"} {
-		if !tt.HasText(want) {
-			t.Errorf("节点页应显示 %q，实际: %q", want, tt.Texts())
-		}
-	}
+	checkText(t, tt, "v1.31.2", "control-plane", "worker", "10.0.1.4", "32Gi", "NotReady")
 }
 
 // TestNamespacePage 验证命名空间页：状态、Pod 计数与「查看 Pod」跳转。
@@ -1042,15 +964,11 @@ func TestNamespacePage(t *testing.T) {
 	a.router = ui.NewRouter("/namespaces")
 
 	tt.Frame()
-	if !tt.HasText("Active") || !tt.HasText("Terminating") {
-		t.Errorf("命名空间页应显示状态，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "Active", "Terminating")
 
 	// 点击行的「查看 Pod」→ 按该命名空间过滤并跳到 Pod 列表
 	//（多个同名按钮时命中第一行，即 default）。
-	if err := tt.Click("查看 Pod"); err != nil {
-		t.Fatalf("点击「查看 Pod」失败: %v", err)
-	}
+	mustClick(t, tt, "查看 Pod")
 	if a.namespace != "default" {
 		t.Errorf("点击后应设置命名空间过滤为 default，实际 %q", a.namespace)
 	}
@@ -1061,8 +979,7 @@ func TestNamespacePage(t *testing.T) {
 
 // TestLogFilter 验证日志面板的搜索与仅警告/错误过滤。
 func TestLogFilter(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	crash := "api-gateway-7d9f8c5b6d-2xq9d"
 	a.router = ui.NewRouter("/pod/default/" + crash)
 	a.detailTab = 2
@@ -1070,9 +987,7 @@ func TestLogFilter(t *testing.T) {
 	// 关键词过滤：只留含 FATAL 的行。
 	a.logSearch = "FATAL"
 	tt := ui.NewTester(a.view, 1180, 760)
-	if !tt.HasText("FATAL") {
-		t.Errorf("应显示 FATAL 行，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "FATAL")
 	if tt.HasText("connection refused") {
 		t.Errorf("不含 FATAL 的行应被过滤，实际: %q", tt.Texts())
 	}
@@ -1082,9 +997,7 @@ func TestLogFilter(t *testing.T) {
 	a.logSearch = ""
 	a.logLevel = 1
 	tt.Frame()
-	if !tt.HasText("ERROR") || !tt.HasText("WARN") {
-		t.Errorf("应保留 WARN/ERROR 行，实际: %q", tt.Texts())
-	}
+	checkText(t, tt, "ERROR", "WARN")
 	if tt.HasText("starting gateway server") {
 		t.Errorf("INFO 行应被过滤，实际: %q", tt.Texts())
 	}
@@ -1092,22 +1005,17 @@ func TestLogFilter(t *testing.T) {
 
 // TestSortPods 验证点表头的「重启」：先从多到少，再点一次反过来。
 func TestSortPods(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	tt := ui.NewTester(a.view, 1180, 760)
 	a.router = ui.NewRouter("/pods")
 	tt.Frame()
 
-	if err := tt.Click("重启"); err != nil {
-		t.Fatalf("点击「重启」表头失败: %v", err)
-	}
+	mustClick(t, tt, "重启")
 	pods := a.sortedPods()
 	if len(pods) < 2 || domain.PodRestarts(*pods[0]) < domain.PodRestarts(*pods[len(pods)-1]) {
 		t.Fatalf("第一次点应按重启从多到少，实际 %v", restartsOf(pods))
 	}
-	if err := tt.Click("重启 ↓"); err != nil {
-		t.Fatalf("再次点击「重启」表头失败: %v", err)
-	}
+	mustClick(t, tt, "重启 ↓")
 	pods = a.sortedPods()
 	if domain.PodRestarts(*pods[0]) > domain.PodRestarts(*pods[len(pods)-1]) {
 		t.Fatalf("第二次点应反过来，实际 %v", restartsOf(pods))
@@ -1116,22 +1024,17 @@ func TestSortPods(t *testing.T) {
 
 // TestSortPodsByAge 验证点「创建」表头：默认最新在前，再点一次反过来。
 func TestSortPodsByAge(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	tt := ui.NewTester(a.view, 1180, 760)
 	a.router = ui.NewRouter("/pods")
 	tt.Frame()
 
-	if err := tt.Click("创建"); err != nil {
-		t.Fatalf("点击「创建」表头失败: %v", err)
-	}
+	mustClick(t, tt, "创建")
 	pods := a.sortedPods()
 	if len(pods) < 2 || pods[0].CreationTimestamp.Time.Before(pods[len(pods)-1].CreationTimestamp.Time) {
 		t.Fatalf("第一次点应最新在前，实际 %v", createdOf(pods))
 	}
-	if err := tt.Click("创建 ↓"); err != nil {
-		t.Fatalf("再次点击「创建」表头失败: %v", err)
-	}
+	mustClick(t, tt, "创建 ↓")
 	pods = a.sortedPods()
 	if pods[0].CreationTimestamp.Time.After(pods[len(pods)-1].CreationTimestamp.Time) {
 		t.Fatalf("第二次点应反过来，实际 %v", createdOf(pods))
@@ -1140,17 +1043,13 @@ func TestSortPodsByAge(t *testing.T) {
 
 // TestSortKeepsScroll 验证重排序后列表停在原滚动位置附近，而不是跟着原来顶部那个 Pod 滚走。
 func TestSortKeepsScroll(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	tt := ui.NewTester(a.view, 1180, 420)
 	a.router = ui.NewRouter("/pods")
 	tt.Frame()
 
 	// 窗口压矮让列表可滚动，往下滚两行。
-	rect, ok := tt.Find("名称")
-	if !ok {
-		t.Fatalf("找不到表头")
-	}
+	rect := mustFind(t, tt, "名称")
 	tt.Scroll(rect.X+50, rect.Y+100, 0, 92)
 	tt.Frame()
 	first, _ := a.podState.Visible()
@@ -1159,9 +1058,7 @@ func TestSortKeepsScroll(t *testing.T) {
 	}
 
 	// 点「创建」倒序：原来顶部那个 Pod 被排到最后，列表应留在原处。
-	if err := tt.Click("创建"); err != nil {
-		t.Fatalf("点击「创建」表头失败: %v", err)
-	}
+	mustClick(t, tt, "创建")
 	tt.Frame()
 	after, _ := a.podState.Visible()
 	if after > first+1 || after < first-1 {
@@ -1169,17 +1066,14 @@ func TestSortKeepsScroll(t *testing.T) {
 	}
 }
 
-// TestPodUsageColumns 验证 Pod 列表的 CPU/内存列：演示数据渲染出格式化用量，
+// TestPodUsageColumns 验证 Pod 列表的 CPU/内存列：测试数据渲染出格式化用量，
 // 清空后退回 —，点「CPU」表头按用量从大到小排。
 func TestPodUsageColumns(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	tt := ui.NewTester(a.view, 1180, 760)
 	a.router = ui.NewRouter("/pods")
 	tt.Frame()
-	if !tt.HasText("CPU") || !tt.HasText("内存") {
-		t.Fatalf("应有 CPU/内存列，实际: %q", tt.Texts())
-	}
+	requireText(t, tt, "CPU", "内存")
 	count := func(s string) int {
 		n := 0
 		for _, text := range tt.Texts() {
@@ -1197,7 +1091,7 @@ func TestPodUsageColumns(t *testing.T) {
 		}
 	}
 	if cpu == "" {
-		t.Fatal("演示模式应生成 Pod 用量")
+		t.Fatal("测试应提供 Pod 用量")
 	}
 	if count(cpu) < 1 || count(mem) < 1 {
 		t.Errorf("列表应显示用量 %s / %s，实际: %q", cpu, mem, tt.Texts())
@@ -1208,20 +1102,19 @@ func TestPodUsageColumns(t *testing.T) {
 		t.Errorf("CPU 列应左对齐：%.1f vs %.1f", head.X, val.X)
 	}
 	// 没采到指标时退回 —，不再显示旧值。
+	usage := a.podUsage
 	a.podUsage = nil
 	tt.Frame()
 	if count(cpu) != 0 || count(mem) != 0 {
 		t.Errorf("清空用量后不应显示旧值，实际: %q", tt.Texts())
 	}
 	// 点「CPU」表头：用量从大到小，没采到的排最后。
-	a.podUsage = domain.DemoPodUsage(a.Pods)
+	a.podUsage = usage
 	tt.Frame()
-	if err := tt.Click("CPU"); err != nil {
-		t.Fatalf("点击「CPU」表头失败: %v", err)
-	}
+	mustClick(t, tt, "CPU")
 	pods := a.sortedPods()
 	if len(pods) < 2 {
-		t.Fatal("演示数据不足")
+		t.Fatal("测试数据不足")
 	}
 	if first, last := a.podUsageOf(pods[0]), a.podUsageOf(pods[len(pods)-1]); first.Cores < last.Cores {
 		t.Errorf("点 CPU 后应从大到小排，实际首行 %.3f 末行 %.3f", first.Cores, last.Cores)
@@ -1254,21 +1147,16 @@ func TestUsageText(t *testing.T) {
 // （CrashLoopBackOff 的 Pod 阶段也是 Pending），Completed 只剩跑完的 Job 且不算异常，
 // 选回「全部状态」就都回来。
 func TestPodStatusFilter(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	tt := ui.NewTester(a.view, 1180, 760)
 	a.router = ui.NewRouter("/pods")
 	tt.Frame()
 
 	// 打开状态下拉：选项都在里面。
-	if err := tt.Click("筛选状态"); err != nil {
-		t.Fatalf("点击状态下拉失败: %v", err)
-	}
+	mustClick(t, tt, "筛选状态")
 	tt.Frame()
 	for _, st := range domain.PodStatusOptions {
-		if !tt.HasText(st) {
-			t.Errorf("下拉里应有状态 %q，实际: %q", st, tt.Texts())
-		}
+		checkText(t, tt, st)
 	}
 
 	// 高亮在「全部状态」上，下方向键移到第一个阶段，回车选中。
@@ -1294,9 +1182,7 @@ func TestPodStatusFilter(t *testing.T) {
 			t.Errorf("阶段为 %q 的 Pod 不该出现在筛选 %q 的结果里", p.Status.Phase, want)
 		}
 	}
-	if !tt.HasText("CrashLoopBackOff") {
-		t.Errorf("筛选 %q 后应还看得到 CrashLoopBackOff 的 Pod，实际: %q", want, tt.Texts())
-	}
+	checkText(t, tt, "CrashLoopBackOff")
 	for _, st := range domain.PodStatusOptions[1:] {
 		if tt.HasText(st) {
 			t.Errorf("筛选 %q 后页面上不该再出现状态 %q", want, st)
@@ -1304,9 +1190,7 @@ func TestPodStatusFilter(t *testing.T) {
 	}
 
 	// 选「Completed」：跑完的 Job 是一个能筛的状态，但不算需要关注。
-	if err := tt.Click("筛选状态"); err != nil {
-		t.Fatalf("再次点击状态下拉失败: %v", err)
-	}
+	mustClick(t, tt, "筛选状态")
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
@@ -1328,9 +1212,7 @@ func TestPodStatusFilter(t *testing.T) {
 	}
 
 	// 选回「全部状态」。
-	if err := tt.Click("筛选状态"); err != nil {
-		t.Fatalf("第三次点击状态下拉失败: %v", err)
-	}
+	mustClick(t, tt, "筛选状态")
 	tt.Key(0, ui.KeyUp)
 	tt.Key(0, ui.KeyUp)
 	tt.Key(0, ui.KeyUp)
@@ -1344,8 +1226,7 @@ func TestPodStatusFilter(t *testing.T) {
 // TestDetailTabsStable 验证切换详情页页签时顶部页签位置稳定，以及日志筛选栏的对齐。
 func TestDetailTabsStable(t *testing.T) {
 	// Pending 的 Pod：事件页签是「该 Pod 暂无事件」的空面板，最容易暴露错位。
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/web/web-frontend-5k1qx-77b2m")
 
 	tt := ui.NewTester(a.view, 1180, 760)
@@ -1358,10 +1239,7 @@ func TestDetailTabsStable(t *testing.T) {
 	}
 	before := map[string]ui.Rect{}
 	for _, l := range []string{"概览", "YAML", "日志", "事件"} {
-		r, ok := tt.Find(l)
-		if !ok {
-			t.Fatalf("找不到页签 %q", l)
-		}
+		r := mustFind(t, tt, l)
 		before[l] = r
 	}
 
@@ -1369,9 +1247,7 @@ func TestDetailTabsStable(t *testing.T) {
 	tt.Frame()
 	a.detailTab = 3
 	tt.Frame()
-	if !tt.HasText("该 Pod 暂无事件") {
-		t.Fatalf("该 Pod 没有事件，应显示空面板，实际: %q", tt.Texts())
-	}
+	requireText(t, tt, "该 Pod 暂无事件")
 
 	for l, r := range before {
 		got, ok := tt.Find(l)
@@ -1383,8 +1259,7 @@ func TestDetailTabsStable(t *testing.T) {
 
 // TestDetailTabSwitchCardStable 验证切换页签时内容卡片不动：滑动动画只作用于卡片内的内容层。
 func TestDetailTabSwitchCardStable(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-2xq9d")
 	tt := ui.NewTester(a.view, 1180, 760)
 	tt.SetDark(true)
@@ -1448,28 +1323,18 @@ func TestWorkspaceSearch(t *testing.T) {
 // TestOverviewFilters 验证概览筛选与卡片跳转沿用同一个命名空间。
 func TestOverviewFilters(t *testing.T) {
 	a := newApp()
+	now := time.Now()
+	a.samples = []service.UsageSample{{At: now.Add(-time.Minute), CPU: .5}, {At: now, CPU: .4}}
 	tt := ui.NewTester(a.view, 1440, 900)
-	if err := tt.Click("指标时间范围"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("最近 15 分钟"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "指标时间范围")
+	mustClick(t, tt, "最近 15 分钟")
 	if !tt.HasText("15 分钟前") {
 		t.Fatal("时间范围改变后应更新图表横轴")
 	}
-	if err := tt.Click("概览命名空间"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("orders"); err != nil {
-		t.Fatal(err)
-	}
-	if !tt.HasText("2 个 Pod") {
-		t.Errorf("概览应只统计 orders 的 Pod，实际文本 %q", tt.Texts())
-	}
-	if err := tt.Click("查看部署"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "概览命名空间")
+	mustClick(t, tt, "orders")
+	checkText(t, tt, "2 个 Pod")
+	mustClick(t, tt, "查看部署")
 	if !tt.HasText("orders-worker") || tt.HasText("api-gateway") {
 		t.Errorf("部署页应只显示 orders 的部署，实际文本 %q", tt.Texts())
 	}
@@ -1521,28 +1386,22 @@ func TestPushSample(t *testing.T) {
 func TestUtilizationPartialSamples(t *testing.T) {
 	// 采样未满一轮（n < span）时曲线按 span 锚定，渲染不能越界。
 	a := newApp()
-	a.samples = a.samples[:5]
-	tt := ui.NewTester(a.view, 1180, 760)
-	if !tt.HasText("资源利用率") {
-		t.Fatalf("利用率卡片应正常渲染，实际: %q", tt.Texts())
+	now := time.Now()
+	for i := range 5 {
+		a.pushSample(service.UsageSample{At: now.Add(time.Duration(i-4) * time.Minute), CPU: .2, Mem: .4})
 	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	requireText(t, tt, "资源利用率")
 }
 
 // TestLogLevelSegHeight 验证日志级别分段按钮撑满轨道，与旁边的搜索框同高。
 func TestLogLevelSegHeight(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-2xq9d")
 	a.detailTab = 2
 	tt := ui.NewTester(a.view, 1180, 760)
-	search, ok := tt.Find("搜索日志")
-	if !ok {
-		t.Fatalf("找不到日志搜索框")
-	}
-	segRect, ok := tt.Find("仅警告/错误")
-	if !ok {
-		t.Fatalf("找不到日志级别分段按钮")
-	}
+	search := mustFind(t, tt, "搜索日志")
+	segRect := mustFind(t, tt, "仅警告/错误")
 	// 轨道 34pt、上下各 2pt 内边距：分段应撑满 30pt，而不是只有文字高度。
 	if want := search.H - 4; segRect.H != want {
 		t.Fatalf("分段按钮高度应撑满轨道 %.0f，实际 %.0f", want, segRect.H)
@@ -1553,16 +1412,13 @@ func TestOverviewEntrance(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 1440, 900)
 	initial := "0 / 0"
-	if !tt.HasText(initial) {
-		t.Fatal(tt.Texts())
-	}
+	requireText(t, tt, initial)
 	tt.Advance(180 * time.Millisecond)
 	tt.Frame()
 	if tt.HasText(initial) {
 		t.Fatal("指标未开始增长")
 	}
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	ready := 0
 	for _, node := range a.Nodes {
 		if domain.NodeReady(node) {
@@ -1570,9 +1426,7 @@ func TestOverviewEntrance(t *testing.T) {
 		}
 	}
 	final := fmt.Sprintf("%d / %d", ready, len(a.Nodes))
-	if !tt.HasText(final) {
-		t.Fatal(tt.Texts())
-	}
+	requireText(t, tt, final)
 	a.setDark(true)
 	tt.Frame()
 	if !tt.HasText(final) {
@@ -1580,13 +1434,10 @@ func TestOverviewEntrance(t *testing.T) {
 	}
 	a.openPage("/pods")
 	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	a.openPage("/overview")
 	tt.Frame()
-	if !tt.HasText(initial) {
-		t.Fatal("重新进入概览未重播", tt.Texts())
-	}
+	requireText(t, tt, initial)
 }
 
 // TestPodDetailCards 验证详情页的卡片布局：宽窗口下同一行的卡片并排、等高，
@@ -1595,8 +1446,7 @@ func TestPodDetailCards(t *testing.T) {
 	// 返回 tester 和两张卡片里各自第一个内容行的位置（「概况」里的 Pod IP、「资源」里的内存；
 	// 卡片标题「资源」和侧栏分组名重名，Find 只取第一个）。
 	render := func(width int) (*ui.Tester, ui.Rect, ui.Rect) {
-		a := newApp()
-		a.ensurePods(nil)
+		a := newLoadedApp()
 		a.router = ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-4xh2q")
 		tt := ui.NewTester(a.view, width, 900)
 		tt.SetDark(false)
@@ -1769,10 +1619,7 @@ func TestUIRefinements(t *testing.T) {
 	if !tt.HasText("工作区") {
 		t.Fatal("默认侧边栏应展开显示分组标题")
 	}
-	expandedBadge, ok := tt.Find("集群徽标")
-	if !ok {
-		t.Fatal("展开态找不到集群徽标")
-	}
+	expandedBadge := mustFind(t, tt, "集群徽标")
 	// 折叠/展开现在是宽度过渡动画，等动画走完再断言最终状态。
 	tt.Key(ui.Cmd, ui.KeyBackslash)
 	tt.Advance(400 * time.Millisecond)
@@ -1781,10 +1628,7 @@ func TestUIRefinements(t *testing.T) {
 		t.Fatal("⌘\\ 后侧边栏应收起隐藏分组标题")
 	}
 	// 两态共用同一棵树，徽标在收起态同样可寻：直接比较徽标本体，位置尺寸必须完全一致。
-	collapsedBadge, ok := tt.Find("集群徽标")
-	if !ok {
-		t.Fatal("收起态找不到集群徽标")
-	}
+	collapsedBadge := mustFind(t, tt, "集群徽标")
 	if expandedBadge != collapsedBadge {
 		t.Errorf("侧边栏展开/收起时左上角徽标不应改变位置或尺寸：展开 %+v vs 收起 %+v", expandedBadge, collapsedBadge)
 	}
@@ -1797,7 +1641,7 @@ func TestUIRefinements(t *testing.T) {
 
 	// 4. 概览最近事件点击直接跳转对应 Pod 详情。
 	if err := tt.Click("Unhealthy api-gateway-7d9f8c5b6d-2xq9d"); err != nil {
-		// 演示数据 Reason 为空时标题用 Message
+		// 测试数据 Reason 为空时标题用 Message
 		if err2 := tt.Click("Unhealthy: restarting (CrashLoopBackOff) api-gateway-7d9f8c5b6d-2xq9d"); err2 != nil {
 			t.Fatalf("点击最近事件失败: %v / %v", err, err2)
 		}
@@ -1807,8 +1651,7 @@ func TestUIRefinements(t *testing.T) {
 	}
 
 	// 5. 详情页页头标题、卡片内容左边缘统一对齐 20pt 基准线（侧栏 205 + 20 = 225）。
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	title, ok1 := tt.Find("Pod · default")
 	factsTitle, ok2 := tt.Find("概况")
 	if !ok1 || !ok2 {
@@ -1825,9 +1668,7 @@ func TestUIRefinements(t *testing.T) {
 	// 6. 日志正序/倒序切换与无时间戳自适应。
 	a.detailTab = 2
 	tt.Frame()
-	if err := tt.Click("最新在前"); err != nil {
-		t.Fatalf("点击日志排序切换失败: %v", err)
-	}
+	mustClick(t, tt, "最新在前")
 	if !a.logChronological || !tt.HasText("最早在前") {
 		t.Fatal("点击后应切换为最早在前")
 	}
@@ -1863,8 +1704,7 @@ func TestUIRefinements(t *testing.T) {
 // TestYAMLManagedFieldsAndFoldAll 验证 managedFields 默认收起、点击胶囊展开，
 // 以及工具栏「全部收起 / 全部展开」。
 func TestYAMLManagedFieldsAndFoldAll(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	pod := a.Pods[0]
 	y := "metadata:\n  name: coredns\n  managedFields:\n  - manager: kube-apiserver\n    operation: Update\n    fieldsV1:\n      f:spec: {}\nspec:\n  containers:\n  - name: coredns\n    image: registry.k8s.io/coredns:v1.11\n"
 	a.yamlCache = podDetailCache{key: pod.Namespace + "/" + pod.Name, text: y}
@@ -1876,49 +1716,30 @@ func TestYAMLManagedFieldsAndFoldAll(t *testing.T) {
 	if tt.HasText("manager: kube-apiserver") {
 		t.Fatalf("managedFields 默认应处于收起状态，实际: %q", tt.Texts())
 	}
-	if !tt.HasText("⋯ 4 行") {
-		t.Fatalf("managedFields 收起后应显示折叠胶囊，实际: %q", tt.Texts())
-	}
+	requireText(t, tt, "⋯ 4 行")
 	// 点击折叠胶囊直接展开。
-	if err := tt.Click("⋯ 4 行"); err != nil {
-		t.Fatalf("点击折叠胶囊失败: %v", err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !tt.HasText("manager: kube-apiserver") {
-		t.Fatalf("点击折叠胶囊后应展开 managedFields，实际: %q", tt.Texts())
-	}
+	mustClick(t, tt, "⋯ 4 行")
+	settleView(tt)
+	requireText(t, tt, "manager: kube-apiserver")
 
 	// 工具栏全部收起 → 再全部展开。
-	if err := tt.Click("全部收起"); err != nil {
-		t.Fatalf("点击全部收起失败: %v", err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
+	mustClick(t, tt, "全部收起")
+	settleView(tt)
 	if tt.HasText("name: coredns") || tt.HasText("containers:") || !tt.HasText("全部展开") {
 		t.Fatalf("全部收起后应隐藏顶层块内部并切换为全部展开，实际: %q", tt.Texts())
 	}
-	if err := tt.Click("全部展开"); err != nil {
-		t.Fatalf("点击全部展开失败: %v", err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !tt.HasText("name: coredns") || !tt.HasText("containers:") || !tt.HasText("全部收起") {
-		t.Fatalf("全部展开后应恢复内容，实际: %q", tt.Texts())
-	}
+	mustClick(t, tt, "全部展开")
+	settleView(tt)
+	requireText(t, tt, "name: coredns", "containers:", "全部收起")
 }
 
 func TestPodDetailCopyText(t *testing.T) {
 	const name = "api-gateway-7d9f8c5b6d-4xh2q"
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/pod/default/" + name)
 	tt := ui.NewTester(a.view, 1180, 760)
 	for _, value := range []string{name, "Burstable"} {
-		r, ok := tt.Find(value)
-		if !ok {
-			t.Fatalf("未找到详情文字 %q", value)
-		}
+		r := mustFind(t, tt, value)
 		y := r.Y + r.H/2
 		tt.Press(r.X+1, y)
 		tt.Move(r.X+r.W-1, y)
@@ -1939,9 +1760,7 @@ func TestSearchDialog(t *testing.T) {
 	a := newApp()
 	a.search = "api"
 	tt := ui.NewTester(a.view, 980, 660)
-	if err := tt.Click("搜索资源"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "搜索资源")
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Type("payments-db")
@@ -1973,9 +1792,7 @@ func TestSearchDialog(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Type("coredns")
 	tt.Advance(time.Second)
-	if err := tt.Click("coredns-7d9f8-abc12"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "coredns-7d9f8-abc12")
 	tt.Frame()
 	if a.palette.open || a.router.Path() != "/pod/kube-system/coredns-7d9f8-abc12" {
 		t.Fatalf("点击结果应进入详情，实际 %s", a.router.Path())

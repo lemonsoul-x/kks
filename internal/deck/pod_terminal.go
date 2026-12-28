@@ -106,7 +106,7 @@ func (a *app) podTerminal(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 		if s.mode == 0 {
 			kit.DropDown(c, p, &s.command, []string{"/bin/sh", "/bin/bash", "/bin/ash", "/bin/zsh"}, i18n.T("命令解释器"))
 		}
-		kit.PrimaryBtn(c, p, i18n.T("连接")).Disabled(a.demoMetrics() || pod.DeletionTimestamp != nil).OnClick(func() { a.connectShell(pod) })
+		kit.PrimaryBtn(c, p, i18n.T("连接")).Disabled(pod.DeletionTimestamp != nil).OnClick(func() { a.connectShell(pod) })
 	})
 	if s.message != "" {
 		ui.Text(c, s.message).FontSize(12).TextColor(p.Ink2).MaxLines(3).Tooltip(s.message).Margin(0, 16, 8, 16)
@@ -123,9 +123,6 @@ func (a *app) podTerminal(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 	}
 	if len(names) == 0 {
 		note = i18n.T("没有正在运行的容器")
-	}
-	if a.demoMetrics() {
-		note = i18n.T("演示集群不支持终端连接")
 	}
 	kit.PanelNote(c, p, note, p.Mute)
 }

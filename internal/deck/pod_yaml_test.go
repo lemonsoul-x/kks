@@ -85,7 +85,7 @@ func newYAMLTestApp(t *testing.T) (*app, *fakeApplyClient, *ui.Tester) {
 		client: fake.NewClientset(pod),
 	}
 	a := newWindowApp()
-	a.mgr = k8s.NewMockManager()
+	a.mgr = &testManager{current: "staging"}
 	a.setClient(fc, nil)
 	a.ensurePods(nil)
 	a.router = ui.NewRouter("/pod/default/web")
@@ -101,9 +101,7 @@ func TestPodYAMLEditValidateAndConfirmApply(t *testing.T) {
 	a, fc, tt := newYAMLTestApp(t)
 
 	// 1. 点击「编辑」进入编辑态，草稿已自动剔除 managedFields 和 status。
-	if err := tt.Click("编辑"); err != nil {
-		t.Fatalf("点击编辑按钮失败：%v", err)
-	}
+	mustClick(t, tt, "编辑")
 	tt.Frame()
 	if !a.yamlEdit.active {
 		t.Fatal("点击编辑后应进入 YAML 编辑态")
@@ -121,9 +119,7 @@ func TestPodYAMLEditValidateAndConfirmApply(t *testing.T) {
 	// 2. 改为不规范 YAML（未知字段 + 错误 kind），点击「应用」应先被本地校验拦下，不弹窗也不调用 kubectl。
 	a.yamlEdit.draft = "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\n  namespace: default\n"
 	tt.Frame()
-	if err := tt.Click("应用"); err != nil {
-		t.Fatalf("点击应用失败：%v", err)
-	}
+	mustClick(t, tt, "应用")
 	tt.Frame()
 	if a.yamlEdit.confirm {
 		t.Fatal("本地规范未通过时不应弹出确认框")
@@ -140,22 +136,16 @@ func TestPodYAMLEditValidateAndConfirmApply(t *testing.T) {
 	a.yamlEdit.draft = strings.Replace(a.yamlEdit.draft, "nginx:1.27", "nginx:1.28", 1)
 	fc.dryErr = errors.New("Pod spec immutable field changed")
 	tt.Frame()
-	if err := tt.Click("应用"); err != nil {
-		t.Fatalf("点击应用失败：%v", err)
-	}
+	mustClick(t, tt, "应用")
 	tt.Frame()
 	if a.yamlEdit.confirm || len(fc.dryRuns) != 1 || len(fc.applies) != 0 {
 		t.Fatalf("dry-run 失败不应弹窗或执行 apply，confirm=%v dry=%d apply=%d", a.yamlEdit.confirm, len(fc.dryRuns), len(fc.applies))
 	}
-	if !tt.HasText("服务端规范校验未通过") {
-		t.Errorf("应展示服务端校验错误条，实际文本：%v", tt.Texts())
-	}
+	checkText(t, tt, "服务端规范校验未通过")
 
 	// 4. 服务端 dry-run 通过后，弹出二次确认弹窗，展示 kubectl apply 命令；此时仍未执行真正 apply。
 	fc.dryErr = nil
-	if err := tt.Click("应用"); err != nil {
-		t.Fatalf("点击应用失败：%v", err)
-	}
+	mustClick(t, tt, "应用")
 	tt.Frame()
 	if !a.yamlEdit.confirm {
 		t.Fatal("规范检查通过后应弹出二次确认框")
@@ -163,27 +153,19 @@ func TestPodYAMLEditValidateAndConfirmApply(t *testing.T) {
 	if len(fc.applies) != 0 {
 		t.Fatal("用户点击确认前不得执行真正 kubectl apply")
 	}
-	if !tt.HasText("应用 Pod YAML · staging") || !tt.HasText("kubectl --context staging -n default apply -f -") || !tt.HasText("确认执行 apply") {
-		t.Fatalf("二次确认弹窗缺少关键信息，实际：%v", tt.Texts())
-	}
+	requireText(t, tt, "应用 Pod YAML · staging", "kubectl --context staging -n default apply -f -", "确认执行 apply")
 
 	// 5. 弹窗里点「取消」：关闭弹窗，保留编辑内容，不执行 apply。
-	if err := tt.Click("取消"); err != nil {
-		t.Fatalf("点击取消失败：%v", err)
-	}
+	mustClick(t, tt, "取消")
 	tt.Frame()
 	if a.yamlEdit.confirm || !a.yamlEdit.active || len(fc.applies) != 0 {
 		t.Fatalf("弹窗取消后应留在编辑态且不执行 apply，confirm=%v active=%v apply=%d", a.yamlEdit.confirm, a.yamlEdit.active, len(fc.applies))
 	}
 
 	// 6. 再次点「应用」并在二次弹窗点击「确认执行 apply」：真正执行 kubectl apply，退出编辑态。
-	if err := tt.Click("应用"); err != nil {
-		t.Fatalf("再次点击应用失败：%v", err)
-	}
+	mustClick(t, tt, "应用")
 	tt.Frame()
-	if err := tt.Click("确认执行 apply"); err != nil {
-		t.Fatalf("点击确认执行 apply 失败：%v", err)
-	}
+	mustClick(t, tt, "确认执行 apply")
 	tt.Frame()
 	if len(fc.applies) != 1 || !strings.Contains(fc.applies[0], "nginx:1.28") {
 		t.Fatalf("应使用编辑后的 YAML 执行一次 kubectl apply，实际：%v", fc.applies)
@@ -198,21 +180,15 @@ func TestPodYAMLEditApplyFailurePreservesDraft(t *testing.T) {
 	a, fc, tt := newYAMLTestApp(t)
 	fc.applyErr = errors.New("forbidden: pods is forbidden")
 
-	if err := tt.Click("编辑"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "编辑")
 	tt.Frame()
 	edited := strings.Replace(a.yamlEdit.draft, "nginx:1.27", "nginx:1.29", 1)
 	a.yamlEdit.draft = edited
 	tt.Frame()
 
-	if err := tt.Click("应用"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "应用")
 	tt.Frame()
-	if err := tt.Click("确认执行 apply"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "确认执行 apply")
 	tt.Frame()
 
 	if !a.yamlEdit.active {
@@ -226,31 +202,14 @@ func TestPodYAMLEditApplyFailurePreservesDraft(t *testing.T) {
 	}
 }
 
-// TestPodYAMLEditDemoModeAllowsLocalCheckOnly 验证演示模式下可编辑并做本地规范检查，但不能触发集群 apply。
-func TestPodYAMLEditDemoModeAllowsLocalCheckOnly(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
-	pod := a.Pods[0]
-	a.router = ui.NewRouter("/pod/" + pod.Namespace + "/" + pod.Name)
-	a.detailTab = 1
-	tt := ui.NewTester(a.view, 1200, 800)
-
-	if err := tt.Click("编辑"); err != nil {
-		t.Fatalf("演示模式应允许进入编辑态：%v", err)
-	}
+func TestPodYAMLCheckExpiresOnEdit(t *testing.T) {
+	a, fc, tt := newYAMLTestApp(t)
+	mustClick(t, tt, "编辑")
 	tt.Frame()
-	if err := tt.Click("检查规范"); err != nil {
-		t.Fatalf("点击检查规范失败：%v", err)
-	}
+	mustClick(t, tt, "检查规范")
 	tt.Frame()
-	if a.yamlEdit.check.draft != a.yamlEdit.draft || !tt.HasText("规范已通过") {
-		t.Fatalf("演示模式下合法 YAML 应通过本地规范检查，errors=%v", a.yamlEdit.errors)
-	}
-	// 点击「应用」被禁用，不会弹确认框。
-	_ = tt.Click("应用")
-	tt.Frame()
-	if a.yamlEdit.confirm {
-		t.Fatal("演示模式不应弹出集群应用确认框")
+	if len(fc.dryRuns) != 1 || a.yamlEdit.check.draft != a.yamlEdit.draft || !tt.HasText("规范已通过") || a.yamlEdit.confirm || len(fc.applies) != 0 {
+		t.Fatalf("检查规范应仅执行服务端预检，错误为 %v", a.yamlEdit.errors)
 	}
 	a.yamlEdit.draft += "\n# 修改"
 	tt.Frame()
@@ -263,18 +222,13 @@ func TestPodYAMLEditDemoModeAllowsLocalCheckOnly(t *testing.T) {
 func TestPodYAMLEditLayoutAndTyping(t *testing.T) {
 	a, _, tt := newYAMLTestApp(t)
 
-	if err := tt.Click("编辑"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "编辑")
 	tt.Frame()
 
 	// 工具栏按钮应水平对齐在同一行，高度一致。
 	var rects []ui.Rect
 	for _, label := range []string{"取消", "重置", "检查规范", "应用"} {
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("未找到工具栏按钮 %q", label)
-		}
+		r := mustFind(t, tt, label)
 		rects = append(rects, r)
 	}
 	for i := 1; i < len(rects); i++ {

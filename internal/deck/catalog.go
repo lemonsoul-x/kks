@@ -213,18 +213,8 @@ func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
 				kit.Clip(ui.Text(c, b.kind.Name).FontSize(13).TextColor(p.Ink2)).MinWidth(0).Shrink(1)
 			}
 			if !b.kind.Global {
-				namespaces := []string{allNamespaces}
-				for _, ns := range a.Namespaces {
-					namespaces = append(namespaces, ns.Name)
-				}
 				sel := b.namespace
-				if sel == "" {
-					sel = allNamespaces
-				}
-				if kit.DropDown(c, p, &sel, namespaces, i18n.T("筛选命名空间")).Changed() {
-					if sel == allNamespaces {
-						sel = ""
-					}
+				if filterSelect(c, p, &sel, a.namespaceOptions(), i18n.T("筛选命名空间")) {
 					a.loadBrowser(route, b.kind, sel, b.query)
 				}
 			}
@@ -292,7 +282,7 @@ func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle stri
 				})
 			}
 			if b.kind.Resource == "statefulsets" || b.kind.Resource == "daemonsets" {
-				a.clusterBtn(c, p, i18n.T("滚动重启"), false).OnClick(func() {
+				kit.Btn(c, p, i18n.T("滚动重启")).OnClick(func() {
 					kindName := b.kind.Name
 					a.openGenericConfirm(
 						fmt.Sprintf(i18n.T("滚动重启 %s · %s"), kindName, name),
@@ -309,7 +299,7 @@ func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle stri
 			}
 			if b.kind.Resource == "cronjobs" {
 				suspended, _, _ := unstructured.NestedBool(sel.Obj.Object, "spec", "suspend")
-				a.clusterBtn(c, p, i18n.T("立即触发"), false).OnClick(func() {
+				kit.Btn(c, p, i18n.T("立即触发")).OnClick(func() {
 					a.openGenericConfirm(
 						fmt.Sprintf(i18n.T("触发 CronJob · %s"), name),
 						fmt.Sprintf(i18n.T("立即基于 %s/%s 创建一个一次性 Job 执行。"), ns, name),
@@ -329,7 +319,7 @@ func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle stri
 					suspLabel = i18n.T("恢复调度")
 					nextSuspend = false
 				}
-				a.clusterBtn(c, p, suspLabel, false).OnClick(func() {
+				kit.Btn(c, p, suspLabel).OnClick(func() {
 					a.openGenericConfirm(
 						suspLabel+" · "+name,
 						fmt.Sprintf(i18n.T("确认对 CronJob %s/%s 执行「%s」？"), ns, name, suspLabel),
@@ -368,7 +358,7 @@ func (a *app) catalogDetail(c *ui.Context, p *kit.Palette, route, pageTitle stri
 						a.loadBrowser(route, b.kind, b.namespace, b.query)
 					})
 				})
-				a.clusterBtn(c, p, i18n.T("删除"), true).OnClick(func() {
+				kit.Btn(c, p, i18n.T("删除")).TextColor(p.Signal).OnClick(func() {
 					kind := b.kind
 					target := name
 					if ns != "" {

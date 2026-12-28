@@ -24,18 +24,6 @@ func toKitDiffLines(lines []k8s.DiffLine) []kit.DiffLine {
 	return out
 }
 
-// clusterBtn 构造受「演示模式」保护的集群写操作按钮（danger=true 时标红）。
-func (a *app) clusterBtn(c *ui.Context, p *kit.Palette, label string, danger bool) ui.Element {
-	b := kit.Btn(c, p, label).Disabled(a.demoMetrics())
-	if danger {
-		b.TextColor(p.Signal)
-	}
-	if a.demoMetrics() {
-		b.Tooltip(i18n.T("演示模式不执行集群操作"))
-	}
-	return b
-}
-
 // objectYAMLPanel 是 Deployment / Node 等标准对象共用的 YAML 查看与在线编辑面板。
 func (a *app) objectYAMLPanel(c *ui.Context, p *kit.Palette, kind, ns, name string, raw string) {
 	editKey := kind + "/" + ns + "/" + name
@@ -95,7 +83,7 @@ func (e *yamlEditor) finish(seq uint64) bool {
 	return true
 }
 
-func (e *yamlEditor) panel(c *ui.Context, p *kit.Palette, demo bool, cfg kit.YAMLEditorConfig) {
+func (e *yamlEditor) panel(c *ui.Context, p *kit.Palette, cfg kit.YAMLEditorConfig) {
 	cfg.Draft, cfg.Original = &e.draft, e.original
 	cfg.Focus, cfg.Highlighter = &e.focus, &e.hl
 	cfg.BusyLabel, cfg.Errors = e.busyLabel, e.errors
@@ -103,7 +91,6 @@ func (e *yamlEditor) panel(c *ui.Context, p *kit.Palette, demo bool, cfg kit.YAM
 	if cfg.Checked {
 		cfg.SuccessNote += e.check.note
 	}
-	cfg.Demo = demo
 	kit.YAMLEditorPanel(c, p, cfg)
 }
 
@@ -133,7 +120,7 @@ func (a *app) cancelResourceYAMLEdit() {
 // resourceYAMLEditPanel 渲染通用资源 YAML 编辑器（语法高亮、服务端 Dry-Run 与 Diff 确认应用）。
 func (a *app) resourceYAMLEditPanel(c *ui.Context, p *kit.Palette) {
 	st := &a.resEdit
-	st.panel(c, p, a.demoMetrics(), kit.YAMLEditorConfig{
+	st.panel(c, p, kit.YAMLEditorConfig{
 		Title:       i18n.T("编辑") + " " + st.kind + " YAML",
 		EditorKey:   "res-yaml-editor:" + st.key,
 		EditorLabel: i18n.T("编辑资源 YAML"),
@@ -160,10 +147,6 @@ func (a *app) checkResourceYAML(openConfirm bool) {
 	st.check = yamlCheck{}
 	if _, err := k8s.ParseManifestDocuments(draft); err != nil {
 		st.errors = domain.SplitErrorLines(err.Error())
-		return
-	}
-	if a.demoMetrics() {
-		st.check = yamlCheck{draft, i18n.T("本地 YAML 格式校验通过（演示模式跳过服务端校验）")}
 		return
 	}
 	ns := st.namespace
@@ -340,11 +323,7 @@ func (a *app) applyYAMLModal(c *ui.Context, p *kit.Palette) {
 			kit.Btn(c, p, i18n.T("预检 (Dry-Run)")).Disabled(st.busy || strings.TrimSpace(st.draft) == "").OnClick(func() {
 				a.runApplyYAMLModal(true)
 			})
-			tip := i18n.T("直接将清单应用到当前集群")
-			if a.demoMetrics() {
-				tip = i18n.T("演示模式不执行集群操作")
-			}
-			kit.PrimaryBtn(c, p, i18n.T("应用到集群")).Disabled(st.busy || a.demoMetrics() || strings.TrimSpace(st.draft) == "").Tooltip(tip).OnClick(func() {
+			kit.PrimaryBtn(c, p, i18n.T("应用到集群")).Disabled(st.busy || strings.TrimSpace(st.draft) == "").Tooltip(i18n.T("直接将清单应用到当前集群")).OnClick(func() {
 				a.runApplyYAMLModal(false)
 			})
 		})
@@ -387,17 +366,8 @@ func (a *app) runApplyYAMLModal(dryRun bool) {
 	st.errors = nil
 	st.checked = false
 	st.items = nil
-	objs, err := k8s.ParseManifestDocuments(st.draft)
-	if err != nil {
+	if _, err := k8s.ParseManifestDocuments(st.draft); err != nil {
 		st.errors = domain.SplitErrorLines(err.Error())
-		return
-	}
-	if a.demoMetrics() {
-		st.checked = true
-		st.checkedDraft = st.draft
-		for _, o := range objs {
-			st.items = append(st.items, k8s.ManifestApplyItem{Kind: o.GetKind(), Namespace: o.GetNamespace(), Name: o.GetName(), Action: "dry-run"})
-		}
 		return
 	}
 	draft, ns := st.draft, st.namespace

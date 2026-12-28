@@ -160,11 +160,6 @@ func (a *app) openConfig(path string) error {
 	return nil
 }
 
-func (a *app) demo() {
-	a.mgr = k8s.NewMockManager()
-	a.connectCurrent()
-}
-
 func (a *app) welcome(c *ui.Context, p *kit.Palette, progress float32) {
 	pages.RenderWelcome(c, p, pages.WelcomeProps{
 		Progress:        progress,
@@ -177,6 +172,5 @@ func (a *app) welcome(c *ui.Context, p *kit.Palette, progress float32) {
 		RenderLangPick:  a.languagePicker,
 		OnConnectConfig: a.connectConfig,
 		OnChooseConfig:  a.chooseKubeconfig,
-		OnDemo:          a.demo,
 	})
 }

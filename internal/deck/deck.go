@@ -34,10 +34,10 @@ type app struct {
 	localConfigs          []service.LocalConfig
 	detecting, connecting bool
 
-	// client 是当前集群的访问抽象：真实 kubeconfig 或 mock。
+	// client 是当前集群的访问抽象：由 kubeconfig 加载。
 	client k8s.ClusterClient
 
-	// mgr 管理集群/context 的列举与切换（mock 或真实 kubeconfig）。
+	// mgr 管理集群/context 的列举与切换。
 	mgr service.ClusterManager
 
 	// router 管理页面历史（概览 / Pod 列表 / Pod 详情）。
@@ -125,7 +125,7 @@ type app struct {
 	samples        []service.UsageSample
 	sampleInterval time.Duration
 	// podUsage 是各 Pod 最近一次采样的实时用量（键「命名空间/名称」），供 Pod 列表
-	// 的 CPU/内存列显示；nil 表示尚未采到，列里显示 —。演示模式由 ensurePods 填充。
+	// 的 CPU/内存列显示；nil 表示尚未采到，列里显示 —。
 	podUsage map[string]k8s.PodUsage
 	// metricsErr 记录最近一次采样的错误（如集群未部署 metrics-server），空表示正常。
 	metricsErr string
@@ -231,10 +231,6 @@ func (a *app) resetData() {
 	a.refreshing = false
 	a.notice = ""
 	a.yamlCache.clear()
-	if _, demo := a.client.(*k8s.Mock); demo {
-		// 演示模式直接填满整条曲线，避免「采集中」空态。
-		a.samples = service.DemoSamples(time.Now())
-	}
 }
 
 // ensureClusters 惰性加载集群列表。
@@ -260,10 +256,6 @@ func (a *app) ensurePods(c *ui.Context) {
 	var data service.Snapshot
 	failed := data.Load(a.client)
 	a.connected(data, failed)
-	if a.demoMetrics() {
-		// 演示模式没有 metrics-server，给列表配上稳定的假用量。
-		a.recordPodUsage(domain.DemoPodUsage(data.Pods), nil)
-	}
 }
 
 // issue 是一处要关注的事：一个 Pod，或者一个没就绪的节点。
@@ -338,6 +330,14 @@ func pageOf(path string) string {
 		return "overview"
 	}
 	return strings.TrimPrefix(path, "/")
+}
+
+func (a *app) closeDetail() {
+	if a.router.CanGoBack() {
+		a.router.Back()
+	} else {
+		a.openPage("/" + pageOf(a.router.Path()))
+	}
 }
 
 func (a *app) view(c *ui.Context) {
@@ -455,7 +455,7 @@ func (a *app) view(c *ui.Context) {
 	*wasOverview = overview
 	a.ensureClusters()
 	a.ensurePods(c)
-	if a.watchCancel == nil && a.win != nil && a.client != nil && !a.demoMetrics() {
+	if a.watchCancel == nil && a.win != nil && a.client != nil {
 		a.startResourceWatch()
 	}
 	if ms, ok := a.client.(k8s.MetricsSource); ok && a.metricsCancel == nil && a.win != nil {
@@ -484,20 +484,10 @@ func (a *app) view(c *ui.Context) {
 		}
 	}
 	if !a.resEdit.active && !a.scaleModal.open && !a.genericConfirm.open && (strings.HasPrefix(a.router.Path(), "/deployment/") || strings.HasPrefix(a.router.Path(), "/node/")) && c.Shortcut(0, ui.KeyEscape) {
-		if a.router.CanGoBack() {
-			a.router.Back()
-		} else if strings.HasPrefix(a.router.Path(), "/node/") {
-			a.openPage("/nodes")
-		} else {
-			a.openPage("/deployments")
-		}
+		a.closeDetail()
 	}
 	if !a.podAction.confirm && a.router.Path() == "/attention" && c.Shortcut(0, ui.KeyEscape) {
-		if a.router.CanGoBack() {
-			a.router.Back()
-		} else {
-			a.openPage("/overview")
-		}
+		a.closeDetail()
 	}
 
 	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
@@ -511,23 +501,18 @@ func (a *app) view(c *ui.Context) {
 		a.titleBar(c, chrome, dark)
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.sidebar(c, chrome)
+			content := ui.Column(c).Grow(1).MinWidth(0).MinHeight(0)
 			if material == mygo.VibrancyGlass || material == mygo.VibrancyMica {
 				corner := float32(10)
 				if material == mygo.VibrancyGlass {
 					corner = 12
 				}
-				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Background(p.Paper).
-					Radius(corner, 0, 0, 0).BorderWidth(1, 0, 0, 1).BorderColor(chrome.Hair2).Clip().
-					Children(func() {
-						a.workspacePage(c, p, root)
-						kit.RefreshBar(c, p, a.refreshState())
-					})
-			} else {
-				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-					a.workspacePage(c, p, root)
-					kit.RefreshBar(c, p, a.refreshState())
-				})
+				content.Background(p.Paper).Radius(corner, 0, 0, 0).BorderWidth(1, 0, 0, 1).BorderColor(chrome.Hair2).Clip()
 			}
+			content.Children(func() {
+				a.workspacePage(c, p, root)
+				kit.RefreshBar(c, p, a.refreshState())
+			})
 		})
 		a.statusBar(c, chrome)
 	})
@@ -706,7 +691,7 @@ func (a *app) background(work func() func()) {
 // runClusterTask 将请求绑定到当前集群，切换后丢弃旧结果。
 func (a *app) runClusterTask(timeout time.Duration, work func(context.Context, k8s.ClusterClient) func()) {
 	client := a.client
-	run := func() func() {
+	a.background(func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		apply := work(ctx, client)
@@ -715,12 +700,7 @@ func (a *app) runClusterTask(timeout time.Duration, work func(context.Context, k
 				apply()
 			}
 		}
-	}
-	if a.demoMetrics() {
-		run()()
-		return
-	}
-	a.background(run)
+	})
 }
 
 func (a *app) refreshResources(manual bool) {
@@ -831,7 +811,6 @@ func (a *app) namespaceList(c *ui.Context, p *kit.Palette) {
 		Namespaces: a.Namespaces,
 		PodsPerNS:  domain.PodsPerNamespace(a.Pods),
 		ListState:  &a.nsState,
-		Demo:       a.demoMetrics(),
 		Highlight:  func(row ui.Element, name string) ui.Element { return a.searchRow(row, p, "/namespaces", name, "") },
 		OnCreate:   func() { a.createNSModal = createNSModalState{open: true} },
 		OnViewPods: func(nsName string) {

@@ -172,29 +172,21 @@ func (a *app) filteredLogs(text string) []string {
 
 const allLogContainers = "全部容器"
 
-func (a *app) logPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
-	var pod corev1.Pod
-	for i := range a.Pods {
-		if a.Pods[i].Namespace == ns && a.Pods[i].Name == podName {
-			pod = a.Pods[i]
-			break
-		}
-	}
+func (a *app) logPanel(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
+	ns, podName := pod.Namespace, pod.Name
 	containers := make([]string, 0, len(pod.Spec.InitContainers)+len(pod.Spec.Containers)+len(pod.Spec.EphemeralContainers))
-	for _, container := range pod.Spec.InitContainers {
-		if !slices.Contains(containers, container.Name) {
-			containers = append(containers, container.Name)
+	add := func(name string) {
+		if !slices.Contains(containers, name) {
+			containers = append(containers, name)
 		}
 	}
-	for _, container := range pod.Spec.Containers {
-		if !slices.Contains(containers, container.Name) {
-			containers = append(containers, container.Name)
+	for _, group := range [][]corev1.Container{pod.Spec.InitContainers, pod.Spec.Containers} {
+		for _, ct := range group {
+			add(ct.Name)
 		}
 	}
 	for _, ct := range pod.Spec.EphemeralContainers {
-		if !slices.Contains(containers, ct.Name) {
-			containers = append(containers, ct.Name)
-		}
+		add(ct.Name)
 	}
 	options := containers
 	if len(containers) > 1 {
@@ -216,7 +208,7 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
 	case aggregated:
 		a.stopLogStream()
 		logText, logErr, logLoading = a.podAllLogsOpts(ns, podName, containers, opts)
-	case a.win != nil && !a.demoMetrics() && opts.Follow && !opts.Previous:
+	case a.win != nil && opts.Follow && !opts.Previous:
 		logText, logErr, logLoading = a.ensureLogStream(ns, podName, a.logContainer, opts)
 	default:
 		a.stopLogStream()
@@ -225,9 +217,6 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
 	var lines []string
 	if logErr == nil && logText != "" {
 		lines = a.filteredLogs(logText)
-	}
-	toggleChip := func(label string, active, disabled bool, tip string, onClick func()) {
-		kit.ToggleChip(c, p, label, active, disabled, tip, onClick)
 	}
 	ui.Row(c).Gap(10).Padding(10, kit.DiagnosticInset, 8, kit.DiagnosticInset).
 		AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -259,7 +248,7 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
 	ui.Row(c).Wrap().Gap(8).Padding(0, kit.DiagnosticInset, 9, kit.DiagnosticInset).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Hair2).
 		AlignItems(ui.Center).Shrink(0).Children(func() {
-		toggleChip(i18n.T("上次容器"), a.logPrevious, false, i18n.T("查看容器上一次终止前的日志（--previous）"), func() {
+		kit.ToggleChip(c, p, i18n.T("上次容器"), a.logPrevious, false, i18n.T("查看容器上一次终止前的日志（--previous）"), func() {
 			a.logPrevious = !a.logPrevious
 			a.resetLogs()
 		})
@@ -267,45 +256,29 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
 		if !a.logFollow || a.logPrevious {
 			followLabel = i18n.T("已暂停")
 		}
-		toggleChip(followLabel, a.logFollow && !a.logPrevious, a.logPrevious, i18n.T("开启或暂停实时流式跟踪日志（Follow）"), func() {
+		kit.ToggleChip(c, p, followLabel, a.logFollow && !a.logPrevious, a.logPrevious, i18n.T("开启或暂停实时流式跟踪日志（Follow）"), func() {
 			a.logFollow = !a.logFollow
 			a.resetLogs()
 		})
-		tailLabel := fmt.Sprintf(i18n.T("%d 行"), a.logTail)
-		tailOpts := []string{i18n.T("200 行"), i18n.T("500 行"), i18n.T("1000 行"), i18n.T("5000 行")}
-		tailVals := []int64{200, 500, 1000, 5000}
-		if kit.DropDown(c, p, &tailLabel, tailOpts, i18n.T("日志行数")).Changed() {
-			for i, opt := range tailOpts {
-				if opt == tailLabel {
-					a.logTail = tailVals[i]
+		selectLogOption := func(label, selected string, value *int64, options []string, values []int64) {
+			if kit.DropDown(c, p, &selected, options, label).Changed() {
+				if i := slices.Index(options, selected); i >= 0 {
+					*value = values[i]
 					a.resetLogs()
-					break
 				}
 			}
 		}
+		selectLogOption(i18n.T("日志行数"), fmt.Sprintf(i18n.T("%d 行"), a.logTail), &a.logTail,
+			[]string{i18n.T("200 行"), i18n.T("500 行"), i18n.T("1000 行"), i18n.T("5000 行")}, []int64{200, 500, 1000, 5000})
 		sinceOpts := []string{i18n.T("全部时间"), i18n.T("最近 15 分钟"), i18n.T("最近 1 小时"), i18n.T("最近 6 小时")}
 		sinceVals := []int64{0, 900, 3600, 21600}
-		sinceLabel := sinceOpts[0]
-		for i, v := range sinceVals {
-			if v == a.logSince {
-				sinceLabel = sinceOpts[i]
-				break
-			}
-		}
-		if kit.DropDown(c, p, &sinceLabel, sinceOpts, i18n.T("日志时间范围")).Changed() {
-			for i, opt := range sinceOpts {
-				if opt == sinceLabel {
-					a.logSince = sinceVals[i]
-					a.resetLogs()
-					break
-				}
-			}
-		}
-		toggleChip(i18n.T("时间戳"), a.logShowTimestamps || aggregated, aggregated, i18n.T("显示服务端 RFC3339 时间戳"), func() {
+		sinceLabel := sinceOpts[max(0, slices.Index(sinceVals, a.logSince))]
+		selectLogOption(i18n.T("日志时间范围"), sinceLabel, &a.logSince, sinceOpts, sinceVals)
+		kit.ToggleChip(c, p, i18n.T("时间戳"), a.logShowTimestamps || aggregated, aggregated, i18n.T("显示服务端 RFC3339 时间戳"), func() {
 			a.logShowTimestamps = !a.logShowTimestamps
 			a.resetLogs()
 		})
-		toggleChip(i18n.T("自动换行"), a.logWrap, false, i18n.T("切换长日志自动换行"), func() {
+		kit.ToggleChip(c, p, i18n.T("自动换行"), a.logWrap, false, i18n.T("切换长日志自动换行"), func() {
 			a.logWrap = !a.logWrap
 		})
 		ui.Box(c).Grow(1)
@@ -323,6 +296,10 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
 		kit.PanelNote(c, p, i18n.T("（无日志输出）"), p.Mute)
 		return
 	}
+	logList(c, p, &a.logState, lines, a.logSearch, aggregated, a.logWrap)
+}
+
+func logList(c *ui.Context, p *kit.Palette, state *ui.ListState, lines []string, search string, aggregated, wrap bool) {
 	hasTS := false
 	for _, ln := range lines {
 		_, body := kit.SplitLogContainer(ln, aggregated)
@@ -331,8 +308,8 @@ func (a *app) logPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
 			break
 		}
 	}
-	query := strings.TrimSpace(a.logSearch)
-	ui.List(c, &a.logState, len(lines), func(i int) { kit.LogLineWrap(c, p, lines[i], query, hasTS, aggregated, a.logWrap) }).
+	query := strings.TrimSpace(search)
+	ui.List(c, state, len(lines), func(i int) { kit.LogLineWrap(c, p, lines[i], query, hasTS, aggregated, wrap) }).
 		Grow(1).MinHeight(0).Padding(4, kit.DiagnosticInset, 16, kit.DiagnosticInset).Selectable().Children(func() {
 		if len(lines) == 0 {
 			ui.Text(c, i18n.T("没有符合条件的日志")).FontSize(12.5).TextColor(p.Mute).Padding(40, 0).TextAlign(ui.Center).FillWidth()

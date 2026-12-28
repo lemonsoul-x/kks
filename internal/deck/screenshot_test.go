@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"kks/internal/service"
@@ -23,8 +22,7 @@ func shotPath(name string) string {
 func shot(t *testing.T, tt *ui.Tester, dark bool, path string) {
 	t.Helper()
 	tt.SetDark(dark)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	img := tt.Image()
 	f, err := os.Create(path)
 	if err != nil {
@@ -38,8 +36,7 @@ func shot(t *testing.T, tt *ui.Tester, dark bool, path string) {
 
 // TestScreenshot 输出各页面深浅色截图，供人工查看 UI 效果。
 func TestScreenshot(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 
 	// 同一个 app 的列表状态只能交给一个渲染器，所以所有截图共用一个；
 	// 标题栏按 main 里的窗口选项留出红绿灯的位置。
@@ -78,8 +75,7 @@ func TestScreenshot(t *testing.T) {
 	a.detailTab, a.router = 1, ui.NewRouter("/pod/default/api-gateway-7d9f8c5b6d-2xq9d")
 	*a.yamlOpen("/metadata/ownerReferences") = false
 	tt.SetDark(false)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	if r, ok := tt.Find("spec:"); ok {
 		tt.Move(r.X+40, r.Y+r.H/2)
 	}
@@ -105,8 +101,7 @@ func TestWelcomeScreenshot(t *testing.T) {
 	a.restoreConfig(t.TempDir(), nil)
 	a.localConfigs = []service.LocalConfig{{Name: "Kubernetes · docker-desktop", Path: "~/.kube/config"}, {Name: "K3s · default", Path: "/etc/rancher/k3s/k3s.yaml"}}
 	tt := ui.NewTester(a.view, 900, 600)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	r, _ := tt.Find("Kubernetes · docker-desktop")
 	tt.Move(r.X-20, r.Y+5)
 	tt.Frame()

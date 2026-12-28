@@ -19,7 +19,6 @@ type NodeOverviewProps struct {
 	Pods         []corev1.Pod
 	LiveUsage    k8s.ClusterUsage
 	HasLive      bool
-	Demo         bool
 	ShowLabels   *bool
 	RenderPodRow func(c *ui.Context, p *kit.Palette, pod *corev1.Pod, rightMeta string)
 }
@@ -46,10 +45,6 @@ func RenderNodeOverview(c *ui.Context, p *kit.Palette, props NodeOverviewProps) 
 	allocMem := node.Status.Allocatable.Memory().Value()
 	allocPods := node.Status.Allocatable.Pods().Value()
 	live, hasLive := props.LiveUsage, props.HasLive
-	if props.Demo {
-		live = k8s.ClusterUsage{Cores: float64(allocCPU) * 0.36 / 1000, MemBytes: int64(float64(allocMem) * 0.52)}
-		hasLive = true
-	}
 
 	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Scroll(c).Fill().Padding(6, 0, kit.CardGap, 0).ScrollbarInsets(12, 0, 0).Gap(kit.CardGap).Children(func() {

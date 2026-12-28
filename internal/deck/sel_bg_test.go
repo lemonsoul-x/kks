@@ -11,8 +11,7 @@ import (
 // TestSelectionBackgroundStays 右键打开菜单期间所在行未被菜单遮挡的部分
 // 保持高亮；选中后鼠标移走，行背景保持选中色。
 func TestSelectionBackgroundStays(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	a.openPage("/pods")
 	tt := ui.NewTester(a.view, 1440, 900)
@@ -38,9 +37,7 @@ func TestSelectionBackgroundStays(t *testing.T) {
 	}
 
 	// 点「选中 Pod」后鼠标移走：行背景保持选中色。
-	if err := tt.Click("选中 Pod"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "选中 Pod")
 	tt.Frame()
 	head, _ := tt.Find("Pod")
 	tt.Move(head.X, head.Y-30)
@@ -53,9 +50,7 @@ func TestSelectionBackgroundStays(t *testing.T) {
 	}
 
 	// 取消选择后行恢复普通底色。
-	if err := tt.Click("取消选择"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "取消选择")
 	tt.Frame()
 	plain := kit.LightPal.Card
 	if got := tt.Image().RGBAAt(1200, y); got != (color.RGBA{plain.R, plain.G, plain.B, plain.A}) {

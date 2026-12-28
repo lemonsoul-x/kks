@@ -15,9 +15,6 @@ import (
 
 // SetNodeSchedulable 控制节点是否允许调度新 Pod（schedulable=false 为 Cordon，true 为 Uncordon）。
 func SetNodeSchedulable(ctx context.Context, client ClusterClient, name string, schedulable bool) error {
-	if _, ok := client.(*Mock); ok {
-		return fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
-	}
 	raw, err := json.Marshal(map[string]any{
 		"spec": map[string]any{"unschedulable": !schedulable},
 	})
@@ -38,9 +35,6 @@ type DrainResult struct {
 
 // DrainNode 先将节点设为不可调度（Cordon），再安全驱逐其上的普通 Pod（跳过静态 Pod、DaemonSet Pod 与已结束 Pod）。
 func DrainNode(ctx context.Context, client ClusterClient, nodeName string) (DrainResult, error) {
-	if _, ok := client.(*Mock); ok {
-		return DrainResult{}, fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
-	}
 	if err := SetNodeSchedulable(ctx, client, nodeName, false); err != nil {
 		return DrainResult{}, fmt.Errorf(i18n.T("禁止节点调度失败：%w"), err)
 	}

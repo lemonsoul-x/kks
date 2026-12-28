@@ -20,6 +20,21 @@ import (
 
 // ============ Pod 详情页 ============
 
+func detailCloseButton(c *ui.Context, p *kit.Palette) ui.Element {
+	return kit.IconBtn(c, p, i18n.T("收起"), func(col ui.Color) { ui.Text(c, "×").FontSize(18).TextColor(col) }).Tooltip(i18n.T("收起 · Esc"))
+}
+
+func detailTabs(c *ui.Context, p *kit.Palette, tab *int, transparent bool, labels []string, body func()) {
+	ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, kit.PageListInset, 12, kit.PageListInset).Children(func() {
+		kit.SlideTabs(c, p, tab, false, labels...)
+		surface := ui.Column(c).Grow(1).MinHeight(0).Radius(kit.CardRadius(c)).Clip()
+		if !transparent {
+			surface.Background(p.Card).Border(1, p.Hair2)
+		}
+		surface.Children(body)
+	})
+}
+
 func (a *app) podDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 	name := r.Param("name")
 	var pod *corev1.Pod
@@ -48,7 +63,7 @@ func (a *app) podDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 				})
 			})
 			a.podActions(c, p, pod)
-			if kit.IconBtn(c, p, i18n.T("收起"), func(col ui.Color) { ui.Text(c, "×").FontSize(18).TextColor(col) }).Tooltip(i18n.T("收起 · Esc")).Clicked() {
+			if detailCloseButton(c, p).Clicked() {
 				a.router.Back()
 			}
 		})
@@ -56,39 +71,28 @@ func (a *app) podDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 		// 顶部页签和下方内容面板。
 		// 概览卡片之间露出工作区底色，其余页签使用实色面板。
 		// 切换动画只作用于卡片内的内容层，卡片本身不动，否则整页看着会抖。
-		panelBG := p.Card
-		if a.detailTab == 0 || a.detailTab == 5 {
-			panelBG = ui.Transparent
-		}
-		ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, kit.PageListInset, 12, kit.PageListInset).Children(func() {
-			kit.SlideTabs(c, p, &a.detailTab, false, i18n.T("概览"), "YAML", i18n.T("日志"), i18n.T("事件"), i18n.T("关系图"), i18n.T("指标"), i18n.T("终端"), i18n.T("审计"))
-			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(kit.CardRadius(c)).Background(panelBG).Clip()
-			if panelBG != ui.Transparent {
-				surface.Border(1, p.Hair2)
-			}
-			surface.Children(func() {
-				panel := ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-					switch a.detailTab {
-					case 1:
-						a.yamlPanel(c, p, pod.Namespace, pod.Name)
-					case 2:
-						a.logPanel(c, p, pod.Namespace, pod.Name)
-					case 3:
-						a.podEventsPanel(c, p, pod.Namespace, pod.Name)
-					case 4:
-						a.podMap(c, p, pod)
-					case 5:
-						a.podMetricsPanel(c, p, pod)
-					case 6:
-						a.podTerminal(c, p, pod)
-					case 7:
-						a.podAuditPanel(c, p, pod)
-					default:
-						a.podOverviewPanel(c, p, pod)
-					}
-				})
-				kit.SlideTab(panel, a.detailTab)
+		detailTabs(c, p, &a.detailTab, a.detailTab == 0 || a.detailTab == 5, []string{i18n.T("概览"), "YAML", i18n.T("日志"), i18n.T("事件"), i18n.T("关系图"), i18n.T("指标"), i18n.T("终端"), i18n.T("审计")}, func() {
+			panel := ui.Column(c).Grow(1).MinHeight(0).Children(func() {
+				switch a.detailTab {
+				case 1:
+					a.yamlPanel(c, p, pod.Namespace, pod.Name)
+				case 2:
+					a.logPanel(c, p, pod)
+				case 3:
+					a.podEventsPanel(c, p, pod.Namespace, pod.Name)
+				case 4:
+					a.podMap(c, p, pod)
+				case 5:
+					a.podMetricsPanel(c, p, pod)
+				case 6:
+					a.podTerminal(c, p, pod)
+				case 7:
+					a.podAuditPanel(c, p, pod)
+				default:
+					a.podOverviewPanel(c, p, pod)
+				}
 			})
+			kit.SlideTab(panel, a.detailTab)
 		})
 	})
 }
@@ -349,7 +353,7 @@ func (a *app) cachedDetail(cache *podDetailCache, ns, name string, fetch func(co
 		timeout, action, msg = 10*time.Second, "查看 YAML", "读取 Pod YAML 失败"
 	}
 	var dispatch func(func())
-	if a.win != nil && !a.demoMetrics() {
+	if a.win != nil {
 		dispatch = a.win.Update
 	}
 	cache.load(ns+"/"+name, timeout, dispatch, fetch, func(err error) {
@@ -362,13 +366,12 @@ func (a *app) cachedDetail(cache *podDetailCache, ns, name string, fetch func(co
 	return cache.text, cache.err, cache.pending != nil
 }
 
-func (a *app) eventsPanel(c *ui.Context, p *kit.Palette, title, empty string, state *ui.ListState, evs []*corev1.Event) {
-	items := make([]kit.EventItem, len(evs))
-	for i, ev := range evs {
-		items[i] = kit.EventItem{
-			Age:     kit.HumanAge(domain.EventTime(*ev)),
-			Type:    ev.Type,
-			Message: ev.Message,
+func (a *app) eventsPanel(c *ui.Context, p *kit.Palette, title, empty string, state *ui.ListState, matches func(*corev1.Event) bool) {
+	var items []kit.EventItem
+	for i := range a.Events {
+		ev := &a.Events[i]
+		if matches(ev) {
+			items = append(items, kit.EventItem{Age: kit.HumanAge(domain.EventTime(*ev)), Type: ev.Type, Message: ev.Message})
 		}
 	}
 	kit.EventPanel(c, p, title, empty, state, items)
@@ -376,12 +379,7 @@ func (a *app) eventsPanel(c *ui.Context, p *kit.Palette, title, empty string, st
 
 // podEventsPanel 是这个 Pod 的事件：类型是小标签，正文可以换行读完整。
 func (a *app) podEventsPanel(c *ui.Context, p *kit.Palette, ns, podName string) {
-	var evs []*corev1.Event
-	for i := range a.Events {
-		ev := &a.Events[i]
-		if ev.InvolvedObject.Namespace == ns && ev.InvolvedObject.Name == podName {
-			evs = append(evs, ev)
-		}
-	}
-	a.eventsPanel(c, p, i18n.T("Pod 事件"), i18n.T("该 Pod 暂无事件"), &a.eventState, evs)
+	a.eventsPanel(c, p, i18n.T("Pod 事件"), i18n.T("该 Pod 暂无事件"), &a.eventState, func(ev *corev1.Event) bool {
+		return ev.InvolvedObject.Namespace == ns && ev.InvolvedObject.Name == podName
+	})
 }

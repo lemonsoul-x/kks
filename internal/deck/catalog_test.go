@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"kks/internal/domain"
@@ -16,11 +15,8 @@ func TestResourcePages(t *testing.T) {
 		t.Run(page.Title, func(t *testing.T) {
 			a := newApp()
 			tt := ui.NewTester(a.view, 1440, 900)
-			if err := tt.Click(page.Title); err != nil {
-				t.Fatal(err)
-			}
-			tt.Advance(time.Second)
-			tt.Frame()
+			mustClick(t, tt, page.Title)
+			settleView(tt)
 			if a.router.Path() != route || a.browser == nil {
 				t.Fatal(route)
 			}
@@ -32,34 +28,20 @@ func TestResourcePages(t *testing.T) {
 					t.Fatal(k.Name, b.err)
 				}
 				r := b.rows[0]
-				if !tt.HasText(r.Name) {
-					t.Fatal(tt.Texts())
-				}
-				if err := tt.Click("查看 " + r.Obj.GetNamespace() + "/" + r.Obj.GetName()); err != nil {
-					t.Fatal(err)
-				}
+				requireText(t, tt, r.Name)
+				mustClick(t, tt, "查看 "+r.Obj.GetNamespace()+"/"+r.Obj.GetName())
 				tt.Frame()
-				if !tt.HasText("返回列表") || !tt.HasText("metadata") {
-					t.Fatal(tt.Texts())
-				}
+				requireText(t, tt, "返回列表", "metadata")
 				if route == "/custom" {
-					if err := tt.Click("查看实例"); err != nil {
-						t.Fatal(err)
-					}
+					mustClick(t, tt, "查看实例")
 					tt.Frame()
-					if !tt.HasText("daily-backup") {
-						t.Fatal(tt.Texts())
-					}
+					requireText(t, tt, "daily-backup")
 				} else {
-					if err := tt.Click("返回列表"); err != nil {
-						t.Fatal(err)
-					}
+					mustClick(t, tt, "返回列表")
 					tt.Frame()
 					b.query = "no-match"
 					tt.Frame()
-					if !tt.HasText("没有符合条件的资源") {
-						t.Fatal(tt.Texts())
-					}
+					requireText(t, tt, "没有符合条件的资源")
 				}
 			}
 		})
@@ -70,9 +52,7 @@ func TestResourceFilters(t *testing.T) {
 	a.openPage("/network")
 	tt := ui.NewTester(a.view, 900, 600)
 	for _, label := range []string{"资源类型", "Ingress", "筛选命名空间", "orders"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
+		mustClick(t, tt, label)
 		tt.Frame()
 	}
 	if a.browser.kind.Name != "Ingress" || a.browser.namespace != "orders" || len(a.browser.rows) > 0 {
@@ -87,14 +67,9 @@ func TestResourceFilters(t *testing.T) {
 func TestForwardPage(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 900, 600)
-	if err := tt.Click("端口转发"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !tt.HasText("开始转发") {
-		t.Fatal(tt.Texts())
-	}
+	mustClick(t, tt, "端口转发")
+	settleView(tt)
+	requireText(t, tt, "开始转发")
 	for _, v := range []string{"", "-1", "0", "65536", "1abc"} {
 		if service.ParsePort(v) != 0 {
 			t.Fatal(v)

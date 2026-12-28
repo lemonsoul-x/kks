@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -62,6 +63,27 @@ var podCols = []kit.Column{
 // app.namespace、app.status 用空串表示它们。
 const allNamespaces, allStatuses = "全部命名空间", "全部状态"
 
+func (a *app) namespaceOptions() []string {
+	opts := []string{allNamespaces}
+	for _, ns := range a.Namespaces {
+		opts = append(opts, ns.Name)
+	}
+	return opts
+}
+
+// 下拉框首项表示不限，查询条件用空字符串表示。
+func filterSelect(c *ui.Context, p *kit.Palette, value *string, opts []string, label string) bool {
+	cur := cmp.Or(*value, opts[0])
+	if !kit.DropDown(c, p, &cur, opts, label).Changed() {
+		return false
+	}
+	if cur == opts[0] {
+		cur = ""
+	}
+	*value = cur
+	return true
+}
+
 func (a *app) podList(c *ui.Context, p *kit.Palette) {
 	pods := a.sortedPods()
 	problems := 0
@@ -88,30 +110,8 @@ func (a *app) podList(c *ui.Context, p *kit.Palette) {
 					return
 				}
 				kit.SearchField(c, p, &a.search, i18n.T("搜索名称、命名空间"), i18n.T("搜索 Pod"))
-				opts := []string{allNamespaces}
-				for _, ns := range a.Namespaces {
-					opts = append(opts, ns.Name)
-				}
-				cur := a.namespace
-				if cur == "" {
-					cur = allNamespaces
-				}
-				if kit.DropDown(c, p, &cur, opts, i18n.T("筛选命名空间")).Changed() {
-					a.namespace = ""
-					if cur != allNamespaces {
-						a.namespace = cur
-					}
-				}
-				cur = a.status
-				if cur == "" {
-					cur = allStatuses
-				}
-				if kit.DropDown(c, p, &cur, append([]string{allStatuses}, domain.PodStatusOptions...), i18n.T("筛选状态")).Changed() {
-					a.status = ""
-					if cur != allStatuses {
-						a.status = cur
-					}
-				}
+				filterSelect(c, p, &a.namespace, a.namespaceOptions(), i18n.T("筛选命名空间"))
+				filterSelect(c, p, &a.status, append([]string{allStatuses}, domain.PodStatusOptions...), i18n.T("筛选状态"))
 				if a.search != "" || a.namespace != "" || a.status != "" {
 					kit.Btn(c, p, i18n.T("清除筛选")).OnClick(func() {
 						a.search, a.resourceSearch, a.namespace, a.status = "", "", "", ""
@@ -233,33 +233,61 @@ func (a *app) podCheck(c *ui.Context, p *kit.Palette, pod *corev1.Pod) {
 func (a *app) podBatchBar(c *ui.Context, p *kit.Palette, pods []*corev1.Pod) {
 	ui.Text(c, fmt.Sprintf(i18n.T("已选 %d 个 Pod"), len(pods))).FontSize(13).FontWeight(600).TextColor(p.Ink)
 	ui.Box(c).Grow(1)
-	for _, action := range []string{k8s.RestartPod, k8s.StopPod, k8s.DeletePod} {
-		var applicable []*corev1.Pod
-		reason := ""
-		if a.demoMetrics() {
-			reason = i18n.T("演示模式不执行集群操作")
-		} else {
-			for _, pod := range pods {
-				if k8s.PodActionReason(pod, action) == "" {
-					applicable = append(applicable, pod)
-				}
-			}
-			if len(applicable) == 0 {
-				reason = i18n.T("选中的 Pod 都不支持此操作")
-			}
-		}
-		b := kit.Btn(c, p, fmt.Sprintf(i18n.T("%s选中"), i18n.T(action))).Disabled(reason != "" || a.refreshing || a.podAction.busy)
-		if reason != "" {
-			b.Tooltip(reason)
-		}
-		if action == k8s.DeletePod {
-			b.TextColor(p.Signal)
-		}
-		b.OnClick(func() { a.preparePodBatch(action, applicable) })
-	}
+	a.podBatchActions(c, p, pods, false)
 	if kit.Btn(c, p, i18n.T("取消选择")).Clicked() {
 		a.podSel = nil
 	}
+}
+
+func (a *app) podBatchActions(c *ui.Context, p *kit.Palette, pods []*corev1.Pod, floating bool) {
+	for _, action := range []string{k8s.RestartPod, k8s.StopPod, k8s.DeletePod} {
+		var applicable []*corev1.Pod
+		reason := ""
+		for _, pod := range pods {
+			if k8s.PodActionReason(pod, action) == "" {
+				applicable = append(applicable, pod)
+			}
+		}
+		if len(applicable) == 0 {
+			reason = i18n.T("选中的 Pod 都不支持此操作")
+		}
+		label := fmt.Sprintf(i18n.T("%s选中"), i18n.T(action))
+		disabled := reason != "" || a.refreshing || a.podAction.busy
+		var b ui.Element
+		if floating {
+			b = floatingBatchButton(c, p, label, action == k8s.DeletePod, disabled)
+		} else {
+			b = kit.Btn(c, p, label).Disabled(disabled)
+			if action == k8s.DeletePod {
+				b.TextColor(p.Signal)
+			}
+		}
+		if reason != "" {
+			b.Tooltip(reason)
+		}
+		b.OnClick(func() { a.preparePodBatch(action, applicable) })
+	}
+}
+
+// 外层浮条已经使用玻璃材质，内部按钮只叠加半透明底色。
+func floatingBatchButton(c *ui.Context, p *kit.Palette, label string, danger, disabled bool) ui.Element {
+	b := ui.ButtonBase(c).Padding(5, 12).Radius(15).Label(label).Disabled(disabled)
+	col := p.Ink
+	light, dark, hover := float32(.06), float32(.10), float32(.06)
+	if danger {
+		col, light, dark, hover = p.Signal, .12, .18, .08
+	}
+	if p.Dark {
+		light = dark
+	}
+	if disabled {
+		b.Opacity(.45)
+	} else if b.Hovered() {
+		light += hover
+	}
+	return b.Background(col.Alpha(light)).Children(func() {
+		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(col).NoWrap()
+	})
 }
 
 // podFloatingBatchBar 是 macOS Liquid Glass 下的底部悬浮批量操作胶囊：不打断顶部筛选上下文，下方表格滚动穿透折射。
@@ -279,57 +307,7 @@ func (a *app) podFloatingBatchBar(c *ui.Context, p *kit.Palette, pods []*corev1.
 			kit.Dot(c, p.Accent)
 			ui.Text(c, fmt.Sprintf(i18n.T("已选 %d 个 Pod"), len(pods))).FontSize(12.5).FontWeight(600).TextColor(p.Ink).NoWrap()
 			ui.Box(c).Width(1).Height(16).Margin(0, 4).Background(p.Ink.Alpha(.14))
-			for _, action := range []string{k8s.RestartPod, k8s.StopPod, k8s.DeletePod} {
-				var applicable []*corev1.Pod
-				reason := ""
-				if a.demoMetrics() {
-					reason = i18n.T("演示模式不执行集群操作")
-				} else {
-					for _, pod := range pods {
-						if k8s.PodActionReason(pod, action) == "" {
-							applicable = append(applicable, pod)
-						}
-					}
-					if len(applicable) == 0 {
-						reason = i18n.T("选中的 Pod 都不支持此操作")
-					}
-				}
-				label := fmt.Sprintf(i18n.T("%s选中"), i18n.T(action))
-				disabled := reason != "" || a.refreshing || a.podAction.busy
-				// 外层浮条已是 Liquid Glass，内部按钮遵守“不叠玻璃”原则，采用清晰半透胶囊。
-				b := ui.ButtonBase(c).Padding(5, 12).Radius(15).Label(label).Disabled(disabled).
-					OnClick(func() { a.preparePodBatch(action, applicable) })
-				col := p.Ink
-				if action == k8s.DeletePod {
-					col = p.Signal
-					bgAlpha := float32(.12)
-					if p.Dark {
-						bgAlpha = .18
-					}
-					if b.Hovered() && !disabled {
-						bgAlpha += .08
-					}
-					b.Background(p.Signal.Alpha(bgAlpha))
-				} else {
-					bgAlpha := float32(.06)
-					if p.Dark {
-						bgAlpha = .10
-					}
-					if b.Hovered() && !disabled {
-						bgAlpha += .06
-					}
-					b.Background(p.Ink.Alpha(bgAlpha))
-				}
-				if disabled {
-					b.Opacity(.45)
-				}
-				if reason != "" {
-					b.Tooltip(reason)
-				}
-				b.Children(func() {
-					ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(col).NoWrap()
-				})
-			}
+			a.podBatchActions(c, p, pods, true)
 			cancel := ui.ButtonBase(c).Padding(5, 11).Radius(15).Label(i18n.T("取消选择")).OnClick(func() { a.podSel = nil })
 			cancelCol := p.Mute
 			if cancel.Hovered() {

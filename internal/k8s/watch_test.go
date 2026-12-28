@@ -24,7 +24,7 @@ func TestWatchResources(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		WatchResources(ctx, &Mock{client: client}, func(b ResourceChanges) {
+		WatchResources(ctx, &clusterClient{client: client}, func(b ResourceChanges) {
 			select {
 			case updates <- b:
 			case <-ctx.Done():
@@ -102,7 +102,7 @@ func TestWatchForbiddenRelists(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	updates := make(chan []corev1.Pod, 4)
-	go WatchResources(ctx, &Mock{client: c}, func(b ResourceChanges) {
+	go WatchResources(ctx, &clusterClient{client: c}, func(b ResourceChanges) {
 		if b.Pods != nil {
 			select {
 			case updates <- b.Pods:

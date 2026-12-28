@@ -15,19 +15,19 @@ type metricsTransport func(*http.Request) (*http.Response, error)
 
 func (f metricsTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestMetricsRecovery(t *testing.T) {
-	status := 404
+func metricsClient(t *testing.T, status *int, resource, metrics, summary string) *clusterClient {
+	t.Helper()
 	api, err := kubernetes.NewForConfig(&rest.Config{Host: "https://test.invalid", Transport: metricsTransport(func(r *http.Request) (*http.Response, error) {
 		code := 200
 		var data string
 		switch r.URL.Path {
-		case "/apis/metrics.k8s.io/v1beta1/nodes":
-			code = status
-			data = `{"items":[{"usage":{"cpu":"325000000n","memory":"2Mi"}}]}`
+		case "/apis/metrics.k8s.io/v1beta1/" + resource:
+			code = *status
+			data = metrics
 		case "/api/v1/nodes":
 			data = `{"kind":"NodeList","apiVersion":"v1","items":[{"metadata":{"name":"local"}}]}`
 		case "/api/v1/nodes/local/proxy/stats/summary":
-			data = `{"node":{"cpu":{"usageNanoCores":250000000},"memory":{"workingSetBytes":1024}}}`
+			data = summary
 		default:
 			t.Fatalf("非预期请求 %s", r.URL.Path)
 		}
@@ -36,7 +36,14 @@ func TestMetricsRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &clusterClient{client: api}
+	return &clusterClient{client: api}
+}
+
+func TestMetricsRecovery(t *testing.T) {
+	status := 404
+	c := metricsClient(t, &status, "nodes",
+		`{"items":[{"usage":{"cpu":"325000000n","memory":"2Mi"}}]}`,
+		`{"node":{"cpu":{"usageNanoCores":250000000},"memory":{"workingSetBytes":1024}}}`)
 	u, err := c.NodeMetrics(context.Background())
 	if err != nil || u.Cores != .25 || u.MemBytes != 1024 {
 		t.Fatal(u, err)
@@ -54,28 +61,12 @@ func TestMetricsRecovery(t *testing.T) {
 
 func TestPodMetrics(t *testing.T) {
 	status := 200
-	api, err := kubernetes.NewForConfig(&rest.Config{Host: "https://test.invalid", Transport: metricsTransport(func(r *http.Request) (*http.Response, error) {
-		code := 200
-		var data string
-		switch r.URL.Path {
-		case "/apis/metrics.k8s.io/v1beta1/pods":
-			code = status
-			data = `{"items":[{"metadata":{"namespace":"default","name":"web"},"containers":[` +
-				`{"name":"app","usage":{"cpu":"250000000n","memory":"100Mi"}},{"usage":{"cpu":"50m","memory":"28Mi"}}` +
-				`]}]}`
-		case "/api/v1/nodes":
-			data = `{"kind":"NodeList","apiVersion":"v1","items":[{"metadata":{"name":"local"}}]}`
-		case "/api/v1/nodes/local/proxy/stats/summary":
-			data = `{"pods":[{"podRef":{"namespace":"orders","name":"worker"},"cpu":{"usageNanoCores":150000000},"memory":{"workingSetBytes":536870912}}]}`
-		default:
-			t.Fatalf("非预期请求 %s", r.URL.Path)
-		}
-		return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(data))}, nil
-	})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &clusterClient{client: api}
+	c := metricsClient(t, &status, "pods",
+		`{"items":[{"metadata":{"namespace":"default","name":"web"},"containers":[
+    {"name":"app","usage":{"cpu":"250000000n","memory":"100Mi"}},{"usage":{"cpu":"50m","memory":"28Mi"}},{"name":"partial","usage":{"cpu":"1"}}
+  ]}]}`,
+		`{"pods":[{"podRef":{"namespace":"orders","name":"worker"},"cpu":{"usageNanoCores":150000000},"memory":{"workingSetBytes":536870912},
+    "containers":[{"name":"job","cpu":{"usageNanoCores":100000000},"memory":{"workingSetBytes":123}}]}]}`)
 	usage, err := c.PodMetrics(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +79,7 @@ func TestPodMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := usage["orders/worker"]; w.Cores != .15 || w.MemBytes != 512<<20 {
+	if w := usage["orders/worker"]; w.Cores != .15 || w.MemBytes != 512<<20 || w.Containers["job"] != (ContainerUsage{.1, 123}) {
 		t.Fatalf("应读取 kubelet 统计，实际 %+v", w)
 	}
 	if _, ok := usage["default/web"]; ok {

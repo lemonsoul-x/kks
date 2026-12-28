@@ -17,7 +17,6 @@ import (
 type ForwardProps struct {
 	Pods    []corev1.Pod
 	State   *service.ForwardState
-	Demo    bool
 	OnStart func(pod corev1.Pod)
 }
 
@@ -71,16 +70,14 @@ func RenderForward(c *ui.Context, p *kit.Palette, props ForwardProps) {
 					port(i18n.T("本地端口"), &state.Local)
 					port(i18n.T("Pod 端口"), &state.Remote)
 					ui.Box(c).Grow(1)
-					kit.Btn(c, p, i18n.T("开始转发")).Disabled(props.Demo || running[state.Pod] == nil).OnClick(func() {
+					kit.Btn(c, p, i18n.T("开始转发")).Disabled(running[state.Pod] == nil).OnClick(func() {
 						if props.OnStart != nil && running[state.Pod] != nil {
 							props.OnStart(*running[state.Pod])
 						}
 					})
 				})
 				hint := i18n.T("仅监听 127.0.0.1，切换集群或关闭窗口时自动停止。")
-				if props.Demo {
-					hint = i18n.T("演示模式仅供预览，连接真实集群后可启动转发。")
-				} else if len(options) == 0 {
+				if len(options) == 0 {
 					hint = i18n.T("当前没有运行中的 Pod。")
 				}
 				ui.Text(c, hint).FontSize(12).TextColor(p.Mute)

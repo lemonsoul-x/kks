@@ -141,19 +141,6 @@ func (a *app) podMetricsPanel(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 	if len(pts) > 0 && pts[0].UID != pod.UID {
 		pts = nil
 	}
-	if a.demoMetrics() && len(pts) == 1 {
-		last := pts[0]
-		pts = nil
-		for i, y := range domain.GenSeries(61, .55, 1) {
-			pt := last
-			pt.At = last.At.Add(time.Duration(i-60) * time.Minute)
-			if i < 60 {
-				pt.CPU = int64(float64(last.CPU) * y)
-				pt.Memory = int64(float64(last.Memory) * (.6 + .4*y))
-			}
-			pts = append(pts, pt)
-		}
-	}
 	options := []string{i18n.T("整个 Pod")}
 	for _, ct := range domain.PodContainers(*pod) {
 		options = append(options, ct.Name)
@@ -167,9 +154,6 @@ func (a *app) podMetricsPanel(c *ui.Context, p *kit.Palette, pod *core.Pod) {
 			kit.DropDown(c, p, &a.metricContainer, options, i18n.T("指标容器"))
 		}
 		note := i18n.T("当前连接期间采集")
-		if a.demoMetrics() {
-			note = i18n.T("演示数据")
-		}
 		if len(pts) > 0 {
 			note += i18n.T(" · 最后采样 ") + pts[len(pts)-1].At.Format("15:04:05")
 		}

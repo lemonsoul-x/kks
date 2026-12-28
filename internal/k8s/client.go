@@ -8,6 +8,7 @@
 package k8s
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -73,7 +74,7 @@ type ContainerUsage struct {
 }
 
 // MetricsSource 是 ClusterClient 的可选能力：集群部署了 metrics-server 才能
-// 提供实时用量。mock 客户端不实现它，UI 层用生成的演示曲线代替。
+// 提供实时用量。
 type MetricsSource interface {
 	// NodeMetrics 汇总所有节点的当前用量。
 	NodeMetrics(ctx context.Context) (ClusterUsage, error)
@@ -104,19 +105,15 @@ func (c *clusterClient) PodYAML(ctx context.Context, ns, name string) (string, e
 	return PodYAML(ctx, c, ns, name)
 }
 
-// PodYAML 取 Pod 的完整对象并序列化成 YAML，真实集群和 mock 共用。
+// PodYAML 取 Pod 的完整对象并序列化成 YAML。
 func PodYAML(ctx context.Context, c ClusterClient, ns, name string) (string, error) {
 	pod, err := GetPod(ctx, c, ns, name)
 	if err != nil {
 		return "", fmt.Errorf(i18n.T("获取 Pod: %w"), err)
 	}
 	pod = pod.DeepCopy()
-	if pod.APIVersion == "" {
-		pod.APIVersion = "v1"
-	}
-	if pod.Kind == "" {
-		pod.Kind = "Pod"
-	}
+	pod.APIVersion = cmp.Or(pod.APIVersion, "v1")
+	pod.Kind = cmp.Or(pod.Kind, "Pod")
 	b, err := yaml.Marshal(pod)
 	if err != nil {
 		return "", fmt.Errorf(i18n.T("序列化 YAML: %w"), err)
@@ -140,7 +137,7 @@ func (c *clusterClient) NodeUsageMap(ctx context.Context) (map[string]ClusterUsa
 	if err != nil {
 		return nil, err
 	}
-	if items == nil {
+	if len(items) == 0 {
 		return c.summaryNodeUsageMap(ctx, false)
 	}
 	out := make(map[string]ClusterUsage, len(items))
@@ -157,27 +154,45 @@ func (c *clusterClient) NodeUsageMap(ctx context.Context) (map[string]ClusterUsa
 	return out, nil
 }
 
-// fetchNodeMetricsItems 尝试从 metrics.k8s.io 读取节点指标；不可用或为空时返回 nil, nil 由调用方回退 kubelet summary。
 func (c *clusterClient) fetchNodeMetricsItems(ctx context.Context) ([]nodeMetric, error) {
+	return fetchMetrics[nodeMetric](ctx, c, "nodes", i18n.T("无权读取节点指标：%w"), i18n.T("解析节点指标: %w"))
+}
+
+// 指标服务不可用或无数据时，调用方回退到 kubelet 统计。
+func fetchMetrics[T any](ctx context.Context, c *clusterClient, resource, forbidden, parseError string) ([]T, error) {
 	raw, err := c.client.CoreV1().RESTClient().Get().
-		AbsPath("/apis/metrics.k8s.io/v1beta1/nodes").SetHeader("Accept", "application/json").DoRaw(ctx)
+		AbsPath("/apis/metrics.k8s.io/v1beta1/"+resource).SetHeader("Accept", "application/json").DoRaw(ctx)
 	if apierrors.IsNotFound(err) || apierrors.IsServiceUnavailable(err) {
 		return nil, nil
 	}
 	if apierrors.IsForbidden(err) {
-		return nil, fmt.Errorf(i18n.T("无权读取节点指标：%w"), err)
+		return nil, fmt.Errorf(forbidden, err)
 	}
 	if err != nil {
 		return nil, err
 	}
-	var list struct{ Items []nodeMetric }
+	var list struct{ Items []T }
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, fmt.Errorf(i18n.T("解析节点指标: %w"), err)
-	}
-	if len(list.Items) == 0 {
-		return nil, nil
+		return nil, fmt.Errorf(parseError, err)
 	}
 	return list.Items, nil
+}
+
+type summaryUsage struct {
+	CPU    struct{ UsageNanoCores *uint64 }
+	Memory struct{ WorkingSetBytes *int64 }
+}
+
+func (c *clusterClient) readSummary(ctx context.Context, node string, dst any) error {
+	raw, err := c.client.CoreV1().RESTClient().Get().Resource("nodes").Name(node).
+		SubResource("proxy", "stats", "summary").SetHeader("Accept", "application/json").DoRaw(ctx)
+	if err != nil {
+		return fmt.Errorf(i18n.T("指标服务不可用，读取节点 %s 统计失败：%w"), node, err)
+	}
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return fmt.Errorf(i18n.T("解析节点统计：%w"), err)
+	}
+	return nil
 }
 
 func (c *clusterClient) summaryNodeUsageMap(ctx context.Context, strict bool) (map[string]ClusterUsage, error) {
@@ -185,30 +200,15 @@ func (c *clusterClient) summaryNodeUsageMap(ctx context.Context, strict bool) (m
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("无法列出节点：%w"), err)
 	}
-	if len(nodes.Items) == 0 {
-		if strict {
-			return nil, fmt.Errorf("%s", i18n.T("暂无节点可供采样"))
-		}
-		return map[string]ClusterUsage{}, nil
+	if strict && len(nodes.Items) == 0 {
+		return nil, fmt.Errorf("%s", i18n.T("暂无节点可供采样"))
 	}
 	out := make(map[string]ClusterUsage, len(nodes.Items))
 	for _, node := range nodes.Items {
-		raw, err := c.client.CoreV1().RESTClient().Get().Resource("nodes").Name(node.Name).SubResource("proxy", "stats", "summary").SetHeader("Accept", "application/json").DoRaw(ctx)
-		if err != nil {
+		var summary struct{ Node summaryUsage }
+		if err := c.readSummary(ctx, node.Name, &summary); err != nil {
 			if strict {
-				return nil, fmt.Errorf(i18n.T("指标服务不可用，读取节点 %s 统计失败：%w"), node.Name, err)
-			}
-			continue
-		}
-		var summary struct {
-			Node struct {
-				CPU    struct{ UsageNanoCores *uint64 }
-				Memory struct{ WorkingSetBytes *int64 }
-			}
-		}
-		if err := json.Unmarshal(raw, &summary); err != nil {
-			if strict {
-				return nil, fmt.Errorf(i18n.T("解析节点统计：%w"), err)
+				return nil, err
 			}
 			continue
 		}
@@ -234,7 +234,7 @@ func (c *clusterClient) NodeMetrics(ctx context.Context) (ClusterUsage, error) {
 	if err != nil {
 		return ClusterUsage{}, err
 	}
-	if items == nil {
+	if len(items) == 0 {
 		return c.summaryMetrics(ctx)
 	}
 	var u ClusterUsage
@@ -249,62 +249,41 @@ func (c *clusterClient) NodeMetrics(ctx context.Context) (ClusterUsage, error) {
 	return u, nil
 }
 
-// podMetricsList 对应 metrics.k8s.io 的 PodMetricsList，只声明用到的用量字段。
-type podMetricsList struct {
-	Items []struct {
-		Metadata struct {
-			Namespace string `json:"namespace"`
-			Name      string `json:"name"`
-		} `json:"metadata"`
-		Containers []struct {
-			Name  string `json:"name"`
-			Usage struct {
-				CPU    *resource.Quantity `json:"cpu"`
-				Memory *resource.Quantity `json:"memory"`
-			} `json:"usage"`
-		} `json:"containers"`
-	} `json:"items"`
+type podMetric struct {
+	Metadata   struct{ Namespace, Name string }
+	Containers []struct {
+		Name  string
+		Usage struct{ CPU, Memory *resource.Quantity }
+	}
 }
 
-// PodMetrics 实现 MetricsSource：聚合 metrics.k8s.io 的各 Pod 用量（容器之和）。
+// PodMetrics 实现 MetricsSource：聚合各 Pod 的容器用量。
 func (c *clusterClient) PodMetrics(ctx context.Context) (map[string]PodUsage, error) {
-	raw, err := c.client.CoreV1().RESTClient().Get().
-		AbsPath("/apis/metrics.k8s.io/v1beta1/pods").SetHeader("Accept", "application/json").DoRaw(ctx)
-	if apierrors.IsNotFound(err) || apierrors.IsServiceUnavailable(err) {
-		return c.podSummaryMetrics(ctx)
-	}
-	if apierrors.IsForbidden(err) {
-		return nil, fmt.Errorf(i18n.T("无权读取 Pod 指标：%w"), err)
-	}
+	items, err := fetchMetrics[podMetric](ctx, c, "pods", i18n.T("无权读取 Pod 指标：%w"), i18n.T("解析 Pod 指标: %w"))
 	if err != nil {
 		return nil, err
 	}
-	var list podMetricsList
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, fmt.Errorf(i18n.T("解析 Pod 指标: %w"), err)
-	}
-	if len(list.Items) == 0 {
+	if len(items) == 0 {
 		return c.podSummaryMetrics(ctx)
 	}
-	usage := make(map[string]PodUsage, len(list.Items))
-	for i := range list.Items {
-		item := &list.Items[i]
+	usage := make(map[string]PodUsage, len(items))
+	for _, item := range items {
 		if item.Metadata.Namespace == "" || item.Metadata.Name == "" {
 			continue
 		}
 		u := PodUsage{Containers: map[string]ContainerUsage{}}
 		valid := false
-		for j := range item.Containers {
-			cu := &item.Containers[j].Usage
-			if cu.CPU == nil || cu.Memory == nil {
+		for _, ct := range item.Containers {
+			if ct.Usage.CPU == nil || ct.Usage.Memory == nil {
 				continue // 个别容器缺指标时按其余容器求和。
 			}
 			valid = true
-			if name := item.Containers[j].Name; name != "" {
-				u.Containers[name] = ContainerUsage{cu.CPU.AsApproximateFloat64(), cu.Memory.Value()}
+			cu := ContainerUsage{ct.Usage.CPU.AsApproximateFloat64(), ct.Usage.Memory.Value()}
+			if ct.Name != "" {
+				u.Containers[ct.Name] = cu
 			}
-			u.Cores += cu.CPU.AsApproximateFloat64()
-			u.MemBytes += cu.Memory.Value()
+			u.Cores += cu.Cores
+			u.MemBytes += cu.MemBytes
 		}
 		if valid {
 			usage[item.Metadata.Namespace+"/"+item.Metadata.Name] = u
@@ -324,32 +303,18 @@ func (c *clusterClient) podSummaryMetrics(ctx context.Context) (map[string]PodUs
 	}
 	usage := map[string]PodUsage{}
 	for _, node := range nodes.Items {
-		raw, err := c.client.CoreV1().RESTClient().Get().Resource("nodes").Name(node.Name).
-			SubResource("proxy", "stats", "summary").SetHeader("Accept", "application/json").DoRaw(ctx)
-		if err != nil {
-			return nil, fmt.Errorf(i18n.T("指标服务不可用，读取节点 %s 统计失败：%w"), node.Name, err)
-		}
 		var summary struct {
 			Pods []struct {
+				summaryUsage
+				PodRef     struct{ Namespace, Name string }
 				Containers []struct {
-					Name   string
-					CPU    struct{ UsageNanoCores *uint64 }
-					Memory struct{ WorkingSetBytes *int64 }
+					Name string
+					summaryUsage
 				}
-				PodRef struct {
-					Namespace string `json:"namespace"`
-					Name      string `json:"name"`
-				} `json:"podRef"`
-				CPU struct {
-					UsageNanoCores *uint64 `json:"usageNanoCores"`
-				} `json:"cpu"`
-				Memory struct {
-					WorkingSetBytes *int64 `json:"workingSetBytes"`
-				} `json:"memory"`
-			} `json:"pods"`
+			}
 		}
-		if err := json.Unmarshal(raw, &summary); err != nil {
-			return nil, fmt.Errorf(i18n.T("解析节点统计：%w"), err)
+		if err := c.readSummary(ctx, node.Name, &summary); err != nil {
+			return nil, err
 		}
 		for _, p := range summary.Pods {
 			if p.PodRef.Namespace == "" || p.PodRef.Name == "" ||
@@ -404,18 +369,10 @@ func (m *Manager) Load() (ClusterClient, error) {
 		return nil, fmt.Errorf(i18n.T("创建 client: %w"), err)
 	}
 
-	ctxName := m.current
-	if ctxName == "" {
-		ctxName = raw.CurrentContext
-	}
+	ctxName := cmp.Or(m.current, raw.CurrentContext)
 	if ctxName == "" {
 		return nil, fmt.Errorf("%s", i18n.T("kubeconfig 中未设置 current-context"))
 	}
-	ns := raw.Contexts[ctxName].Namespace
-	if ns == "" {
-		ns = "default"
-	}
-
 	return &clusterClient{
 		restConfig:     restCfg,
 		kubeconfigPath: m.path,
@@ -423,7 +380,7 @@ func (m *Manager) Load() (ClusterClient, error) {
 			Name:      ctxName,
 			Account:   raw.Contexts[ctxName].AuthInfo,
 			Host:      restCfg.Host,
-			Namespace: ns,
+			Namespace: cmp.Or(raw.Contexts[ctxName].Namespace, "default"),
 		},
 		client: cs,
 	}, nil

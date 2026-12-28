@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -29,7 +30,6 @@ type YAMLEditorConfig struct {
 	ErrorTag     string
 	CheckedTag   string
 	ResetTip     string
-	Demo         bool
 	ApplyTip     string
 	OnCancel     func()
 	OnReset      func()
@@ -42,28 +42,12 @@ func YAMLEditorPanel(c *ui.Context, p *Palette, cfg YAMLEditorConfig) {
 	busy := cfg.BusyLabel != ""
 	disabled := busy || strings.TrimSpace(*cfg.Draft) == ""
 	if c.Shortcut(ui.Cmd, ui.KeyS) && !disabled {
-		if cfg.Demo {
-			cfg.OnCheck()
-		} else {
-			cfg.OnApply()
-		}
-	}
-	if cfg.Demo {
-		cfg.ApplyTip = i18n.T("演示模式不执行集群操作")
+		cfg.OnApply()
 	}
 	dirty := *cfg.Draft != cfg.Original
-	errTag := cfg.ErrorTag
-	if errTag == "" {
-		errTag = i18n.T("校验未通过")
-	}
-	okTag := cfg.CheckedTag
-	if okTag == "" {
-		okTag = i18n.T("校验通过")
-	}
-	checkLabel := cfg.CheckLabel
-	if checkLabel == "" {
-		checkLabel = i18n.T("校验")
-	}
+	errTag := cmp.Or(cfg.ErrorTag, i18n.T("校验未通过"))
+	okTag := cmp.Or(cfg.CheckedTag, i18n.T("校验通过"))
+	checkLabel := cmp.Or(cfg.CheckLabel, i18n.T("校验"))
 
 	ui.Row(c).Gap(8).Padding(10, DiagnosticInset, 10, DiagnosticInset).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Hair2).
@@ -92,7 +76,7 @@ func YAMLEditorPanel(c *ui.Context, p *Palette, cfg YAMLEditorConfig) {
 		if cfg.CheckTip != "" {
 			checkBtn.Tooltip(cfg.CheckTip)
 		}
-		applyBtn := PrimaryBtn(c, p, i18n.T("应用")).Disabled(disabled || cfg.Demo).OnClick(cfg.OnApply)
+		applyBtn := PrimaryBtn(c, p, i18n.T("应用")).Disabled(disabled).OnClick(cfg.OnApply)
 		if cfg.ApplyTip != "" {
 			applyBtn.Tooltip(cfg.ApplyTip)
 		}
@@ -105,10 +89,7 @@ func YAMLEditorPanel(c *ui.Context, p *Palette, cfg YAMLEditorConfig) {
 				Background(p.Card.Mix(p.Signal, .09)).
 				BorderWidth(0, 0, 1, 0).BorderColor(p.Signal.Alpha(.28)).Children(func() {
 				if cfg.ErrorTitle != "" || cfg.OnDismiss != nil {
-					title := cfg.ErrorTitle
-					if title == "" {
-						title = i18n.T("校验未通过")
-					}
+					title := cmp.Or(cfg.ErrorTitle, i18n.T("校验未通过"))
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(p.Signal).Grow(1).MinWidth(0)
 						if cfg.OnDismiss != nil {

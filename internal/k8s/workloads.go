@@ -18,9 +18,6 @@ import (
 
 // ScaleWorkload 调整 Deployment / StatefulSet / ReplicaSet 的副本数量。
 func ScaleWorkload(ctx context.Context, client ClusterClient, kind, ns, name string, replicas int32) error {
-	if _, ok := client.(*Mock); ok {
-		return fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
-	}
 	if replicas < 0 {
 		return fmt.Errorf("%s", i18n.T("副本数不能为负数"))
 	}
@@ -47,9 +44,6 @@ func ScaleWorkload(ctx context.Context, client ClusterClient, kind, ns, name str
 
 // RestartWorkload 通过写入 kubectl.kubernetes.io/restartedAt 注解触发工作负载滚动重启。
 func RestartWorkload(ctx context.Context, client ClusterClient, kind, ns, name string) error {
-	if _, ok := client.(*Mock); ok {
-		return fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
-	}
 	patch := map[string]any{
 		"spec": map[string]any{
 			"template": map[string]any{
@@ -81,9 +75,6 @@ func RestartWorkload(ctx context.Context, client ClusterClient, kind, ns, name s
 
 // SetCronJobSuspend 暂停或恢复 CronJob 的定时调度。
 func SetCronJobSuspend(ctx context.Context, client ClusterClient, ns, name string, suspend bool) error {
-	if _, ok := client.(*Mock); ok {
-		return fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
-	}
 	raw, err := json.Marshal(map[string]any{"spec": map[string]any{"suspend": suspend}})
 	if err != nil {
 		return err
@@ -94,9 +85,6 @@ func SetCronJobSuspend(ctx context.Context, client ClusterClient, ns, name strin
 
 // TriggerCronJob 基于 CronJob 的 JobTemplate 手动创建一个一次性 Job（等效 kubectl create job --from=cronjob）。
 func TriggerCronJob(ctx context.Context, client ClusterClient, ns, name string) (string, error) {
-	if _, ok := client.(*Mock); ok {
-		return "", fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
-	}
 	cj, err := client.Kubernetes().BatchV1().CronJobs(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return "", err
@@ -189,9 +177,6 @@ func DeploymentRevisions(ctx context.Context, client ClusterClient, ns, name str
 
 // RollbackDeployment 将 Deployment 的 Pod 模板回滚至指定修订版本对应的 ReplicaSet。
 func RollbackDeployment(ctx context.Context, client ClusterClient, ns, name string, revision int64) error {
-	if _, ok := client.(*Mock); ok {
-		return fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
-	}
 	apps := client.Kubernetes().AppsV1()
 	dep, err := apps.Deployments(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {

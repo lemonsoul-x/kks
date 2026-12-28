@@ -21,7 +21,6 @@ import (
 )
 
 // PodYAMLApplier 是 ClusterClient 的可选能力：通过 kubectl apply 校验并应用 Pod YAML。
-// mock 客户端不实现它，真实集群（clusterClient）及测试替身实现它。
 type PodYAMLApplier interface {
 	// ApplyPodYAML 对 Pod YAML 执行 kubectl apply；dryRun 为 true 时加上 --dry-run=server 仅做服务端校验。
 	ApplyPodYAML(ctx context.Context, ns, rawYAML string, dryRun bool) (string, error)
@@ -225,10 +224,7 @@ func PreparePodYAMLApply(ctx context.Context, client ClusterClient, ns, name, ra
 func YAMLChangeStats(before, after string) (added, removed int) {
 	oldLines := splitLines(before)
 	newLines := splitLines(after)
-	oldCount := make(map[string]int, len(oldLines))
-	for _, ln := range oldLines {
-		oldCount[ln]++
-	}
+	oldCount := lineCounts(oldLines)
 	for _, ln := range newLines {
 		if oldCount[ln] > 0 {
 			oldCount[ln]--
@@ -236,10 +232,7 @@ func YAMLChangeStats(before, after string) (added, removed int) {
 			added++
 		}
 	}
-	for _, rem := range oldCount {
-		removed += rem
-	}
-	return added, removed
+	return added, len(oldLines) - len(newLines) + added
 }
 
 func splitLines(s string) []string {

@@ -307,52 +307,6 @@ func GiBs(b int64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
-// GenSeries 生成 n 个在 [lo, hi] 区间平滑波动的演示采样点。
-func GenSeries(n int, lo, hi float64) []float64 {
-	out := make([]float64, n)
-	mid := (lo + hi) / 2
-	amp := (hi - lo) / 2
-	for i := range out {
-		t := float64(i) / float64(n)
-		trend := -.76 + 1.48*t
-		v := mid + amp*(trend+.14*math.Sin(2*math.Pi*t*3.8-.6)+
-			.09*math.Sin(2*math.Pi*t*8.2-1.1))
-		out[i] = v
-	}
-	return out
-}
-
-// DemoPodUsage 为演示模式生成按 Pod 键稳定分布的模拟实时用量。
-func DemoPodUsage(pods []corev1.Pod) map[string]k8s.PodUsage {
-	out := make(map[string]k8s.PodUsage, len(pods))
-	for _, pod := range pods {
-		if pod.Status.Phase != corev1.PodRunning {
-			continue
-		}
-		seed := 0
-		for _, r := range pod.Namespace + "/" + pod.Name {
-			seed = seed*131 + int(r)
-		}
-		seed &= 0x7fffffff
-		cpuLimit, memLimit := PodCPULimit(pod), PodMemLimit(pod)
-		if cpuLimit == 0 {
-			cpuLimit = 1000
-		}
-		if memLimit == 0 {
-			memLimit = 1 << 30
-		}
-		u := k8s.PodUsage{
-			Cores:    float64(cpuLimit) / 1000 * float64(15+seed%66) / 100,
-			MemBytes: memLimit * int64(20+(seed>>6)%51) / 100,
-		}
-		if len(pod.Spec.Containers) == 1 {
-			u.Containers = map[string]k8s.ContainerUsage{pod.Spec.Containers[0].Name: {Cores: u.Cores, MemBytes: u.MemBytes}}
-		}
-		out[PodKey(&pod)] = u
-	}
-	return out
-}
-
 // ContainerStateText 返回容器的状态文本（含等待/终止原因）。
 func ContainerStateText(cs corev1.ContainerStatus) string {
 	switch {

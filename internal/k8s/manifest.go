@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -168,10 +169,7 @@ func (c *clusterClient) ApplyManifest(ctx context.Context, defaultNS, rawYAML st
 		if mapping.Scope.Name() == meta.RESTScopeNameNamespace {
 			ns = obj.GetNamespace()
 			if ns == "" {
-				ns = defaultNS
-				if ns == "" {
-					ns = "default"
-				}
+				ns = cmp.Or(defaultNS, "default")
 				obj.SetNamespace(ns)
 			}
 			ri = dyn.Resource(mapping.Resource).Namespace(ns)
@@ -243,10 +241,8 @@ func YAMLDiff(before, after string) []DiffLine {
 		for j := m - 1; j >= 0; j-- {
 			if a[i] == b[j] {
 				dp[i][j] = dp[i+1][j+1] + 1
-			} else if dp[i+1][j] >= dp[i][j+1] {
-				dp[i][j] = dp[i+1][j]
 			} else {
-				dp[i][j] = dp[i][j+1]
+				dp[i][j] = max(dp[i+1][j], dp[i][j+1])
 			}
 		}
 	}
@@ -276,56 +272,46 @@ func YAMLDiff(before, after string) []DiffLine {
 }
 
 func compactDiff(full []DiffLine, ctx int) []DiffLine {
-	keep := make([]bool, len(full))
-	hasChange := false
-	for i, ln := range full {
-		if ln.Kind == DiffAdded || ln.Kind == DiffRemoved {
-			hasChange = true
-			for j := max(0, i-ctx); j <= min(len(full)-1, i+ctx); j++ {
-				keep[j] = true
-			}
-		}
-	}
-	if !hasChange {
-		return nil
-	}
 	var out []DiffLine
-	skipping := false
+	end := 0
 	for i, ln := range full {
-		if keep[i] {
-			skipping = false
-			out = append(out, ln)
-		} else if !skipping {
-			skipping = true
+		if ln.Kind != DiffAdded && ln.Kind != DiffRemoved {
+			continue
+		}
+		start := max(end, i-ctx)
+		if start > end {
 			out = append(out, DiffLine{DiffSkip, "…"})
 		}
+		end = min(len(full), i+ctx+1)
+		out = append(out, full[start:end]...)
+	}
+	if end > 0 && end < len(full) {
+		out = append(out, DiffLine{DiffSkip, "…"})
 	}
 	return out
 }
 
+func lineCounts(lines []string) map[string]int {
+	counts := make(map[string]int, len(lines))
+	for _, line := range lines {
+		counts[line]++
+	}
+	return counts
+}
+
 func fallbackDiff(a, b []string) []DiffLine {
-	oldSet := make(map[string]int, len(a))
-	for _, s := range a {
-		oldSet[s]++
-	}
-	newSet := make(map[string]int, len(b))
-	for _, s := range b {
-		newSet[s]++
-	}
 	var out []DiffLine
-	for _, s := range a {
-		if newSet[s] > 0 {
-			newSet[s]--
-		} else {
-			out = append(out, DiffLine{DiffRemoved, s})
+	appendChanges := func(lines, other []string, kind DiffKind) {
+		counts := lineCounts(other)
+		for _, line := range lines {
+			if counts[line] == 0 {
+				out = append(out, DiffLine{kind, line})
+			} else {
+				counts[line]--
+			}
 		}
 	}
-	for _, s := range b {
-		if oldSet[s] > 0 {
-			oldSet[s]--
-		} else {
-			out = append(out, DiffLine{DiffAdded, s})
-		}
-	}
+	appendChanges(a, b, DiffRemoved)
+	appendChanges(b, a, DiffAdded)
 	return out
 }

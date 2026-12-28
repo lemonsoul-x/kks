@@ -23,7 +23,6 @@ type WelcomeProps struct {
 	RenderLangPick  func(c *ui.Context, p *kit.Palette)
 	OnConnectConfig func(path string)
 	OnChooseConfig  func()
-	OnDemo          func()
 }
 
 // RenderWelcome 渲染启动引导页。
@@ -98,40 +97,23 @@ func RenderWelcome(c *ui.Context, p *kit.Palette, props WelcomeProps) {
 		if props.StartupError != "" {
 			ui.Text(c, i18n.T(props.StartupError)).FontSize(13).TextColor(p.Warn)
 		}
-		ui.Row(c).Opacity(max(0, (props.Progress-.4)/.6)).Translate(0, 14*(1-props.Progress)).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Opacity(max(0, (props.Progress-.4)/.6)).Translate(0, 14*(1-props.Progress)).AlignItems(ui.Center).Children(func() {
+			b := ui.ButtonBase(c).TextColor(p.OnAccent).Label(i18n.T("选择配置文件")).Disabled(props.Locked).OnClick(props.OnChooseConfig)
+			bg := p.Accent
 			if useGlass {
-				b := ui.ButtonBase(c).Padding(11, 22).Radius(22).TextColor(p.OnAccent).Label(i18n.T("选择配置文件")).Disabled(props.Locked).OnClick(props.OnChooseConfig)
-				bg := p.Accent
+				b.Padding(11, 22).Radius(22).Border(1, ui.RGBA(255, 255, 255, .28)).Shadow(0, 4, 14, 0, p.Accent.Alpha(.26))
 				if b.Hovered() {
 					bg = bg.Mix(p.Ink, .10)
 				}
-				b.Background(bg).Border(1, ui.RGBA(255, 255, 255, .28)).
-					Shadow(0, 4, 14, 0, p.Accent.Alpha(.26)).
-					Transition(ui.ElementTransition{Colors: true}).Children(func() {
-					ui.Text(c, i18n.T("选择配置文件")).FontSize(14).FontWeight(600)
-				})
-				demo := kit.ChromeGlassSurface(p, ui.ButtonBase(c).Padding(11, 20).TextColor(p.Ink).Label(i18n.T("体验演示")).Disabled(props.Locked).OnClick(props.OnDemo), 22)
-				if demo.Hovered() {
-					if p.Dark {
-						demo.Background(ui.RGBA(255, 255, 255, .14))
-					} else {
-						demo.Background(ui.RGBA(255, 255, 255, .86))
-					}
-				}
-				demo.Children(func() {
-					ui.Text(c, i18n.T("体验演示")).FontSize(14).FontWeight(500)
-				})
 			} else {
-				b := ui.ButtonBase(c).Padding(11, 20).Radius(8).TextColor(p.OnAccent).Label(i18n.T("选择配置文件")).Disabled(props.Locked).OnClick(props.OnChooseConfig)
-				bg := p.Accent
+				b.Padding(11, 20).Radius(8)
 				if b.Hovered() {
 					bg = bg.Mix(p.Ink, .12)
 				}
-				b.Background(bg).Transition(ui.ElementTransition{Colors: true}).Children(func() {
-					ui.Text(c, i18n.T("选择配置文件")).FontSize(14).FontWeight(600)
-				})
-				kit.Btn(c, p, i18n.T("体验演示")).Padding(11, 18).Disabled(props.Locked).OnClick(props.OnDemo)
 			}
+			b.Background(bg).Transition(ui.ElementTransition{Colors: true}).Children(func() {
+				ui.Text(c, i18n.T("选择配置文件")).FontSize(14).FontWeight(600)
+			})
 		})
 		if props.HasCacheFile {
 			ui.Text(c, i18n.T("仅在本机记住文件路径，下次启动时自动加载。")).FontSize(12).TextColor(p.Mute)

@@ -15,8 +15,7 @@ import (
 )
 
 func TestMapRelations(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	data := k8s.ReadTopology(t.Context(), a.client)
 	if len(data.Missing) > 0 {
 		t.Fatal(data.Missing)
@@ -33,18 +32,13 @@ func TestMapRelations(t *testing.T) {
 }
 
 func TestMapView(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/map")
 	tt := ui.NewTester(a.view, 1440, 900)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	name := "api-gateway-7d9f8c5b6d-2xq9d"
-	if err := tt.Click(name); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
+	mustClick(t, tt, name)
+	settleView(tt)
 	if a.detailTab != 4 || a.router.Path() != "/pod/default/"+name {
 		t.Fatal(a.router.Path())
 	}
@@ -54,8 +48,7 @@ func TestMapView(t *testing.T) {
 }
 
 func TestMapSelectorScope(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	ctx := t.Context()
 	_, err := a.client.Kubernetes().CoreV1().Services("default").Create(ctx, &core.Service{ObjectMeta: meta.ObjectMeta{Name: "manual", Namespace: "default"}}, meta.CreateOptions{})
 	if err != nil {
@@ -78,28 +71,21 @@ func TestMapSelectorScope(t *testing.T) {
 }
 
 func TestMapWatchAndFold(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/map")
 	tt := ui.NewTester(a.view, 1280, 1400)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	name := "api-gateway-7d9f8c5b6d-2xq9d"
 	toggle := func() {
 		t.Helper()
-		if err := tt.Click("default"); err != nil {
-			t.Fatal(err)
-		}
+		mustClick(t, tt, "default")
 		tt.Frame()
 	}
 	nextY := func(d time.Duration) float32 {
 		t.Helper()
 		tt.Advance(d)
 		tt.Frame()
-		r, ok := tt.Find("kube-system")
-		if !ok {
-			t.Fatal("找不到下一分组")
-		}
+		r := mustFind(t, tt, "kube-system")
 		return r.Y
 	}
 	start := nextY(0)
@@ -137,14 +123,11 @@ func TestMapWatchAndFold(t *testing.T) {
 }
 
 func TestMapFoldReducedMotion(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.router = ui.NewRouter("/map")
 	tt := ui.NewTesterWith(a.view, 1100, 750, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	for _, folded := range []bool{true, false} {
-		if err := tt.Click("default"); err != nil {
-			t.Fatal(err)
-		}
+		mustClick(t, tt, "default")
 		tt.Frame()
 		if tt.HasText("api-gateway-7d9f8c5b6d-2xq9d") == folded || len(a.topology.opening) != 0 {
 			t.Fatalf("减少动态效果时应立即完成切换，收起=%v", folded)
@@ -190,10 +173,7 @@ func TestMapResourceBorder(t *testing.T) {
 			}, 400, 100)
 			tt.SetScale(2)
 			tt.Frame()
-			r, ok := tt.Find("Service dns")
-			if !ok {
-				t.Fatal("缺少服务节点")
-			}
+			r := mustFind(t, tt, "Service dns")
 			got := tt.Image().RGBAAt(int((r.X+r.W/2)*2), int(r.Y*2))
 			if got.R != p.Hair.R || got.G != p.Hair.G || got.B != p.Hair.B {
 				t.Fatalf("深色=%v，焦点=%v，服务节点边框颜色异常 %v", p.Dark, focus, got)

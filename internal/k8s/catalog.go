@@ -61,41 +61,37 @@ func (r ResourceType) resourcePath(ns, name string) (string, error) {
 
 func (r ResourceType) List(ctx context.Context, client ClusterClient, ns string) ([]unstructured.Unstructured, error) {
 	var items []unstructured.Unstructured
-	if _, ok := client.(*Mock); ok {
-		items = demoResources(r)
-	} else {
-		path, err := r.resourcePath(ns, "")
+	path, err := r.resourcePath(ns, "")
+	if err != nil {
+		return nil, err
+	}
+	for token := ""; ; {
+		req := client.Kubernetes().CoreV1().RESTClient().Get().AbsPath(path).Param("limit", "500")
+		if token != "" {
+			req.Param("continue", token)
+		}
+		accept := "application/json"
+		if r.MetadataOnly() {
+			accept = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"
+		}
+		if r.Helm() {
+			req.Param("labelSelector", "owner=helm")
+		} else if r.API == "/api/v1" && r.Resource == "configmaps" {
+			// Helm 的发布记录可能包含用户提供的敏感值，仅从 Helm 页读取元数据。
+			req.Param("labelSelector", "owner!=helm")
+		}
+		raw, err := req.SetHeader("Accept", accept).DoRaw(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for token := ""; ; {
-			req := client.Kubernetes().CoreV1().RESTClient().Get().AbsPath(path).Param("limit", "500")
-			if token != "" {
-				req.Param("continue", token)
-			}
-			accept := "application/json"
-			if r.MetadataOnly() {
-				accept = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"
-			}
-			if r.Helm() {
-				req.Param("labelSelector", "owner=helm")
-			} else if r.API == "/api/v1" && r.Resource == "configmaps" {
-				// Helm 的发布记录可能包含用户提供的敏感值，仅从 Helm 页读取元数据。
-				req.Param("labelSelector", "owner!=helm")
-			}
-			raw, err := req.SetHeader("Accept", accept).DoRaw(ctx)
-			if err != nil {
-				return nil, err
-			}
-			var list unstructured.UnstructuredList
-			if err := json.Unmarshal(raw, &list); err != nil {
-				return nil, fmt.Errorf(i18n.T("解析资源列表失败：%w"), err)
-			}
-			items = append(items, list.Items...)
-			token = list.GetContinue()
-			if token == "" {
-				break
-			}
+		var list unstructured.UnstructuredList
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf(i18n.T("解析资源列表失败：%w"), err)
+		}
+		items = append(items, list.Items...)
+		token = list.GetContinue()
+		if token == "" {
+			break
 		}
 	}
 	out := items[:0]
@@ -163,16 +159,6 @@ func CustomType(crd unstructured.Unstructured) (ResourceType, error) {
 
 // Get 按需拉取单个资源的完整内容（用于 Secret 解密查看与非 Pod 资源编辑前的最新快照）。
 func (r ResourceType) Get(ctx context.Context, client ClusterClient, ns, name string) (*unstructured.Unstructured, error) {
-	if _, ok := client.(*Mock); ok {
-		for _, item := range demoResources(r) {
-			if item.GetName() == name && (r.Global || ns == "" || item.GetNamespace() == ns) {
-				cp := item.DeepCopy()
-				r.ensureTypeMeta(cp)
-				return cp, nil
-			}
-		}
-		return nil, fmt.Errorf(i18n.T("未找到资源 %s/%s"), ns, name)
-	}
 	path, err := r.resourcePath(ns, name)
 	if err != nil {
 		return nil, err
@@ -195,9 +181,6 @@ func (r ResourceType) Get(ctx context.Context, client ClusterClient, ns, name st
 
 // Delete 删除指定资源对象。
 func (r ResourceType) Delete(ctx context.Context, client ClusterClient, ns, name string) error {
-	if _, ok := client.(*Mock); ok {
-		return fmt.Errorf("%s", i18n.T("演示模式不执行集群操作"))
-	}
 	path, err := r.resourcePath(ns, name)
 	if err != nil {
 		return err

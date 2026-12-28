@@ -401,16 +401,6 @@ func (a *app) statusBar(c *ui.Context, p *kit.Palette) {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 			kit.StatusDot(c, p, col, a.refreshState())
 			ui.Text(c, name+" · "+status).FontSize(11).TextColor(p.Mute).SingleLine().Tooltip(a.loadErr)
-			if a.demoMetrics() {
-				demo := ui.ButtonBase(c).Row().Padding(2, 7).Radius(5).Background(p.Card.Mix(p.Warn, .14)).
-					Tooltip(i18n.T("当前使用演示数据，点击加载 kubeconfig")).OnClick(a.chooseKubeconfig)
-				if demo.Hovered() {
-					demo.Background(p.Card.Mix(p.Warn, .24))
-				}
-				demo.Children(func() {
-					ui.Text(c, i18n.T("演示模式")).FontSize(10.5).FontWeight(500).TextColor(p.Warn).NoWrap()
-				})
-			}
 		})
 		if a.hasAvailableUpdate() {
 			ver := service.DisplayVersion(a.update.lastResult.Latest.Version)

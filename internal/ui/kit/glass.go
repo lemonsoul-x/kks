@@ -19,11 +19,6 @@ func GlassTint(p *Palette, lightAlpha, darkAlpha float32) ui.Color {
 	return p.Card.Alpha(lightAlpha)
 }
 
-// GlassControl 返回支持悬停镜边微亮与按压微膨胀的交互式玻璃材质（用于覆盖实色画布的浮层控件）。
-func GlassControl(tint ui.Color) glass.Glass {
-	return glass.Glass{Tint: tint, Interactive: true}
-}
-
 // ChromeGlassSurface 为直接位于透明窗口系统玻璃（标题栏、侧边栏、欢迎页）上的控件提供明亮的半透光学表面，
 // 避免窗内 shader 对透明帧缓冲采样导致浅色模式发灰。
 func ChromeGlassSurface(p *Palette, e ui.Element, radius float32) ui.Element {
@@ -72,13 +67,4 @@ func ScrollEdgeTop(c *ui.Context, p *Palette, height float32) {
 	}
 	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough().
 		Material(glass.ScrollEdge{Background: p.Paper})
-}
-
-// ScrollEdgeBottom 在玻璃态下为滚动区底部叠加柔和渐隐边缘。
-func ScrollEdgeBottom(c *ui.Context, p *Palette, height float32) {
-	if !UseGlass(c) || height <= 0 {
-		return
-	}
-	ui.Box(c).Absolute().Bottom(0).Left(0).Right(0).Height(height).PassThrough().
-		Material(glass.ScrollEdge{Bottom: true, Background: p.Paper})
 }

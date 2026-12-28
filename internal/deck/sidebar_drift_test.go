@@ -14,8 +14,7 @@ import (
 //  2. 单步不超过 25pt（「自定义资源」上方 3 个标题在不同平台字体下总高约 47–51pt，峰值单步约 43%）；
 //  3. 动画后段（200ms 后）单步不超过 3pt——尾部瞬跳曾达 6.2pt，会被它抓住。
 func TestSidebarCollapseNoDrift(t *testing.T) {
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	tt := ui.NewTester(a.view, 1180, 760)
 	a.router = ui.NewRouter("/overview")
 

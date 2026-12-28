@@ -23,7 +23,6 @@ type OverviewProps struct {
 	MetricPeriod      *string
 	Samples           []service.UsageSample
 	MetricsErr        string
-	Demo              bool
 	Progress          float32
 	EventTargetRoute  func(ev corev1.Event) string
 	OnOpenPage        func(route string)
@@ -202,8 +201,6 @@ func utilizationCard(c *ui.Context, p *kit.Palette, props OverviewProps) {
 	kit.DashboardCard(c, ui.Column(c), p).Basis(380).Grow(696).Height(244).Gap(10).Children(func() {
 		kit.DashboardHeading(c, p, i18n.T("资源利用率"), func() {
 			switch {
-			case props.Demo:
-				ui.Text(c, i18n.T("演示 · ")+i18n.T(period)).FontSize(11).TextColor(p.Mute)
 			case props.MetricsErr != "":
 				ui.Text(c, i18n.T("采样中断")).FontSize(11).TextColor(p.Warn).Tooltip(props.MetricsErr)
 			case n >= 2 && samples[n-1].At.Sub(samples[0].At) < window:

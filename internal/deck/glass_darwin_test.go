@@ -31,8 +31,7 @@ func TestGlassWorkspace(t *testing.T) {
 		for _, collapsed := range []bool{false, true} {
 			a.sidebarCollapsed = collapsed
 			tt.Frame()
-			tt.Advance(time.Second)
-			tt.Frame()
+			settleView(tt)
 			img := tt.Image()
 			// 标题栏、侧边栏与状态栏共享真正的半透明玻璃外壳（不应被 99% 实色盖死）。
 			base := img.RGBAAt(4, 22)
@@ -49,10 +48,7 @@ func TestGlassWorkspace(t *testing.T) {
 			if content.A != 255 {
 				t.Errorf("深色=%v 收起=%v 主工作区画布应保持实色，实际 %v", dark, collapsed, content)
 			}
-			kpiRect, ok := tt.Find("查看节点")
-			if !ok {
-				t.Fatal("未找到节点指标卡片")
-			}
+			kpiRect := mustFind(t, tt, "查看节点")
 			card := img.RGBAAt(int(kpiRect.X+kpiRect.W-12), int(kpiRect.Y+12))
 			if card.A != 255 {
 				t.Errorf("深色=%v 收起=%v 指标卡片应保持实色，实际 %v", dark, collapsed, card)
@@ -89,14 +85,12 @@ func TestGlassWelcomeAndFloatingBatchBar(t *testing.T) {
 	}
 
 	// 2. 玻璃态下选中 Pod 时，顶部筛选栏保持可见，批量操作以底部悬浮玻璃胶囊呈现。
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	a.openPage("/pods")
 	tt := ui.NewTester(a.view, 1280, 760)
 	tt.SetVibrancy(true)
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 
 	a.setPodSel(&a.Pods[0], true)
 	a.notice = "已选中 1 个 Pod"
@@ -106,19 +100,14 @@ func TestGlassWelcomeAndFloatingBatchBar(t *testing.T) {
 	if !tt.HasText("筛选状态") {
 		t.Fatal("玻璃态下多选 Pod 不应隐藏顶部筛选栏")
 	}
-	bar, ok := tt.Find("已选 1 个 Pod")
-	if !ok {
-		t.Fatal("未找到底部悬浮批量操作条")
-	}
+	bar := mustFind(t, tt, "已选 1 个 Pod")
 	if bar.Y < 600 {
 		t.Errorf("悬浮批量操作条应位于页面底部，实际位置 %+v", bar)
 	}
 	if toast, ok := tt.Find("已选中 1 个 Pod"); ok && toast.Y+toast.H > bar.Y-6 {
 		t.Errorf("Toast 与底部悬浮批量操作条重叠：toast=%+v bar=%+v", toast, bar)
 	}
-	if err := tt.Click("取消选择"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "取消选择")
 	tt.Frame()
 	if len(a.podSel) != 0 || tt.HasText("已选 1 个 Pod") {
 		t.Fatal("点击取消选择后应关闭悬浮批量操作条")
@@ -127,8 +116,7 @@ func TestGlassWelcomeAndFloatingBatchBar(t *testing.T) {
 
 func TestGlassOverlaysAndMenubar(t *testing.T) {
 	// 1. 菜单栏 Popover 在系统材质下应保持透明根画布，不强铺不透明纸底。
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	mtt := ui.NewTester(a.newMenuView(), 380, 440)
 	mtt.SetVibrancy(true)
 	mtt.Advance(time.Second)
@@ -140,11 +128,8 @@ func TestGlassOverlaysAndMenubar(t *testing.T) {
 	// 2. 标题栏融合工具组按钮在玻璃态下仍可正常点击触发。
 	tt := ui.NewTester(a.view, 1280, 760)
 	tt.SetVibrancy(true)
-	tt.Advance(time.Second)
-	tt.Frame()
-	if err := tt.Click("应用 YAML 清单"); err != nil {
-		t.Fatalf("点击玻璃工具组「应用 YAML 清单」失败: %v", err)
-	}
+	settleView(tt)
+	mustClick(t, tt, "应用 YAML 清单")
 	tt.Frame()
 	if !a.applyModal.open {
 		t.Fatal("点击应用 YAML 清单后应打开模态弹窗")
@@ -156,19 +141,13 @@ func TestGlassOverlaysAndMenubar(t *testing.T) {
 	}
 
 	// 3. 刷新期间搜索框位置不应被「刷新中…」文字顶偏，且点击刷新按钮应触发旋转与顶部扫光。
-	beforeSearch, ok := tt.Find("搜索资源")
-	if !ok {
-		t.Fatal("未找到搜索入口")
-	}
+	beforeSearch := mustFind(t, tt, "搜索资源")
 	a.refreshing = true
 	a.refreshSeq++
 	tt.Frame()
 	tt.Advance(220 * time.Millisecond)
 	tt.Frame()
-	duringSearch, ok := tt.Find("搜索资源")
-	if !ok {
-		t.Fatal("刷新期间未找到搜索入口")
-	}
+	duringSearch := mustFind(t, tt, "搜索资源")
 	if duringSearch != beforeSearch {
 		t.Errorf("刷新期间搜索框位置发生抖动：before=%+v during=%+v", beforeSearch, duringSearch)
 	}
@@ -226,8 +205,7 @@ func TestGlassScreenshot(t *testing.T) {
 	}
 	save := func(tt *ui.Tester, dark bool, name string) {
 		tt.SetDark(dark)
-		tt.Advance(time.Second)
-		tt.Frame()
+		settleView(tt)
 		img := compositeOverWallpaper(tt.Image(), dark)
 		f, err := os.Create(filepath.Join(dir, name))
 		if err != nil {
@@ -239,8 +217,7 @@ func TestGlassScreenshot(t *testing.T) {
 		}
 	}
 
-	a := newApp()
-	a.ensurePods(nil)
+	a := newLoadedApp()
 	a.client = &testMetricsClient{ClusterClient: a.client}
 	tt := ui.NewTester(a.view, 1440, 900)
 	tt.SetScale(2)

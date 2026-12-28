@@ -177,9 +177,7 @@ func TestNotificationLevelSettingUI(t *testing.T) {
 	a := newApp()
 	a.openPage("/settings")
 	tt := ui.NewTester(a.view, 1180, 760)
-	if !tt.HasText("通知等级") {
-		t.Fatalf("设置页应显示通知等级，实际: %q", tt.Texts())
-	}
+	requireText(t, tt, "通知等级")
 	for _, tc := range []struct {
 		label, want string
 	}{
@@ -188,9 +186,7 @@ func TestNotificationLevelSettingUI(t *testing.T) {
 		{"关闭", service.NotifyOff},
 		{"全部", service.NotifyAll},
 	} {
-		if err := tt.Click(tc.label); err != nil {
-			t.Fatalf("点击通知等级 %q 失败: %v", tc.label, err)
-		}
+		mustClick(t, tt, tc.label)
 		tt.Frame()
 		if a.notifications.mode != tc.want {
 			t.Fatalf("点击 %q 后 mode=%q, want %q", tc.label, a.notifications.mode, tc.want)

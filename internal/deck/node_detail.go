@@ -37,7 +37,7 @@ func (a *app) nodeByName(name string) *corev1.Node {
 
 func (a *app) ensureNodeUsage() {
 	st := &a.nodeDet
-	if st.usageBusy || a.client == nil || a.demoMetrics() {
+	if st.usageBusy || a.client == nil {
 		return
 	}
 	if time.Since(st.usageAt) < 15*time.Second && st.usage != nil {
@@ -105,7 +105,7 @@ func (a *app) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 				cordonDesc = fmt.Sprintf(i18n.T("恢复节点 %s 的调度能力（Uncordon），允许调度器向此节点分配新 Pod。"), node.Name)
 				targetSched = true
 			}
-			a.clusterBtn(c, p, cordonLabel, false).OnClick(func() {
+			kit.Btn(c, p, cordonLabel).OnClick(func() {
 				nodeName := node.Name
 				a.openGenericConfirm(
 					cordonLabel+" · "+nodeName,
@@ -122,7 +122,7 @@ func (a *app) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 					}, nil,
 				)
 			})
-			a.clusterBtn(c, p, i18n.T("驱逐节点"), true).OnClick(func() {
+			kit.Btn(c, p, i18n.T("驱逐节点")).TextColor(p.Signal).OnClick(func() {
 				nodeName := node.Name
 				a.openGenericConfirm(
 					fmt.Sprintf(i18n.T("驱逐节点 · %s"), nodeName),
@@ -141,35 +141,18 @@ func (a *app) nodeDetail(c *ui.Context, p *kit.Palette, r *ui.Route) {
 					}, nil,
 				)
 			})
-			kit.IconBtn(c, p, i18n.T("收起"), func(col ui.Color) { ui.Text(c, "×").FontSize(18).TextColor(col) }).Tooltip(i18n.T("收起 · Esc")).OnClick(func() {
-				if a.router.CanGoBack() {
-					a.router.Back()
-				} else {
-					a.openPage("/nodes")
-				}
-			})
+			detailCloseButton(c, p).OnClick(a.closeDetail)
 		})
 
-		panelBG := p.Card
-		if st.tab == 0 {
-			panelBG = ui.Transparent
-		}
-		ui.Column(c).Grow(1).MinHeight(0).Gap(10).Margin(0, kit.PageListInset, 12, kit.PageListInset).Children(func() {
-			kit.SlideTabs(c, p, &st.tab, false, i18n.T("概览"), "YAML", i18n.T("事件"))
-			surface := ui.Column(c).Grow(1).MinHeight(0).Radius(kit.CardRadius(c)).Background(panelBG).Clip()
-			if panelBG != ui.Transparent {
-				surface.Border(1, p.Hair2)
+		detailTabs(c, p, &st.tab, st.tab == 0, []string{i18n.T("概览"), "YAML", i18n.T("事件")}, func() {
+			switch st.tab {
+			case 1:
+				a.nodeYAMLPanel(c, p, node)
+			case 2:
+				a.nodeEventsPanel(c, p, node)
+			default:
+				a.nodeOverviewPanel(c, p, node)
 			}
-			surface.Children(func() {
-				switch st.tab {
-				case 1:
-					a.nodeYAMLPanel(c, p, node)
-				case 2:
-					a.nodeEventsPanel(c, p, node)
-				default:
-					a.nodeOverviewPanel(c, p, node)
-				}
-			})
 		})
 	})
 }
@@ -181,7 +164,6 @@ func (a *app) nodeOverviewPanel(c *ui.Context, p *kit.Palette, node *corev1.Node
 		Pods:         a.Pods,
 		LiveUsage:    live,
 		HasLive:      hasLive,
-		Demo:         a.demoMetrics(),
 		ShowLabels:   &a.nodeDet.showLabels,
 		RenderPodRow: a.linkedPodRow,
 	})
@@ -197,12 +179,7 @@ func (a *app) nodeYAMLPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
 }
 
 func (a *app) nodeEventsPanel(c *ui.Context, p *kit.Palette, node *corev1.Node) {
-	var evs []*corev1.Event
-	for i := range a.Events {
-		ev := &a.Events[i]
-		if ev.InvolvedObject.Kind == "Node" && ev.InvolvedObject.Name == node.Name {
-			evs = append(evs, ev)
-		}
-	}
-	a.eventsPanel(c, p, i18n.T("节点事件"), i18n.T("该节点暂无事件"), &a.nodeDet.eventState, evs)
+	a.eventsPanel(c, p, i18n.T("节点事件"), i18n.T("该节点暂无事件"), &a.nodeDet.eventState, func(ev *corev1.Event) bool {
+		return ev.InvolvedObject.Kind == "Node" && ev.InvolvedObject.Name == node.Name
+	})
 }

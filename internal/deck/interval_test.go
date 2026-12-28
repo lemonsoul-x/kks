@@ -17,9 +17,7 @@ func TestIntervalSetting(t *testing.T) {
 	tt := ui.NewTester(a.view, 900, 600)
 	stopped := false
 	a.metricsCancel = func() { stopped = true }
-	if err := tt.Click("15 秒"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "15 秒")
 	if !stopped || a.metricsCancel != nil || a.sampleInterval != 15*time.Second {
 		t.Fatal("应立即停止原定时器并更新采样间隔")
 	}
@@ -46,14 +44,11 @@ func TestSidebarMotion(t *testing.T) {
 		return -1
 	}
 	from := position()
-	if err := tt.Click("Pod"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "Pod")
 	tt.Advance(110 * time.Millisecond)
 	tt.Frame()
 	mid := position()
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	to := position()
 	if from < 0 || mid <= from || to <= mid {
 		t.Fatalf("选中背景未移动：%d → %d → %d", from, mid, to)
@@ -68,8 +63,7 @@ func TestSidebarMotion(t *testing.T) {
 	}
 	a.openPage("/nodes")
 	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
+	settleView(tt)
 	nodes, _ := tt.Find("节点")
 	if y := position(); y < int(nodes.Y)-1 || y > int(nodes.Y)+1 {
 		t.Fatalf("连续切换后未停在节点：%d，预期 %v", y, nodes)
@@ -87,9 +81,7 @@ func TestMixedSampleIntervals(t *testing.T) {
 		a.pushSample(service.UsageSample{At: now.Add(-age), CPU: .2, Mem: .3})
 	}
 	tt := ui.NewTester(a.view, 1100, 720)
-	if !tt.HasText("已采集 5 个点") {
-		t.Fatal(tt.Texts())
-	}
+	requireText(t, tt, "已采集 5 个点")
 	tt.Image()
 }
 
@@ -99,10 +91,7 @@ func TestCollapsedSidebarTip(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 720)
 	tt.Frame()
 	const label = "资源地图"
-	r, ok := tt.Find(label)
-	if !ok {
-		t.Fatal("未找到导航按钮")
-	}
+	r := mustFind(t, tt, label)
 	count := func() int {
 		n := 0
 		for _, s := range tt.Texts() {

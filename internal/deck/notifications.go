@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo"
 
 	"kks/internal/i18n"
-	"kks/internal/k8s"
 	"kks/internal/service"
 )
 
@@ -72,8 +71,7 @@ func (a *app) desktop(route, summary string, level service.AlertLevel) {
 	if test {
 		route = "/settings"
 	}
-	_, mock := a.client.(*k8s.Mock)
-	if a.win == nil || !test && (mock || !s.allows(level)) {
+	if a.win == nil || !test && !s.allows(level) {
 		return
 	}
 	if !mygo.NotificationsSupported() {
