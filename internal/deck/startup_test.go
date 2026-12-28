@@ -594,3 +594,46 @@ clusters:
 		t.Setenv("KUBECONFIG", path)
 	}
 }
+
+func TestWelcomeTitleBarRightInset(t *testing.T) {
+	a := newWindowApp()
+	a.restoreConfig(t.TempDir(), nil)
+	const width = 900
+	tt := ui.NewTester(a.view, width, 600)
+	find := func(text string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(text)
+		if !ok {
+			t.Fatalf("未找到 %q：%v", text, tt.Texts())
+		}
+		return r
+	}
+
+	// macOS：左侧为红绿灯，右侧无窗口按钮。
+	tt.SetTitleBar(ui.TitleBar{Height: 54, Left: 78, Right: 0})
+	tt.Advance(time.Second)
+	tt.Frame()
+	macTitle := find("KKS")
+	macLang := find("简体中文")
+	if macTitle.X != 86 {
+		t.Fatalf("macOS 标题左边缘应避开红绿灯为 86，实际 %.1f", macTitle.X)
+	}
+
+	// Windows：右侧为最小化/最大化/关闭按钮（共 138 DIP），语言选择器应完整避让。
+	const rightControls = float32(138)
+	tt.SetTitleBar(ui.TitleBar{Height: 54, Left: 0, Right: rightControls, Bottom: 54})
+	tt.Frame()
+	winTitle := find("KKS")
+	winLang := find("简体中文")
+	if winTitle.X != 20 {
+		t.Fatalf("Windows 标题左边缘应为 20，实际 %.1f", winTitle.X)
+	}
+	// 下拉框内“简体中文”右侧还有 8pt 间距 + 14pt 箭头 + 12pt 内边距 = 34pt，总右边缘必须留在窗口按钮区左侧。
+	triggerRight := winLang.X + winLang.W + 34
+	if triggerRight > width-rightControls {
+		t.Fatalf("Windows 启动页语言选择器右边缘 %.1f 与窗口按钮区 [%.1f, %d] 重叠", triggerRight, width-rightControls, width)
+	}
+	if shift := macLang.X - winLang.X; shift < rightControls-24 {
+		t.Fatalf("Windows 启动页语言选择器未按窗口按钮宽度左移：mac=%.1f win=%.1f shift=%.1f", macLang.X, winLang.X, shift)
+	}
+}

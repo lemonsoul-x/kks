@@ -31,7 +31,7 @@ func RenderWelcome(c *ui.Context, p *kit.Palette, props WelcomeProps) {
 	useGlass := kit.UseGlass(c)
 	cardRadius := kit.CardRadius(c)
 	bar := c.TitleBar()
-	ui.Row(c).Height(max(bar.Height, 54)).Padding(0, 24, 0, max(bar.Left+8, 20)).AlignItems(ui.Center).DragWindow().Children(func() {
+	ui.Row(c).Height(max(bar.Height, 54)).Shrink(0).Padding(0, max(bar.Right+8, 24), 0, max(bar.Left+8, 20)).AlignItems(ui.Center).DragWindow().Children(func() {
 		ui.Text(c, "KKS").FontSize(15).FontWeight(700).TextColor(p.Ink)
 		ui.Box(c).Grow(1)
 		if props.RenderLangPick != nil {
