@@ -95,6 +95,7 @@ func (a *app) deploymentList(c *ui.Context, p *kit.Palette) {
 		Available:   a.Deployments != nil,
 		ScopeLabel:  a.overviewNamespace,
 		ListState:   &a.deploymentState,
+		RenderTabs:  func() { a.workloadTabs(c, p, 0) },
 		Highlight: func(row ui.Element, name, ns string) ui.Element {
 			return a.searchRow(row, p, "/deployments", name, ns)
 		},

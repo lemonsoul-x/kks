@@ -15,10 +15,21 @@ func TestResourcePages(t *testing.T) {
 		t.Run(page.Title, func(t *testing.T) {
 			a := newApp()
 			tt := ui.NewTester(a.view, 1440, 900)
-			mustClick(t, tt, page.Title)
+			switch {
+			case route == "/workloads":
+				mustClick(t, tt, "工作负载")
+				settleView(tt)
+				mustClick(t, tt, "StatefulSet")
+			case isExtraResourceRoute(route):
+				mustClick(t, tt, "配置与扩展")
+				settleView(tt)
+				mustClick(t, tt, page.Title)
+			default:
+				mustClick(t, tt, page.Title)
+			}
 			settleView(tt)
 			if a.router.Path() != route || a.browser == nil {
-				t.Fatal(route)
+				t.Fatal(route, a.router.Path())
 			}
 			for _, k := range page.Kinds {
 				a.loadBrowser(route, k, "", "")

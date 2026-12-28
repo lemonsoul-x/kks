@@ -47,6 +47,8 @@ type app struct {
 	darkOverride *bool
 	// sidebarCollapsed 为 true 时左侧边栏收起为图标栏（⌘\ 或标题栏按钮切换）。
 	sidebarCollapsed bool
+	// sidebarExtraOpen 控制侧边栏「配置与扩展」次级分组是否展开。
+	sidebarExtraOpen bool
 
 	// closeQuits 为 true 时点击窗口关闭按钮直接退出；默认只关闭窗口，应用留在后台（仅 macOS）。
 	closeQuits bool
@@ -603,6 +605,9 @@ func (a *app) clusterPill(c *ui.Context, p *kit.Palette, open float32) {
 			}
 		}
 		m.Separator()
+		if m.Item(i18n.T("管理集群…")).Chosen() {
+			a.openPage("/clusters")
+		}
 		if m.Item(i18n.T("选择 kubeconfig…")).Chosen() {
 			a.chooseKubeconfig()
 		}

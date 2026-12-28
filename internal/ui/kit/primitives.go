@@ -123,6 +123,11 @@ func SearchField(c *ui.Context, p *Palette, query *string, placeholder, label st
 
 // SlideTabs 是横向滑动页签：选中背景在页签间滑动，文字颜色随选中态混入强调色。
 func SlideTabs(c *ui.Context, p *Palette, sel *int, grow bool, labels ...string) {
+	SlideTabsOnSelect(c, p, *sel, grow, func(i int) { *sel = i }, labels...)
+}
+
+// SlideTabsOnSelect 渲染带回调的横向滑动页签，适合切换路由或触发异步加载的场景。
+func SlideTabsOnSelect(c *ui.Context, p *Palette, active int, grow bool, onSelect func(int), labels ...string) {
 	useGlass := UseGlass(c)
 	tabRadius := float32(7)
 	if useGlass {
@@ -131,7 +136,7 @@ func SlideTabs(c *ui.Context, p *Palette, sel *int, grow bool, labels ...string)
 	row := ui.Row(c).Gap(3).Shrink(0)
 	row.Children(func() {
 		for i, l := range labels {
-			on := *sel == i
+			on := active == i
 			b := ui.ButtonBase(c.Key(l)).Row().Height(28).Padding(0, 12).Radius(tabRadius).Center().Label(l)
 			if grow {
 				b.Grow(1)
@@ -146,7 +151,12 @@ func SlideTabs(c *ui.Context, p *Palette, sel *int, grow bool, labels ...string)
 				b.Background(p.Hover)
 			}
 			col = col.Mix(p.Accent, TabHighlight(b, on))
-			b.OnClick(func() { *sel = i }).Children(func() {
+			idx := i
+			b.OnClick(func() {
+				if onSelect != nil {
+					onSelect(idx)
+				}
+			}).Children(func() {
 				if on {
 					type slideTabSelection struct{}
 					pill := ui.Box(c).Absolute().ZIndex(-1).Top(0).Bottom(0).Left(0).Right(0).Radius(tabRadius).IgnoreInput(true).

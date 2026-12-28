@@ -120,17 +120,15 @@ func (a *app) searchResults() {
 		group("命名空间", len(a.Namespaces), func(i int) searchResult { return searchResult{title: a.Namespaces[i].Name, route: "/namespaces"} })
 	}
 	start := len(s.rows)
-	for _, g := range navGroups {
-		for _, item := range g.items {
-			title := i18n.T(item.label)
-			if !strings.Contains(strings.ToLower(title), q) && !strings.Contains(strings.TrimPrefix(item.route, "/"), q) {
-				continue
-			}
-			if len(s.rows) == start {
-				s.rows = append(s.rows, searchResult{header: true, title: i18n.T("页面")})
-			}
-			s.rows = append(s.rows, searchResult{title: title, route: item.route, page: true})
+	for _, item := range searchablePages {
+		title := i18n.T(item.label)
+		if !strings.Contains(strings.ToLower(title), q) && !strings.Contains(strings.TrimPrefix(item.route, "/"), q) {
+			continue
 		}
+		if len(s.rows) == start {
+			s.rows = append(s.rows, searchResult{header: true, title: i18n.T("页面")})
+		}
+		s.rows = append(s.rows, searchResult{title: title, route: item.route, page: true})
 	}
 	if len(s.rows) > start {
 		s.rows[start].detail = strconv.Itoa(len(s.rows) - start - 1)

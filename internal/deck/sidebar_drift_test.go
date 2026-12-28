@@ -19,15 +19,15 @@ func TestSidebarCollapseNoDrift(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 	a.router = ui.NewRouter("/overview")
 
-	// dir=−1 收起（只允许上移），dir=+1 展开（只允许下移）；「自定义资源」仅存在于侧边栏，探针稳定。
+	// dir=−1 收起（只允许上移），dir=+1 展开（只允许下移）；「集群事件」位于两个分组标题下方，探针稳定。
 	sample := func(dir float64) {
 		t.Helper()
-		cur, _ := tt.Find("自定义资源")
+		cur, _ := tt.Find("集群事件")
 		for i := 0; i < 10; i++ {
 			prev := cur.Y
 			tt.Advance(50 * time.Millisecond)
 			tt.Frame()
-			cur, _ = tt.Find("自定义资源")
+			cur, _ = tt.Find("集群事件")
 			moved := float64(cur.Y - prev)
 			if moved*dir < -1e-6 {
 				t.Errorf("动画反向漂移：Y %.1f→%.1f", prev, cur.Y)
@@ -40,12 +40,12 @@ func TestSidebarCollapseNoDrift(t *testing.T) {
 	// 高频采样动画尾部（20ms 一帧），抓收尾瞬跳。
 	tail := func() {
 		t.Helper()
-		cur, _ := tt.Find("自定义资源")
+		cur, _ := tt.Find("集群事件")
 		for i := 0; i < 15; i++ {
 			prev := cur.Y
 			tt.Advance(20 * time.Millisecond)
 			tt.Frame()
-			cur, _ := tt.Find("自定义资源")
+			cur, _ := tt.Find("集群事件")
 			if d := absF(float64(cur.Y - prev)); d > 3 {
 				t.Errorf("尾部瞬跳 %.1fpt（Y %.1f→%.1f）：标题槽占位应随展开度归零", d, prev, cur.Y)
 			}
@@ -74,26 +74,49 @@ func absF(v float64) float64 {
 }
 
 func TestSidebarFitsWithoutScroll(t *testing.T) {
-	// 覆盖默认尺寸（1440×900）与 Windows 1080p@125% 工作区自适应后的客户区高度（792-8=784）。
+	// 默认态下：覆盖 900 与 Windows 1080p@125%（784）高度，侧边栏不溢出且底部工具区固定在状态栏上方。
 	for _, h := range []int{900, 784} {
 		a := newLoadedApp()
 		tt := ui.NewTester(a.view, 1440, h)
 		tt.SetTitleBar(ui.TitleBar{Height: 54, Right: 138, Bottom: 54})
 		settleView(tt)
 		overview := mustFind(t, tt, "概览")
+		extra := mustFind(t, tt, "配置与扩展")
+		terminal := mustFind(t, tt, "终端")
 		settings := mustFind(t, tt, "设置")
-		// 底部状态栏占 32pt，最后一项「设置」按钮底边应完全落在状态栏上方。
 		if bottom := settings.Y + settings.H; bottom > float32(h-32) {
-			t.Errorf("高度 %d 下侧边栏末项底边 %.1f 超出状态栏顶部 %d", h, bottom, h-32)
+			t.Errorf("高度 %d 下底部「设置」底边 %.1f 超出状态栏顶部 %d", h, bottom, h-32)
 		}
-		// 尝试在侧边栏内向下滚动，若无溢出则首项位置应完全不变。
+		if extra.Y+extra.H >= terminal.Y {
+			t.Errorf("高度 %d 下中部导航末项 %.1f 与底部固定工具区 %.1f 重叠", h, extra.Y+extra.H, terminal.Y)
+		}
 		tt.Move(overview.X, overview.Y)
 		tt.Scroll(overview.X, overview.Y, 0, 200)
 		tt.Frame()
 		after := mustFind(t, tt, "概览")
 		if after.Y != overview.Y {
-			t.Errorf("高度 %d 下侧边栏不应产生纵向滚动：概览 Y %.1f → %.1f", h, overview.Y, after.Y)
+			t.Errorf("高度 %d 下默认侧边栏不应产生纵向滚动：概览 Y %.1f → %.1f", h, overview.Y, after.Y)
 		}
+	}
+
+	// 展开「配置与扩展」后，1440×900 下仍应一屏完整显示且无纵向滚动。
+	a := newLoadedApp()
+	tt := ui.NewTester(a.view, 1440, 900)
+	tt.SetTitleBar(ui.TitleBar{Height: 54, Right: 138, Bottom: 54})
+	settleView(tt)
+	mustClick(t, tt, "配置与扩展")
+	settleView(tt)
+	overview := mustFind(t, tt, "概览")
+	custom := mustFind(t, tt, "自定义资源")
+	terminal := mustFind(t, tt, "终端")
+	if custom.Y+custom.H >= terminal.Y {
+		t.Errorf("展开全部后「自定义资源」底边 %.1f 超出底部工具区 %.1f", custom.Y+custom.H, terminal.Y)
+	}
+	tt.Move(overview.X, overview.Y)
+	tt.Scroll(overview.X, overview.Y, 0, 200)
+	tt.Frame()
+	if after := mustFind(t, tt, "概览"); after.Y != overview.Y {
+		t.Errorf("展开全部后 900 高窗口不应产生纵向滚动：概览 Y %.1f → %.1f", overview.Y, after.Y)
 	}
 }
 

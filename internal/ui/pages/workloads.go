@@ -23,6 +23,7 @@ type DeploymentListProps struct {
 	Available    bool
 	ScopeLabel   string
 	ListState    *ui.ListState
+	RenderTabs   func()
 	Highlight    func(row ui.Element, name, ns string) ui.Element
 	OnApplyYAML  func()
 	OnOpenDetail func(ns, name string)
@@ -36,9 +37,12 @@ func RenderDeploymentList(c *ui.Context, p *kit.Palette, props DeploymentListPro
 	}
 	props.ListState.Key = func(i int) any { return [2]string{props.Deployments[i].Namespace, props.Deployments[i].Name} }
 	ui.Column(c).Fill().Children(func() {
-		kit.PageHead(c, p, i18n.T("资源"), i18n.T("部署"), fmt.Sprintf(i18n.T("%d 个 · %s"), len(props.Deployments), i18n.T(props.ScopeLabel)), func() {
+		kit.PageHead(c, p, i18n.T("资源"), i18n.T("工作负载"), fmt.Sprintf(i18n.T("%d 个 · %s"), len(props.Deployments), i18n.T(props.ScopeLabel)), func() {
 			kit.Btn(c, p, i18n.T("应用 YAML")).OnClick(props.OnApplyYAML)
 		})
+		if props.RenderTabs != nil {
+			props.RenderTabs()
+		}
 		kit.Table(c, p, props.ListState, deploymentCols, len(props.Deployments), func(i int) {
 			dep := props.Deployments[i]
 			desired := dep.Status.Replicas

@@ -229,6 +229,9 @@ func (a *app) setAppearance(dark *bool) {
 }
 
 func (a *app) openPage(route string) {
+	if isExtraResourceRoute(route) {
+		a.sidebarExtraOpen = true
+	}
 	if a.router.Path() != route {
 		a.router.Push(route)
 	}
@@ -252,67 +255,163 @@ var navGroups = []struct {
 	}},
 	{"资源", []navItem{
 		{"Pod", "/pods", kit.FigPod},
-		{"部署", "/deployments", kit.FigDeployment},
-		{"工作负载", "/workloads", kit.FigDeployment},
+		{"工作负载", "/deployments", kit.FigDeployment},
 		{"网络", "/network", kit.FigNetwork},
-		{"存储", "/storage", kit.FigStorage},
-		{"配置", "/config", kit.FigConfiguration},
-		{"访问控制", "/access", kit.FigAccess},
 		{"集群事件", "/events", kit.FigEvent},
-	}},
-	{"扩展", []navItem{
-		{"Helm", "/helm", kit.FigNamespace},
-		{"自定义资源", "/custom", kit.FigPod},
-	}},
-	{"工具", []navItem{
-		{"终端", "/terminal", kit.FigTerminal},
-		{"端口转发", "/forward", kit.FigPortForward},
-		{"设置", "/settings", kit.FigSidebarSettings},
 	}},
 }
 
+// extraNavItems 归入侧边栏可折叠分组「配置与扩展」，默认收起以保持左侧呼吸感，点击分组或打开对应页面时展开。
+var extraNavItems = []navItem{
+	{"存储", "/storage", kit.FigStorage},
+	{"配置", "/config", kit.FigConfiguration},
+	{"访问控制", "/access", kit.FigAccess},
+	{"Helm", "/helm", kit.FigHelm},
+	{"自定义资源", "/custom", kit.FigCatalog},
+}
+
+// footerNavItems 固定在侧边栏底部，让常用工具与设置始终触手可及。
+var footerNavItems = []navItem{
+	{"终端", "/terminal", kit.FigTerminal},
+	{"端口转发", "/forward", kit.FigPortForward},
+	{"设置", "/settings", kit.FigSidebarSettings},
+}
+
+func isExtraResourceRoute(route string) bool {
+	for _, item := range extraNavItems {
+		if item.route == route {
+			return true
+		}
+	}
+	return false
+}
+
+// searchablePages 供 ⌘K 全局搜索跳转所有页面。
+var searchablePages = []struct {
+	label, route string
+}{
+	{"概览", "/overview"},
+	{"资源地图", "/map"},
+	{"集群", "/clusters"},
+	{"节点", "/nodes"},
+	{"命名空间", "/namespaces"},
+	{"Pod", "/pods"},
+	{"工作负载", "/deployments"},
+	{"部署", "/deployments"},
+	{"网络", "/network"},
+	{"存储", "/storage"},
+	{"配置", "/config"},
+	{"访问控制", "/access"},
+	{"Helm", "/helm"},
+	{"自定义资源", "/custom"},
+	{"集群事件", "/events"},
+	{"终端", "/terminal"},
+	{"端口转发", "/forward"},
+	{"设置", "/settings"},
+}
+
+func navSelected(path, itemRoute string) bool {
+	page := pageOf(path)
+	if itemRoute == "/deployments" {
+		return page == "deployments" || page == "workloads"
+	}
+	return page == strings.TrimPrefix(itemRoute, "/")
+}
+
 func (a *app) sidebar(c *ui.Context, p *kit.Palette) {
-	// 展开度 0=收起 1=展开：宽度、发丝线宽度与文字透明度都跟随这一个动画值。
-	// 两态共用同一棵树，图标与集群徽标位置在动画全程严格不动，收起时文字被滚动区裁掉。
-	s := ui.Scroll(c).Shrink(0).Padding(8, 12, 8, 12).Gap(7)
+	// 展开度 0=收起 1=展开：宽度与文字透明度跟随同一个动画值，
+	// 两态共用同一棵树，图标与集群徽标位置在动画全程严格不动，收起时文字被裁掉。
+	rail := ui.Column(c).Shrink(0)
 	open := float32(0)
 	if !a.sidebarCollapsed {
 		open = 1
 	}
-	open = s.AnimateTo("展开", open, kit.PageMotion)
-	s.Width(62 + (205-62)*open)
-	s.Children(func() {
-		a.clusterPill(c, p, open)
-		for i, group := range navGroups {
-			if i > 0 {
-				// 发丝线随展开度从 24pt 居中加宽到与内容同宽；收起态与展开态都保留分组分隔。
-				ui.Box(c).Height(1).Width(24 + 157*open).AlignSelf(ui.Center).Background(p.Hair)
+	open = rail.AnimateTo("展开", open, kit.PageMotion)
+	rail.Width(62 + (205-62)*open).Children(func() {
+		ui.Scroll(c).Grow(1).MinHeight(0).Padding(12, 12, 12, 12).Gap(14).Children(func() {
+			a.clusterPill(c, p, open)
+			for _, group := range navGroups {
+				groupBox := ui.Column(c).Gap(2)
+				groupBox.Children(func() {
+					if group.title != "" && open > 0 {
+						// 标题高度随展开度收放（Collapsible 的做法：套一层按上一帧内容高度裁剪的壳），
+						// 高度连续过渡，图标列不会上下漂移；open 归零（高度已为 0）时才真正移除，
+						// 让收起态 HasText 不再命中标题。
+						title := ui.Column(c).Shrink(0)
+						title.Children(func() {
+							inner := ui.Column(c).Shrink(0)
+							inner.Children(func() {
+								ui.Text(c, i18n.T(group.title)).FontSize(10.5).FontWeight(600).LetterSpacing(0.8).TextColor(p.Mute).
+									Opacity(open).Padding(0, 10, 3, 10)
+							})
+							if open < 1 {
+								// 负 bottom margin 同步抵消标题槽与按钮间残留的 Gap(2)：
+								// 不抵消的话，open 归零移除节点那一刻，每个分组会瞬跳 2pt。
+								title.ClipY().Height(open*inner.Bounds().H).Margin(0, 0, -2*(1-open), 0)
+							}
+						})
+					}
+					for _, item := range group.items {
+						a.navButton(c, p, item, groupBox, open)
+					}
+				})
 			}
-			groupBox := ui.Column(c).Gap(1)
-			groupBox.Children(func() {
-				if group.title != "" && open > 0 {
-					// 标题高度随展开度收放（Collapsible 的做法：套一层按上一帧内容高度裁剪的壳），
-					// 高度连续过渡，图标列不会上下漂移；open 归零（高度已为 0）时才真正移除，
-					// 让收起态 HasText 不再命中标题。
-					title := ui.Column(c).Shrink(0)
-					title.Children(func() {
+			// 「配置与扩展」手风琴分组：保留全部次级资源入口，默认收起避免左侧过密。
+			extraGroup := ui.Column(c).Gap(2)
+			extraTarget := float32(0)
+			if a.sidebarExtraOpen {
+				extraTarget = 1
+			}
+			extraOpen := extraGroup.AnimateTo("展开扩展", extraTarget, kit.PageMotion)
+			extraGroup.Children(func() {
+				if open > 0 {
+					headerShell := ui.Column(c).Shrink(0)
+					headerShell.Children(func() {
 						inner := ui.Column(c).Shrink(0)
 						inner.Children(func() {
-							ui.Text(c, i18n.T(group.title)).FontSize(10).FontWeight(600).LetterSpacing(0.8).TextColor(p.Mute).
-								Opacity(open).Padding(0, 10, 2, 10)
+							hdr := ui.ButtonBase(c).Row().Height(24).Radius(6).Padding(0, 10).Gap(6).AlignItems(ui.Center).
+								Label(i18n.T("配置与扩展")).OnClick(func() { a.sidebarExtraOpen = !a.sidebarExtraOpen })
+							col := p.Mute
+							if hdr.Hovered() {
+								hdr.Background(p.Hover)
+								col = p.Ink2
+							}
+							hdr.Opacity(open).Children(func() {
+								ui.Text(c, i18n.T("配置与扩展")).FontSize(10.5).FontWeight(600).LetterSpacing(0.8).TextColor(col).NoWrap()
+								ui.Box(c).Grow(1)
+								if !a.sidebarExtraOpen {
+									ui.Text(c, strconv.Itoa(len(extraNavItems))).FontSize(10).FontWeight(600).FontFeatures("tnum").TextColor(p.Mute)
+								}
+								ui.Icon(c, kit.IconChevronRight).Size(12, 12).TextColor(col).Rotate(90 * extraOpen)
+							})
 						})
 						if open < 1 {
-							// 负 bottom margin 同步抵消标题槽与按钮间残留的 Gap(1)：
-							// 不抵消的话，open 归零移除节点那一刻，每个分组会瞬跳 1pt。
-							title.ClipY().Height(open*inner.Bounds().H).Margin(0, 0, -1*(1-open), 0)
+							headerShell.ClipY().Height(open*inner.Bounds().H).Margin(0, 0, -2*(1-open), 0)
 						}
 					})
 				}
-				for _, item := range group.items {
-					a.navButton(c, p, item, groupBox, open)
+				if extraOpen > 0 {
+					body := ui.Column(c).Shrink(0)
+					body.Children(func() {
+						inner := ui.Column(c).Gap(2).Shrink(0)
+						inner.Children(func() {
+							for _, item := range extraNavItems {
+								a.navButton(c, p, item, extraGroup, open)
+							}
+						})
+						if extraOpen < 1 {
+							body.ClipY().Height(extraOpen * inner.Bounds().H).Opacity(extraOpen)
+						}
+					})
 				}
 			})
-		}
+		})
+		footer := ui.Column(c).Shrink(0).Padding(8, 12, 10, 12).Gap(2).BorderWidth(1, 0, 0, 0).BorderColor(p.Hair2)
+		footer.Children(func() {
+			for _, item := range footerNavItems {
+				a.navButton(c, p, item, footer, open)
+			}
+		})
 	})
 }
 
@@ -347,14 +446,14 @@ func (a *app) navButton(c *ui.Context, p *kit.Palette, item navItem, group ui.El
 	col, weight := p.Mute, 500
 	bg := p.Active.Alpha(0)
 	selected := false
-	b := ui.ButtonBase(c.Key(item.label)).Row().Height(28).Radius(navRadius).
+	b := ui.ButtonBase(c.Key(item.label)).Row().Height(30).Radius(navRadius).
 		AlignItems(ui.Center).Label(i18n.T(item.label)).Disabled(item.route == "").
 		Padding(0, 10).Gap(10).Justify(ui.Start)
 	if a.sidebarCollapsed {
 		sidebarTip(c, p, b, i18n.T(item.label))
 	}
 	switch {
-	case pageOf(a.router.Path()) == strings.TrimPrefix(item.route, "/"):
+	case navSelected(a.router.Path(), item.route):
 		selected, weight = true, 600
 		// 选中背景跨组滑动时始终在其他导航文字下方。
 		group.ZIndex(-1)
@@ -376,7 +475,7 @@ func (a *app) navButton(c *ui.Context, p *kit.Palette, item navItem, group ui.El
 				pill.Background(p.Active)
 			}
 		}
-		ui.Icon(c, item.icon.SVG(p)).Size(17, 17).Shrink(0).TextColor(col)
+		ui.Icon(c, item.icon.SVG(p)).Size(18, 18).Shrink(0).TextColor(col)
 		if open > 0 {
 			// 标签随展开度淡入淡出；收起时超出滚动区被裁掉，图标位置不变。
 			ui.Text(c, i18n.T(item.label)).FontSize(13).FontWeight(weight).TextColor(col).NoWrap().Opacity(open)
@@ -415,25 +514,17 @@ func (a *app) statusBar(c *ui.Context, p *kit.Palette) {
 				ui.Text(c, fmt.Sprintf(i18n.T("新版本 %s"), ver)).FontSize(10.5).FontWeight(600).TextColor(p.Accent).NoWrap()
 			})
 		}
-		b := ui.ButtonBase(c).Row().Gap(6).Padding(4, 6).Radius(5).AlignItems(ui.Center).Label(i18n.T("终端"))
-		if b.Hovered() {
-			b.Background(p.Hover)
-		}
-		b.OnClick(func() { a.openPage("/terminal") }).Children(func() {
-			kit.FigStatusTerminal.Draw(c, p, 14)
-			ui.Text(c, i18n.T("终端")).FontSize(11).TextColor(p.Mute)
-		})
-		forward := ui.ButtonBase(c).Row().Gap(6).Padding(4, 6).Radius(5).AlignItems(ui.Center).Label(i18n.T("端口转发"))
-		if forward.Hovered() {
-			forward.Background(p.Hover)
-		}
-		forward.OnClick(func() { a.openPage("/forward") }).Children(func() {
-			ui.Icon(c, kit.IconPortForward).Size(14, 14).Shrink(0).TextColor(p.Mute)
-			ui.Text(c, i18n.T("端口转发")).FontSize(11).TextColor(p.Ink2)
-			if n := len(a.forwards.Sessions); n > 0 {
-				ui.Text(c, fmt.Sprint(n)).FontSize(11).FontWeight(600).TextColor(p.Accent)
+		if n := len(a.forwards.Sessions); n > 0 {
+			forward := ui.ButtonBase(c).Row().Gap(6).Padding(4, 8).Radius(5).AlignItems(ui.Center).Label(i18n.T("端口转发"))
+			if forward.Hovered() {
+				forward.Background(p.Hover)
 			}
-		})
+			forward.OnClick(func() { a.openPage("/forward") }).Children(func() {
+				ui.Icon(c, kit.IconPortForward).Size(14, 14).Shrink(0).TextColor(p.Accent)
+				ui.Text(c, i18n.T("端口转发")).FontSize(11).TextColor(p.Ink2)
+				ui.Text(c, fmt.Sprint(n)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(p.Accent)
+			})
+		}
 	})
 }
 

@@ -152,6 +152,33 @@ var resourceCols = []kit.Column{
 	{Title: "名称", Grow: 3, Min: 180}, {Title: "命名空间", Grow: 1.5, Min: 98}, {Title: "摘要", Grow: 3, Min: 164}, {Title: "创建", W: 76},
 }
 
+func (a *app) workloadTabs(c *ui.Context, p *kit.Palette, active int) {
+	kinds := domain.CatalogPages["/workloads"].Kinds
+	labels := make([]string, 0, len(kinds)+1)
+	labels = append(labels, "Deployment")
+	for _, k := range kinds {
+		name := k.Name
+		if name == "HorizontalPodAutoscaler" {
+			name = "HPA"
+		}
+		labels = append(labels, name)
+	}
+	ui.Row(c).Padding(0, kit.PageListInset, 8, kit.PageListInset).AlignItems(ui.Center).Children(func() {
+		kit.SlideTabsOnSelect(c, p, active, false, func(i int) {
+			if i == active {
+				return
+			}
+			if i == 0 {
+				a.openPage("/deployments")
+				return
+			}
+			kind := kinds[i-1]
+			a.openPage("/workloads")
+			a.loadBrowser("/workloads", kind, "", "")
+		}, labels...)
+	})
+}
+
 func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
 	page := domain.CatalogPages[route]
 	if a.browser == nil || a.browser.route != route {
@@ -184,17 +211,27 @@ func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
 			sub = fmt.Sprintf(i18n.T("%d 条发布记录"), len(rows))
 		}
 		group := i18n.T("资源")
-		if route == "/helm" || route == "/custom" {
-			group = i18n.T("扩展")
+		if isExtraResourceRoute(route) {
+			group = i18n.T("配置与扩展")
 		}
 		kit.PageHead(c, p, group, i18n.T(page.Title), sub, func() {
 			if !b.kind.Helm() {
 				kit.Btn(c, p, i18n.T("应用 YAML")).OnClick(func() { a.openApplyYAMLModal(c) })
 			}
 		})
+		if route == "/workloads" {
+			active := 1
+			for i, k := range page.Kinds {
+				if k == b.kind {
+					active = i + 1
+					break
+				}
+			}
+			a.workloadTabs(c, p, active)
+		}
 		ui.Row(c).Padding(6, 20, 12, 20).Gap(12).AlignItems(ui.Center).Children(func() {
 			kit.SearchField(c, p, &b.query, i18n.T("搜索名称、命名空间或摘要"), i18n.T("搜索")+i18n.T(page.Title))
-			if len(page.Kinds) > 1 {
+			if len(page.Kinds) > 1 && route != "/workloads" {
 				names := make([]string, len(page.Kinds))
 				for i, k := range page.Kinds {
 					names[i] = k.Name
@@ -208,7 +245,7 @@ func (a *app) catalog(c *ui.Context, p *kit.Palette, route string) {
 						}
 					}
 				}
-			} else if b.kind != page.Kinds[0] {
+			} else if len(page.Kinds) == 1 && b.kind != page.Kinds[0] {
 				kit.Btn(c, p, i18n.T("返回定义")).OnClick(func() { a.loadBrowser(route, page.Kinds[0], "", "") })
 				kit.Clip(ui.Text(c, b.kind.Name).FontSize(13).TextColor(p.Ink2)).MinWidth(0).Shrink(1)
 			}
