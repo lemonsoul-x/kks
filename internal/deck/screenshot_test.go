@@ -2,11 +2,14 @@ package deck
 
 import (
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+	"kks/internal/k8s"
 	"kks/internal/service"
 )
 
@@ -37,6 +40,23 @@ func shot(t *testing.T, tt *ui.Tester, dark bool, path string) {
 // TestScreenshot 输出各页面深浅色截图，供人工查看 UI 效果。
 func TestScreenshot(t *testing.T) {
 	a := newLoadedApp()
+	now := time.Now()
+	for i := 0; i < 60; i++ {
+		p := float64(i) / 59
+		cpu := 0.24 + 0.19*p + 0.035*math.Sin(2*math.Pi*p*3.2-0.6) + 0.02*math.Sin(2*math.Pi*p*7.4)
+		mem := 0.42 + 0.14*p + 0.025*math.Sin(2*math.Pi*p*2.6+0.4) + 0.015*math.Cos(2*math.Pi*p*6.1)
+		a.pushSample(service.UsageSample{At: now.Add(-time.Duration(59-i) * time.Minute), CPU: cpu, Mem: mem})
+	}
+	a.recordPodUsage(map[string]k8s.PodUsage{
+		"default/api-gateway-7d9f8c5b6d-4xh2q": {
+			Cores: .175, MemBytes: 287 << 20,
+			Containers: map[string]k8s.ContainerUsage{"app": {Cores: .175, MemBytes: 287 << 20}},
+		},
+		"default/api-gateway-7d9f8c5b6d-8kt3w": {
+			Cores: .3, MemBytes: 187 << 20,
+			Containers: map[string]k8s.ContainerUsage{"app": {Cores: .3, MemBytes: 187 << 20}},
+		},
+	}, nil)
 
 	// 同一个 app 的列表状态只能交给一个渲染器，所以所有截图共用一个；
 	// 标题栏按 main 里的窗口选项留出红绿灯的位置。
