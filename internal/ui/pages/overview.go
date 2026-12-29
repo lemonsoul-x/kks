@@ -125,24 +125,81 @@ func RenderOverview(c *ui.Context, p *kit.Palette, props OverviewProps) {
 				capacityCard(c, p, props)
 			})
 			ui.Row(c).Wrap().Gap(15).Shrink(0).AlignItems(ui.Stretch).Children(func() {
-				kit.DashboardCard(c, ui.Column(c), p).Basis(380).Grow(696).MinHeight(268).Gap(11).Children(func() {
+				healthCard := kit.DashboardCard(c, ui.Column(c.Key("工作负载健康")), p).Basis(380).Grow(696).MinHeight(268).Gap(11)
+				hoveredPhase := ui.Local(healthCard, "悬停阶段", func() int { return -1 })
+				activePhase := *hoveredPhase
+				healthCard.Children(func() {
+					nextHovered := -1
 					kit.DashboardHeading(c, p, i18n.T("工作负载健康"), func() {
 						ui.Text(c, fmt.Sprintf(i18n.T("%d 个 Pod"), pods)).FontSize(11).TextColor(p.Mute)
 					})
 					ui.Row(c).Height(8).Gap(2).Radius(4).Background(p.Track).AlignItems(ui.Stretch).Children(func() {
-						for _, phase := range phases {
+						for i, phase := range phases {
 							if phase.count > 0 {
-								ui.Box(c).Basis(0).Grow(float32(phase.count)).Radius(4).Background(phase.color).Opacity(progress)
+								seg := ui.Box(c.Key(phase.label)).Basis(0).Grow(float32(phase.count)).Radius(4).Background(phase.color)
+								if seg.Hovered() {
+									nextHovered = i
+								}
+								isHot := activePhase == i
+								isDim := activePhase >= 0 && activePhase != i
+								var hotTarget, dimTarget float32
+								if isHot {
+									hotTarget = 1
+								}
+								if isDim {
+									dimTarget = 1
+								}
+								hot := seg.AnimateTo("段高亮", hotTarget, overviewIconColorMotion)
+								dim := seg.AnimateTo("段变淡", dimTarget, overviewIconColorMotion)
+								seg.Opacity(progress * (1 - .48*dim))
+								if hot > .005 {
+									seg.Shadow(0, 2, 8, 0, phase.color.Alpha(.34*hot))
+								}
+								if !c.Preferences().ReduceMotion {
+									lift := seg.AnimateTo("段缩放", hotTarget, overviewBarHoverMotion)
+									if lift != 0 {
+										seg.TransformOrigin(.5, .5).Scale(1, max(float32(0.85), 1+.45*lift))
+									}
+								}
 							}
 						}
 					})
 					ui.Column(c).Gap(6).Children(func() {
 						for i, phase := range phases {
 							if i < 3 || phase.count > 0 {
-								kit.StatusRow(c, p, phase.label, phase.color, strconv.Itoa(phase.count))
+								row := ui.Row(c.Key(phase.label)).AlignItems(ui.Center).Gap(8).
+									Padding(3, 6).Margin(-3, -6).Radius(6)
+								if row.Hovered() {
+									nextHovered = i
+								}
+								isHot := activePhase == i
+								var hotTarget float32
+								if isHot {
+									hotTarget = 1
+								}
+								hot := row.AnimateTo("行高亮", hotTarget, overviewIconColorMotion)
+								if hot > .005 {
+									row.Background(p.Hover.Alpha(hot))
+								}
+								row.Children(func() {
+									var dotPose ui.Pose
+									if isHot && !c.Preferences().ReduceMotion {
+										dotPose = ui.Pose{Scale: 1.35}
+									}
+									dot := kit.Dot(c, phase.color).TransformOrigin(.5, .5).AnimatePose(dotPose, overviewIconBadgeMotion)
+									if hot > .005 {
+										dot.Shadow(0, 0, 6, 0, phase.color.Alpha(.45*hot))
+									}
+									ui.Text(c, phase.label).FontSize(12).TextColor(p.Ink2.Mix(p.Ink, hot)).Grow(1)
+									ui.Text(c, strconv.Itoa(phase.count)).FontSize(13).FontWeight(600).FontFeatures("tnum").TextColor(p.Ink.Mix(phase.color, hot))
+								})
 							}
 						}
 					})
+					if nextHovered != *hoveredPhase {
+						*hoveredPhase = nextHovered
+						c.Invalidate()
+					}
 					ui.Box(c).Height(1).Background(p.Hair2).Margin(2, 0)
 					nodeRequests(c, p, props)
 				})
@@ -153,8 +210,70 @@ func RenderOverview(c *ui.Context, p *kit.Palette, props OverviewProps) {
 	})
 }
 
+var (
+	// overviewIconBadgeMotion 控制概览页图标底盒移入时的轻弹抬升与缩放。
+	overviewIconBadgeMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.28}}
+	// overviewIconArtMotion 控制图标本体移入时的微倾与二次缩放，与底盒形成层次。
+	overviewIconArtMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0.34}}
+	// overviewIconColorMotion 控制图标底色、描边与光晕的柔和过渡（减弱动态效果下仍保留）。
+	overviewIconColorMotion = ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true}
+	// overviewChartFadeMotion 控制折线图十字标线、数据点与浮层卡片的显隐过渡。
+	overviewChartFadeMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true}
+	// overviewChartCursorMotion 控制折线图选中标线与高亮圆点在采样点间的丝滑跟手移动。
+	overviewChartCursorMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 180 * time.Millisecond, Bounce: 0.10}}
+	// overviewBarHoverMotion 控制健康状态条与节点资源条移入时的弹性微涨。
+	overviewBarHoverMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.24}}
+)
+
+func kpiAccent(p *kit.Palette, index int) ui.Color {
+	switch index {
+	case 0:
+		return p.Green
+	case 1:
+		return p.Blue
+	case 2:
+		if p.Dark {
+			return ui.Hex("#a584f7")
+		}
+		return ui.Hex("#8962e8")
+	default:
+		return p.HealthFailed
+	}
+}
+
+func overviewIconBadge(c *ui.Context, p *kit.Palette, host ui.Element, icon kit.ThemeIcon, boxSize, iconSize, radius, lift float32, bg, accent ui.Color) {
+	hovered := host.Hovered()
+	var target float32
+	if hovered {
+		target = 1
+	}
+	hover := host.AnimateTo("图标悬停", target, overviewIconColorMotion)
+	shadowAlpha := float32(.22)
+	if p.Dark {
+		shadowAlpha = .30
+	}
+	var badgePose, artPose ui.Pose
+	if hovered && !c.Preferences().ReduceMotion {
+		badgePose = ui.Pose{Y: lift, Scale: 1.08}
+		artPose = ui.Pose{Scale: 1.06, Rotate: -6}
+	}
+	ui.Row(c).Size(boxSize, boxSize).Shrink(0).Radius(radius).Center().
+		Background(bg.Mix(accent, .12*hover)).
+		Border(1, accent.Alpha(.28*hover)).
+		Shadow(0, 3, 10, 0, accent.Alpha(shadowAlpha*hover)).
+		TransformOrigin(.5, .5).
+		AnimatePose(badgePose, overviewIconBadgeMotion).
+		Children(func() {
+			icon.Draw(c, p, iconSize).
+				TransformOrigin(.5, .5).
+				AnimatePose(artPose, overviewIconArtMotion)
+		})
+}
+
 func metricCard(c *ui.Context, p *kit.Palette, props OverviewProps, index int, icon kit.ThemeIcon, title, value, status string, col ui.Color, route string) {
-	b := kit.DashboardCard(c, ui.ButtonBase(c.Key(route)), p).Basis(145).MinHeight(152).AlignItems(ui.Start).Justify(ui.Start).Gap(5).Label(i18n.T("查看") + title)
+	b := kit.DashboardCard(c, ui.ButtonBase(c.Key(route)), p).Basis(145).MinHeight(152).AlignItems(ui.Start).Justify(ui.Start).Gap(5).
+		Label(i18n.T("查看") + title).
+		Transition(ui.ElementTransition{Colors: true, Duration: 160 * time.Millisecond})
 	if b.Hovered() {
 		b.Background(p.Paper2)
 	}
@@ -171,9 +290,7 @@ func metricCard(c *ui.Context, p *kit.Palette, props OverviewProps, index int, i
 			props.OnOpenPage(route)
 		}
 	}).Children(func() {
-		ui.Row(c).Size(40, 40).Shrink(0).Background(p.KPI[index]).Radius(9).Center().Children(func() {
-			icon.Draw(c, p, 23)
-		})
+		overviewIconBadge(c, p, b, icon, 40, 23, 9, -2, p.KPI[index], kpiAccent(p, index))
 		ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(p.Mute)
 		ui.Text(c, value).FontSize(36).FontWeight(700).FontFeatures("tnum").TextColor(p.Ink).NoWrap()
 		ui.Text(c, status).FontSize(12).TextColor(col).SingleLine()
@@ -238,6 +355,44 @@ func utilizationCard(c *ui.Context, p *kit.Palette, props OverviewProps) {
 		}
 		progress := props.Progress
 		chart.Plot(c, axes, func(area ui.Element) {
+			sel := ui.Local(area, "选中点", func() int { return -1 })
+			lastIdx := ui.Local(area, "上次点", func() int { return -1 })
+			wasActive := ui.Local(area, "曾激活", func() bool { return false })
+			if *sel >= n {
+				*sel = -1
+			}
+			if *lastIdx >= n {
+				*lastIdx = n - 1
+			}
+			chart.Select(c, area, sel, xs, func(i int) string {
+				s := samples[i]
+				return fmt.Sprintf("%s · CPU %.1f%% · %s %.1f%%", s.At.Local().Format("15:04:05"), s.CPU*100, i18n.T("内存"), s.Mem*100)
+			})
+			active := *sel >= 0 && *sel < n
+			if active {
+				if !*wasActive {
+					area.Jump("光标X", xs[*sel])
+					area.Jump("光标CPU", cpu[*sel])
+					area.Jump("光标内存", mem[*sel])
+				}
+				*lastIdx = *sel
+			}
+			*wasActive = active
+			var showTarget float32
+			if active {
+				showTarget = 1
+			}
+			show := area.AnimateTo("悬停显隐", showTarget, overviewChartFadeMotion)
+			var gx, gcpu, gmem float32
+			if *lastIdx >= 0 && *lastIdx < n {
+				if c.Preferences().ReduceMotion {
+					gx, gcpu, gmem = xs[*lastIdx], cpu[*lastIdx], mem[*lastIdx]
+				} else {
+					gx = area.AnimateTo("光标X", xs[*lastIdx], overviewChartCursorMotion)
+					gcpu = area.AnimateTo("光标CPU", cpu[*lastIdx], overviewChartCursorMotion)
+					gmem = area.AnimateTo("光标内存", mem[*lastIdx], overviewChartCursorMotion)
+				}
+			}
 			area.Draw(func(pt *ui.Painter, r ui.Rect) {
 				visible := r
 				visible.W *= xs[0] + progress*(1-xs[0])
@@ -245,12 +400,63 @@ func utilizationCard(c *ui.Context, p *kit.Palette, props OverviewProps) {
 				visible.H += 2
 				pt.Clip(visible, 0, func() {
 					pt.FillPathGradient(chart.Area(r, xs, nil, cpu, chart.CurveMonotone), ui.LinearGradient{
-						From: p.Green.Alpha(.23), To: p.Green.Alpha(0), Angle: 180,
+						From: p.Green.Alpha(.23 + .09*show), To: p.Green.Alpha(0), Angle: 180,
 					})
-					pt.StrokePath(chart.Line(r, xs, cpu, chart.CurveMonotone), 2, p.Green)
-					pt.StrokePath(chart.Line(r, xs, mem, chart.CurveMonotone), 2, p.Blue)
+					stroke := 2 + .5*show
+					pt.StrokePath(chart.Line(r, xs, cpu, chart.CurveMonotone), stroke, p.Green)
+					pt.StrokePath(chart.Line(r, xs, mem, chart.CurveMonotone), stroke, p.Blue)
 				})
 			})
+			if *lastIdx >= 0 && *lastIdx < n && show > .005 {
+				sample := samples[*lastIdx]
+				chart.RuleX(c, gx, 1).Background(p.Ink.Alpha(.18 * show)).PassThrough()
+				dotScale := float32(1)
+				if !c.Preferences().ReduceMotion {
+					dotScale = .65 + .35*show
+				}
+				for _, ptItem := range []struct {
+					y   float32
+					col ui.Color
+				}{{gcpu, p.Green}, {gmem, p.Blue}} {
+					chart.Point(c, gx, ptItem.y, 18, 18).Radius(9).Background(ptItem.col.Alpha(.24*show)).
+						TransformOrigin(.5, .5).Scale(dotScale, dotScale).PassThrough()
+					chart.Point(c, gx, ptItem.y, 9, 9).Radius(4.5).Background(ptItem.col).Border(2, p.Card).
+						Opacity(show).TransformOrigin(.5, .5).Scale(dotScale, dotScale).PassThrough()
+				}
+				hAlign := ui.Start
+				marginL, marginR := float32(10), float32(0)
+				if gx > .62 {
+					hAlign = ui.End
+					marginL, marginR = 0, 10
+				}
+				shadowAlpha := float32(.12)
+				if p.Dark {
+					shadowAlpha = .34
+				}
+				tipY := float32(0)
+				if !c.Preferences().ReduceMotion {
+					tipY = 4 * (1 - show)
+				}
+				chart.Anchor(c, gx, .96, hAlign, ui.Start, func() {
+					ui.Column(c).Margin(0, marginR, 0, marginL).Padding(6, 9).Gap(3).Radius(8).
+						Background(p.Sheet).Border(1, p.Hair).
+						Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha*show)).
+						Opacity(show).Translate(0, tipY).PassThrough().Children(func() {
+						ui.Text(c, sample.At.Local().Format("15:04:05")).FontSize(10.5).FontFeatures("tnum").TextColor(p.Mute).NoWrap()
+						for _, rowItem := range []struct {
+							label string
+							val   float64
+							col   ui.Color
+						}{{"CPU", sample.CPU * 100, p.Green}, {i18n.T("内存"), sample.Mem * 100, p.Blue}} {
+							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+								kit.Dot(c, rowItem.col)
+								ui.Text(c, rowItem.label).FontSize(11).TextColor(p.Ink2).NoWrap()
+								ui.Text(c, fmt.Sprintf("%.1f%%", rowItem.val)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(p.Ink).NoWrap()
+							})
+						}
+					})
+				}).PassThrough()
+			}
 		}).Grow(1).Margin(5, 16, 1, 0).Gap(9).Label(i18n.T("CPU 和内存趋势"))
 		ui.Row(c).Gap(18).Children(func() {
 			for _, item := range []struct {
@@ -348,21 +554,47 @@ func nodeRequests(c *ui.Context, p *kit.Palette, props OverviewProps) {
 				barCol = p.Signal
 				nameCol = p.Signal
 			}
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			row := ui.Row(c.Key(st.node.Name)).Gap(10).AlignItems(ui.Center).Padding(3, 6).Margin(-3, -6).Radius(6)
+			hovered := row.Hovered()
+			var target float32
+			if hovered {
+				target = 1
+			}
+			hover := row.AnimateTo("节点悬停", target, overviewIconColorMotion)
+			if hover > .005 {
+				row.Background(p.Hover.Alpha(hover))
+			}
+			row.Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Grow(4).Basis(0).MinWidth(0).Children(func() {
 					if !st.ready {
 						kit.Dot(c, p.Signal)
 					}
-					kit.Clip(ui.Text(c, st.node.Name).FontSize(12).TextColor(nameCol)).Tooltip(st.node.Name)
+					textCol := nameCol
+					if st.ready {
+						textCol = p.Mute.Mix(p.Ink, hover)
+					}
+					kit.Clip(ui.Text(c, st.node.Name).FontSize(12).TextColor(textCol)).Tooltip(st.node.Name)
 				})
-				ui.Box(c).Grow(5).Basis(0).Height(7).Radius(4).Background(p.Track).Children(func() {
-					ui.Box(c).WidthPercent(min(100, st.pct) * props.Progress).Height(7).Radius(4).Background(barCol)
+				track := ui.Box(c).Grow(5).Basis(0).Height(7).Radius(4).Background(p.Track.Mix(barCol, .08*hover))
+				if !c.Preferences().ReduceMotion {
+					lift := row.AnimateTo("进度条缩放", target, overviewBarHoverMotion)
+					if lift != 0 {
+						track.TransformOrigin(.5, .5).Scale(1, max(float32(0.85), 1+.35*lift))
+					}
+				}
+				track.Children(func() {
+					fill := ui.Box(c).WidthPercent(min(100, st.pct) * props.Progress).Height(7).Radius(4).Background(barCol)
+					if hover > .005 {
+						fill.Shadow(0, 1, 6, 0, barCol.Alpha(.34*hover))
+					}
 				})
 				val := st.label
 				valCol := p.Ink
 				if !st.ready {
 					val = i18n.T("未就绪")
 					valCol = p.Signal
+				} else if hover > .005 {
+					valCol = p.Ink.Mix(barCol, hover)
 				}
 				ui.Text(c, val).FontSize(12).FontFeatures("tnum").TextColor(valCol).Width(42).TextAlign(ui.End).NoWrap()
 			})
@@ -396,20 +628,20 @@ func recentEventsCard(c *ui.Context, p *kit.Palette, props OverviewProps) {
 			ui.Text(c, i18n.T("暂无事件")).FontSize(12).TextColor(p.Mute)
 		}
 		ui.Column(c).Grow(1).MinHeight(0).Justify(ui.SpaceBetween).Children(func() {
-			for _, ev := range events[:n] {
-				recentEventRow(c, p, props, *ev)
+			for i, ev := range events[:n] {
+				recentEventRow(c, p, props, i, *ev)
 			}
 		})
 	})
 }
 
-func recentEventRow(c *ui.Context, p *kit.Palette, props OverviewProps, ev corev1.Event) {
-	icon, bg := kit.FigCheck, p.KPI[0]
+func recentEventRow(c *ui.Context, p *kit.Palette, props OverviewProps, index int, ev corev1.Event) {
+	icon, bg, accent := kit.FigCheck, p.KPI[0], p.Green
 	switch ev.Type {
 	case "Warning":
-		icon, bg = kit.FigWarning, p.Card.Mix(p.Warn, .15)
+		icon, bg, accent = kit.FigWarning, p.Card.Mix(p.Warn, .15), p.Warn
 	case "Error":
-		icon, bg = kit.FigError, p.KPI[3]
+		icon, bg, accent = kit.FigError, p.KPI[3], p.HealthFailed
 	}
 	title := ev.Reason
 	if title == "" || title == ev.Type {
@@ -422,8 +654,13 @@ func recentEventRow(c *ui.Context, p *kit.Palette, props OverviewProps, ev corev
 	if route == "" {
 		route = "/events"
 	}
-	row := ui.ButtonBase(c).Row().MinHeight(38).Shrink(0).Gap(10).AlignItems(ui.Center).
-		Padding(4, 6).Margin(-4, -6).Radius(8).Label(title + " " + ev.InvolvedObject.Name)
+	key := string(ev.UID)
+	if key == "" {
+		key = fmt.Sprintf("%s/%s/%s/%d", ev.Namespace, ev.Name, ev.Reason, index)
+	}
+	row := ui.ButtonBase(c.Key(key)).Row().MinHeight(38).Shrink(0).Gap(10).AlignItems(ui.Center).
+		Padding(4, 6).Margin(-4, -6).Radius(8).Label(title + " " + ev.InvolvedObject.Name).
+		Transition(ui.ElementTransition{Colors: true, Duration: 150 * time.Millisecond})
 	if row.Hovered() {
 		row.Background(p.Hover)
 	}
@@ -432,9 +669,7 @@ func recentEventRow(c *ui.Context, p *kit.Palette, props OverviewProps, ev corev
 			props.OnOpenPage(route)
 		}
 	}).Children(func() {
-		ui.Row(c).Size(34, 34).Shrink(0).Center().Radius(7).Background(bg).Children(func() {
-			icon.Draw(c, p, 18)
-		})
+		overviewIconBadge(c, p, row, icon, 34, 18, 7, 0, bg, accent)
 		ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
 			kit.Clip(ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(p.Ink)).Tooltip(ev.Message)
 			kit.Clip(ui.Text(c, ev.InvolvedObject.Name).FontSize(11).TextColor(p.Mute))

@@ -43,8 +43,8 @@ func (i ThemeIcon) SVG(p *Palette) *ui.SVG {
 }
 
 // Draw 以指定尺寸绘制当前主题下的图标。
-func (i ThemeIcon) Draw(c *ui.Context, p *Palette, size float32) {
-	ui.Image(c, i.SVG(p)).Size(size, size).Shrink(0)
+func (i ThemeIcon) Draw(c *ui.Context, p *Palette, size float32) ui.Element {
+	return ui.Image(c, i.SVG(p)).Size(size, size).Shrink(0)
 }
 
 func loadThemeIcon(light, dark string) ThemeIcon {

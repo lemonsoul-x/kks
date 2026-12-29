@@ -3,6 +3,7 @@ package kit
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -145,22 +146,57 @@ func StatusRow(c *ui.Context, p *Palette, label string, col ui.Color, value stri
 	})
 }
 
-// CapacityRing 绘制带入场进度的圆形容量占比环。
+// CapacityRing 绘制带入场进度的圆形容量占比环，支持光标移入时的轻弹、加粗与柔光动效。
 func CapacityRing(c *ui.Context, p *Palette, title, value string, percent int, col ui.Color, progress float32) {
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).WidthPercent(100).MaxWidth(142).Height(142).Center().Draw(func(pt *ui.Painter, r ui.Rect) {
-			// 路径从圆环顶部起笔，顺时针显示占比。
-			cx, cy, radius := r.X+r.W/2, r.Y+r.H/2, (min(r.W, r.H)-24)/2
-			path := new(ui.Path).MoveTo(cx, cy-radius)
-			k := radius * .5522847498
-			path.CubeTo(cx+k, cy-radius, cx+radius, cy-k, cx+radius, cy).
-				CubeTo(cx+radius, cy+k, cx+k, cy+radius, cx, cy+radius).
-				CubeTo(cx-k, cy+radius, cx-radius, cy+k, cx-radius, cy).
-				CubeTo(cx-radius, cy-k, cx-k, cy-radius, cx, cy-radius).Cap(ui.RoundCap)
-			pt.StrokePath(path, 12, p.Track)
-			pt.StrokePath(path.Trim(0, float32(percent)*progress/100), 12, col)
-		}).Children(func() {
-			ui.Text(c, fmt.Sprintf("%d%%", int(float32(percent)*progress+.5))).FontSize(28).FontWeight(700).TextColor(col)
+	colBox := ui.Column(c.Key(title)).Grow(1).Basis(0).MinWidth(0).Gap(5).AlignItems(ui.Center)
+	hovered := colBox.Hovered()
+	var target float32
+	if hovered {
+		target = 1
+	}
+	glow := colBox.AnimateTo("环悬停色", target, ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
+	ringMotion := ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.28}}
+	var lift float32
+	var ringPose, numPose ui.Pose
+	if !c.Preferences().ReduceMotion {
+		lift = colBox.AnimateTo("环悬停", target, ringMotion)
+		if hovered {
+			ringPose = ui.Pose{Y: -2, Scale: 1.05}
+			numPose = ui.Pose{Scale: 1.06}
+		}
+	}
+	colBox.Children(func() {
+		ui.Box(c).WidthPercent(100).MaxWidth(142).Height(142).Center().
+			TransformOrigin(.5, .5).AnimatePose(ringPose, ringMotion).
+			Draw(func(pt *ui.Painter, r ui.Rect) {
+				// 路径从圆环顶部起笔，顺时针显示占比。
+				cx, cy, radius := r.X+r.W/2, r.Y+r.H/2, (min(r.W, r.H)-24)/2
+				path := new(ui.Path).MoveTo(cx, cy-radius)
+				k := radius * .5522847498
+				path.CubeTo(cx+k, cy-radius, cx+radius, cy-k, cx+radius, cy).
+					CubeTo(cx+radius, cy+k, cx+k, cy+radius, cx, cy+radius).
+					CubeTo(cx-k, cy+radius, cx-radius, cy+k, cx-radius, cy).
+					CubeTo(cx-radius, cy-k, cx-k, cy-radius, cx, cy-radius).Cap(ui.RoundCap)
+				stroke := max(float32(10), 12+2.5*lift)
+				track := p.Track.Mix(col, .10*glow)
+				pt.StrokePath(path, stroke, track)
+				trim := float32(percent) * progress / 100
+				if trim > 0 {
+					arc := path.Trim(0, trim)
+					if glow > .005 {
+						haloAlpha := float32(.20)
+						if p.Dark {
+							haloAlpha = .28
+						}
+						pt.StrokePath(arc, stroke+8, col.Alpha(haloAlpha*glow))
+					}
+					pt.StrokePath(arc, stroke, col)
+				} else {
+					pt.StrokePath(path.Trim(0, 0), stroke, col)
+				}
+			}).Children(func() {
+			ui.Text(c, fmt.Sprintf("%d%%", int(float32(percent)*progress+.5))).FontSize(28).FontWeight(700).TextColor(col).
+				TransformOrigin(.5, .5).AnimatePose(numPose, ringMotion)
 		})
 		ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.Ink)
 		ui.Text(c, value).FontSize(11).TextColor(p.Mute).NoWrap()
