@@ -71,7 +71,7 @@ var DarkPal = Palette{
 var DarkGlassPal = DarkPal
 var DarkWinPal = DarkPal
 
-// InterfaceFont 与 CodeFont 由平台初始化文件（如 Windows 嵌入字体）覆盖。
+// InterfaceFont 与 CodeFont 由平台初始化文件覆盖（全平台嵌入中文字体，Windows 额外嵌入西文与等宽字体）。
 var InterfaceFont string
 var CodeFont = "monospace"
 

@@ -10,8 +10,8 @@ import (
 )
 
 func TestWindowsFonts(t *testing.T) {
-	if !strings.Contains(kit.InterfaceFont, "Noto Sans SC") || !strings.Contains(kit.CodeFont, "Noto Sans SC") {
-		t.Fatalf("Windows 界面与代码字体应包含嵌入的 Noto Sans SC：interface=%q code=%q", kit.InterfaceFont, kit.CodeFont)
+	if !strings.Contains(kit.InterfaceFont, "LXGW 975 Yuan SC") || !strings.Contains(kit.CodeFont, "LXGW 975 Yuan SC") {
+		t.Fatalf("Windows 界面与代码字体应包含嵌入的 LXGW 975 Yuan SC：interface=%q code=%q", kit.InterfaceFont, kit.CodeFont)
 	}
 	const sample = "KKS 0123456789 iiiWWW"
 	var family string
